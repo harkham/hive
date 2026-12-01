@@ -117,6 +117,7 @@ test('l’outil notifier prévient les appareils qui acceptent les messages des 
   assert.equal(sent[0]!.endpoint, 'https://push.example/tablette');
   assert.equal(sent[0]!.message.title, 'Carnet : Budget');
   assert.equal(sent[0]!.message.url, '#/runs/42');
+  assert.equal(sent[0]!.urgency, 'high'); // en priorité normale, Android peut la retenir tant que le téléphone dort
 });
 
 test('un abonnement expiré (410) est oublié', async () => {

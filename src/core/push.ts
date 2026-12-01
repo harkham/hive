@@ -113,7 +113,9 @@ export async function sendPush(topic: PushTopic | null, message: PushMessage, on
   const options: webpush.RequestOptions = {
     vapidDetails: { subject: CONTACT, publicKey, privateKey },
     TTL: 6 * 3600, // gardée 6 heures par le service de push si le téléphone est éteint
-    urgency: topic === 'validation' || topic === null ? 'high' : 'normal',
+    // Priorité haute pour ce qui attend l'utilisateur maintenant : en priorité normale, Android peut retenir la
+    // notification tant que le téléphone est en veille (constaté avec un message de l'agent Dépenses, jamais affiché).
+    urgency: topic === 'validation' || topic === 'agent' || topic === null ? 'high' : 'normal',
   };
   let sent = 0;
   let failed = 0;
