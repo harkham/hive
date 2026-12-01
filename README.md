@@ -134,6 +134,12 @@ flowchart RL
   plus une requête de dépassement) et à chaque échéance (aucune exécution n'est alors créée), avec une notification par
   agent et par mois (`src/core/budget.ts`). Réglages → « Dépenses Claude » montre ce que chaque agent a coûté depuis le
   1er, face à son plafond.
+- **Les agents s'enchaînent** : dans sa ligne « Lancement », un agent peut être lancé aussi après un autre (quand il a
+  terminé, échoué, ou les deux). Il reçoit sa tâche habituelle et le résultat de l'autre, présenté comme des données :
+  ses consignes disent quoi en faire. Une tâche confiée ne déclenche rien, une simulation enchaîne en simulation, trois
+  enchaînements à la suite au plus (contre les boucles), et un agent occupé ou au plafond n'est pas lancé ; chaque
+  décision est écrite dans le journal de l'exécution qui termine (`src/core/chain.ts`). Hive confie aussi des tâches à
+  plusieurs agents en même temps (deux au même agent restent l'une après l'autre).
 - **Au premier démarrage** (`data/agents` absent), les agents livrés avec Hive (`agents/` du dépôt : Hive et Carnet)
   y sont copiés. Ensuite, ce sont des agents comme les autres (un agent supprimé ne revient pas).
 

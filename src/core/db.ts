@@ -202,6 +202,10 @@ const migrations: string[] = [
   -- 1er du mois suivant.
   ALTER TABLE agent_settings ADD COLUMN monthly_budget REAL;
   `,
+  `
+  -- Lancé aussi après d'autres agents : [{ agent, when: termine | erreur | toujours }] (JSON).
+  ALTER TABLE agent_settings ADD COLUMN after_runs TEXT;
+  `,
 ];
 
 let database: DatabaseSync | undefined;

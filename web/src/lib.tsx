@@ -72,6 +72,7 @@ export const TRIGGER_LABEL: Record<string, string> = {
   manuel: 'Interface',
   planifie: 'Planification',
   nouveaute: 'Nouveauté',
+  enchainement: 'Après un agent',
   cli: 'Terminal',
   test: 'Test',
   chat: 'Chat',

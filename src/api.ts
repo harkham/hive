@@ -156,6 +156,7 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
         task: z.string(),
         watch: z.object({ tool: z.string(), input: z.record(z.string(), z.unknown()) }).nullable(),
         monthlyBudget: z.number().positive().max(10_000).nullable(),
+        after: z.array(z.object({ agent: z.string(), when: z.enum(['termine', 'erreur', 'toujours']) })).max(10),
       })
       .partial()
       .parse(req.body);
@@ -165,6 +166,10 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     }
     const agent = getReadyAgent(id);
     if (patch.watch) validateWatch(agent, patch.watch);
+    for (const rule of patch.after ?? []) {
+      if (rule.agent === id) throw badRequest('Un agent ne peut pas se lancer après lui-même.');
+      if (!getAgent(rule.agent)?.def) throw badRequest(`Agent inconnu : ${rule.agent}`);
+    }
     const settings = saveSettings(agent, patch);
     refreshSchedules();
     return settings;

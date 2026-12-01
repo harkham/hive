@@ -141,6 +141,7 @@ const TRIGGER: Record<string, string> = {
   manuel: 'Depuis l’interface',
   planifie: 'Par la planification',
   nouveaute: 'Parce qu’il y avait du nouveau',
+  enchainement: 'Après un autre agent',
   cli: 'En ligne de commande',
   test: 'Test',
   chat: 'Depuis le chat',
@@ -216,6 +217,7 @@ const TYPE_LABEL: Record<string, string> = {
   resultat_outil: 'Résultat',
   validation: 'Validation',
   sous_execution: 'Tâche confiée',
+  enchainement: 'Enchaînement',
   erreur: 'Erreur',
   fin: 'Terminé',
 };

@@ -13,6 +13,12 @@ export interface Settings {
   watch: { tool: string; input: Record<string, unknown> } | null;
   /** Plafond de dépenses en dollars par mois (null : sans plafond). */
   monthlyBudget: number | null;
+  /** Lancé aussi quand un autre agent termine. */
+  after: AfterRule[];
+}
+export interface AfterRule {
+  agent: string;
+  when: 'termine' | 'erreur' | 'toujours';
 }
 
 /** La dernière vérification de l'outil surveillé (voir src/core/watch.ts). */
