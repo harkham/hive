@@ -108,7 +108,7 @@ export function ChatPage({ id, overview }: { id?: number; overview?: Overview })
         </nav>
 
         <section className="chat-thread" aria-live="polite">
-          {id === undefined ? <Welcome conversations={conversations ?? []} /> : detail ? <Thread detail={detail} onDelete={remove} /> : null}
+          {id === undefined ? <Welcome /> : detail ? <Thread detail={detail} onDelete={remove} /> : null}
           <ErrorBox message={error} />
           {overview?.apiKey === 'aucune' && (
             <a className="attention" href="#/reglages">
@@ -135,29 +135,17 @@ function DeleteButton({ onDelete }: { onDelete: () => void }) {
 }
 
 /**
- * Une nouvelle conversation, et l'écran d'ouverture de l'app sur téléphone : une invitation courte, les dernières
- * conversations à reprendre d'un toucher, et les agents repliés (ceux à qui Hive peut passer la main).
+ * Une nouvelle conversation, et l'écran d'ouverture de l'app sur téléphone : une invitation courte, et les agents
+ * repliés (ceux à qui Hive peut passer la main). Les conversations passées sont derrière le bouton de la barre.
  */
-function Welcome({ conversations }: { conversations: Array<{ id: number; title: string; updated_at: string }> }) {
+function Welcome() {
   const { data: agents } = useData(api.agents, []);
   const others = (agents ?? []).filter((a) => a.id !== 'hive' && !a.error);
-  const recent = conversations.slice(0, 3);
   return (
     <div className="chat-welcome">
       <Logo size={40} />
       <h2>Une question, une tâche ?</h2>
       <p>Hive répond avec le carnet et le web, et passe la main à tes agents quand il le faut.</p>
-      {recent.length > 0 && (
-        <nav className="chat-recent" aria-label="Reprendre une conversation">
-          <h3>Reprendre</h3>
-          {recent.map((c) => (
-            <a key={c.id} href={`#/chat/${c.id}`}>
-              <span>{c.title}</span>
-              <small>{ago(c.updated_at)}</small>
-            </a>
-          ))}
-        </nav>
-      )}
       {others.length > 0 && (
         <details className="chat-agents">
           <summary>
