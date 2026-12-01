@@ -36,7 +36,7 @@ export const packs: Pack[] = [
   {
     id: 'notifications',
     name: 'Notifications',
-    description: 'Prévenir l’utilisateur sur son téléphone (outil notifier).',
+    description: 'Prévenir l’utilisateur sur son téléphone (notifier), ou lui poser une question et attendre sa réponse (demander).',
     tools: notifierTools,
     status: () => {
       const devices = listDevices().filter((d) => d.topics.includes('agent'));

@@ -15,6 +15,7 @@ const STATE_LABEL: Record<AgentState, string> = {
 export function AgentsPage({ overview }: { overview?: Overview }) {
   const { data: agents, error } = useData(api.agents, [], 4000);
   const pending = overview?.pendingApprovals ?? 0;
+  const questions = overview?.pendingQuestions ?? 0;
 
   return (
     <>
@@ -34,6 +35,16 @@ export function AgentsPage({ overview }: { overview?: Overview }) {
           <Icon name="key" />
           <span>Ajoute ta clé API Claude pour que les agents puissent travailler</span>
           <span className="attention-cta">Réglages</span>
+        </a>
+      )}
+
+      {questions > 0 && (
+        <a className="attention" href="#/validations">
+          <Icon name="approve" />
+          <span>
+            {questions === 1 ? 'Un agent attend ta réponse à une question' : `${questions} questions attendent ta réponse`}
+          </span>
+          <span className="attention-cta">Répondre</span>
         </a>
       )}
 

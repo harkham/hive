@@ -40,6 +40,11 @@ export interface ToolContext {
    * Absent quand l'outil tourne après une validation (plus d'exécution en cours à laquelle rattacher la tâche).
    */
   delegate?(agentId: string, task: string): Promise<{ id: number; status: string; result: string | null; error: string | null }>;
+  /**
+   * Pose une question à l'utilisateur et attend sa réponse (null : pas de réponse à temps). Absent dans le chat et pour
+   * une tâche confiée : là, l'agent pose sa question dans sa réponse, sans bloquer la conversation.
+   */
+  askUser?(question: string, choices: string[]): Promise<string | null>;
 }
 
 export interface ToolDef<S extends z.ZodObject = z.ZodObject> {

@@ -12,6 +12,7 @@ export type EventType =
   | 'validation'
   | 'sous_execution' // tâche confiée à un autre agent (data.runId : son exécution)
   | 'enchainement' // un agent lancé (ou non) après celle-ci (data.runId, data.agentId)
+  | 'question' // une question à l'utilisateur, puis sa réponse (data.questionId)
   | 'erreur'
   | 'fin';
 

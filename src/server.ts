@@ -16,12 +16,15 @@ import { Cron } from 'croner';
 import { listAgents, loadAgents } from './core/registry.ts';
 import { startNotifications } from './core/notifications.ts';
 import { markInterruptedRuns } from './core/runs.ts';
+import { expireOrphanQuestions } from './core/questions.ts';
 import { refreshSchedules } from './core/scheduler.ts';
 import { startBackups } from './core/backup.ts';
 import { startChains } from './core/chain.ts';
 
 db();
 markInterruptedRuns();
+// Les questions restées sans réponse : le redémarrage a coupé l'exécution qui les attendait.
+expireOrphanQuestions();
 await loadAgents();
 // Prévenir ton téléphone : actions à valider, réponses du chat, erreurs des agents planifiés.
 startNotifications();

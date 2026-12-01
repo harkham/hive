@@ -1,6 +1,6 @@
 // « À valider » : les actions que les agents ont demandées et qui attendent ta décision.
 import { useState } from 'react';
-import { api, type Approval } from '../api';
+import { api, type Approval, type Question } from '../api';
 import { ago, dateTime, ErrorBox, Fold, Json, useData } from '../lib';
 
 /**
@@ -36,8 +36,73 @@ const STATUS_LABEL: Record<Approval['status'], [string, string]> = {
   echec: ['Échec', 'bad'],
 };
 
+/** Une question d'un agent : un toucher sur une réponse proposée, ou une réponse libre. L'agent reprend aussitôt. */
+function QuestionCard({ question, agentName, onAnswered }: { question: Question; agentName: string; onAnswered: () => void }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  async function send(answer: string) {
+    if (!answer.trim()) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.answer(question.id, answer.trim());
+      onAnswered();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <article className="approval question-card">
+      <header className="approval-head">
+        <span>
+          <strong>{agentName}</strong> te pose une question
+        </span>
+        <span className="muted" title={dateTime(question.created_at)}>
+          {ago(question.created_at)}
+        </span>
+        <a href={`#/runs/${question.run_id}`}>Voir l’exécution {question.run_id}</a>
+      </header>
+      <p className="approval-summary">{question.question}</p>
+      {question.choices.length > 0 && (
+        <div className="row">
+          {question.choices.map((choice) => (
+            <button key={choice} disabled={busy} onClick={() => send(choice)}>
+              {choice}
+            </button>
+          ))}
+        </div>
+      )}
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send(text);
+        }}
+      >
+        <input
+          className="question-input"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={question.choices.length > 0 ? 'Ou réponds librement…' : 'Ta réponse…'}
+          aria-label="Ta réponse"
+          maxLength={2000}
+        />
+        <button className="primary" type="submit" disabled={busy || !text.trim()}>
+          Répondre
+        </button>
+      </form>
+      <ErrorBox message={error} />
+    </article>
+  );
+}
+
 export function ApprovalsPage({ onChange }: { onChange: () => void }) {
   const { data: approvals, error, reload } = useData(() => api.approvals(), [], 5000);
+  const { data: questions, reload: reloadQuestions } = useData(() => api.questions('en_attente'), [], 5000);
   const { data: agents } = useData(api.agents, []);
   const agentName = (id: string) => agents?.find((a) => a.id === id)?.name ?? id;
   const [busy, setBusy] = useState<number>();
@@ -64,12 +129,26 @@ export function ApprovalsPage({ onChange }: { onChange: () => void }) {
       <header className="page-head hex-field">
         <div>
           <h1>À valider</h1>
-          <p className="lead">Certaines actions ne partent jamais sans ton accord. L’agent les demande, elles attendent ici, et s’exécutent seulement si tu acceptes.</p>
+          <p className="lead">
+            Les questions que les agents te posent en travaillant, et les actions qui ne partent jamais sans ton accord : elles attendent ici,
+            et s’exécutent seulement si tu acceptes.
+          </p>
         </div>
       </header>
       <ErrorBox message={error ?? actionError} />
 
-      {approvals && pending.length === 0 && <p className="muted empty-line">Rien n’attend ta décision.</p>}
+      {questions?.map((q) => (
+        <QuestionCard
+          key={q.id}
+          question={q}
+          agentName={agentName(q.agent_id)}
+          onAnswered={() => {
+            void reloadQuestions();
+            onChange();
+          }}
+        />
+      ))}
+      {approvals && pending.length === 0 && !questions?.length && <p className="muted empty-line">Rien n’attend ta décision.</p>}
       {pending.map((a) => (
         <article key={a.id} className="approval">
           <header className="approval-head">

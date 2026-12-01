@@ -20,7 +20,7 @@ export function App() {
   const nav = [
     { href: '#/chat', label: 'Chat', icon: 'chat', active: section === 'chat' },
     { href: '#/', label: 'Agents', icon: 'agents', active: !section || section === 'agents' || section === 'nouvel-agent' },
-    { href: '#/validations', label: 'À valider', icon: 'approve', active: section === 'validations', count: overview?.pendingApprovals },
+    { href: '#/validations', label: 'À valider', icon: 'approve', active: section === 'validations', count: (overview?.pendingApprovals ?? 0) + (overview?.pendingQuestions ?? 0) },
     { href: '#/carnet', label: 'Carnet', icon: 'notes', active: section === 'carnet' },
     { href: '#/outils', label: 'Outils', icon: 'tools', active: section === 'outils' },
     { href: '#/historique', label: 'Historique', icon: 'history', active: section === 'historique' || section === 'runs' },

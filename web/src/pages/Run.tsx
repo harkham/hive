@@ -218,6 +218,7 @@ const TYPE_LABEL: Record<string, string> = {
   validation: 'Validation',
   sous_execution: 'Tâche confiée',
   enchainement: 'Enchaînement',
+  question: 'Question',
   erreur: 'Erreur',
   fin: 'Terminé',
 };
@@ -306,6 +307,20 @@ function EventBody({ type, data }: { type: string; data: Record<string, any> }) 
         </p>
       ) : data.result || data.error ? (
         <pre className="plain">{data.result ?? data.error}</pre>
+      ) : null;
+    case 'question':
+      return data.answer ? (
+        <pre className="plain">{data.answer}</pre>
+      ) : data.choices?.length ? (
+        <p>
+          Réponses proposées : {data.choices.join(', ')}. <a href="#/validations">Répondre dans « À valider »</a>
+        </p>
+      ) : null;
+    case 'enchainement':
+      return data.runId ? (
+        <p>
+          <a href={`#/runs/${data.runId}`}>Voir son exécution et son journal</a>
+        </p>
       ) : null;
     case 'sous_execution':
       return (

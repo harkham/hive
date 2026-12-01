@@ -116,6 +116,19 @@ export interface Note {
 
 export type NoteInput = Pick<Note, 'title' | 'content' | 'scope' | 'agents' | 'pinned'>;
 
+/** Une question qu'un agent te pose en cours d'exécution : il attend ta réponse. */
+export interface Question {
+  id: number;
+  run_id: number;
+  agent_id: string;
+  question: string;
+  choices: string[];
+  answer: string | null;
+  status: 'en_attente' | 'repondue' | 'expiree' | 'annulee';
+  created_at: string;
+  answered_at: string | null;
+}
+
 export interface Approval {
   id: number;
   run_id: number | null;
@@ -134,6 +147,7 @@ export interface Overview {
   errorsToday: number;
   costMonth: number;
   pendingApprovals: number;
+  pendingQuestions: number;
   models: string[];
   sourceEditing: boolean;
   timezone: string;
@@ -181,6 +195,8 @@ export const api = {
   approvals: (status?: Approval['status']) => request<Approval[]>('GET', `/api/approvals${status ? `?status=${status}` : ''}`),
   accept: (id: number) => request<{ ok: boolean }>('POST', `/api/approvals/${id}/accept`),
   reject: (id: number) => request<{ ok: boolean }>('POST', `/api/approvals/${id}/reject`),
+  questions: (status?: Question['status']) => request<Question[]>('GET', `/api/questions${status ? `?status=${status}` : ''}`),
+  answer: (id: number, reponse: string) => request<Question>('POST', `/api/questions/${id}/reponse`, { reponse }),
 };
 
 // ---- Outils : sources, catalogue, MCP, coffre, Google

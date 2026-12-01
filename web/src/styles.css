@@ -459,6 +459,13 @@ textarea:focus {
 .row.between {
   justify-content: space-between;
 }
+/* Une question d'un agent : sa réponse libre prend la place qui reste à côté du bouton. */
+.question-card {
+  border-left: 3px solid var(--honey);
+}
+.row > input.question-input {
+  flex: 1 1 220px;
+}
 /* Un formulaire serré : deux champs côte à côte quand la place le permet, l'un sous l'autre sur téléphone. */
 .form-pair {
   align-items: flex-start;

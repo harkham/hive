@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { config } from './config.ts';
 import { apiKeyStatus, deleteApiKey, saveApiKey, testActiveKey } from './core/anthropic.ts';
 import { countPendingApprovals, listApprovals, type Approval } from './core/approvals.ts';
+import { answerQuestion, countPendingQuestions, listQuestions, type Question } from './core/questions.ts';
 import { MODELS } from './core/cost.ts';
 import { listEvents } from './core/journal.ts';
 import { adoptNote, createNote, deleteNote, getNote, listNotes, updateNote } from './core/notes.ts';
@@ -61,6 +62,7 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
   app.get('/api/overview', async () => ({
     ...stats(),
     pendingApprovals: countPendingApprovals(),
+    pendingQuestions: countPendingQuestions(),
     models: MODELS,
     sourceEditing: config.sourceEditing,
     timezone: config.timezone,
@@ -317,6 +319,16 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
   app.post('/api/approvals/:id/reject', async (req) => {
     rejectApproval(Id.parse(req.params).id);
     return { ok: true };
+  });
+
+  // ---- Les questions des agents : ta réponse repart vers l'exécution qui l'attend.
+  app.get('/api/questions', async (req) => {
+    const { status } = z.object({ status: z.enum(['en_attente', 'repondue', 'expiree', 'annulee']).optional() }).parse(req.query);
+    return listQuestions(status as Question['status'] | undefined);
+  });
+  app.post('/api/questions/:id/reponse', async (req) => {
+    const { reponse } = z.object({ reponse: z.string().trim().min(1).max(2000) }).parse(req.body);
+    return answerQuestion(Id.parse(req.params).id, reponse);
   });
 }
 

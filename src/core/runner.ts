@@ -9,6 +9,7 @@ import { budgetReached, budgetStatus } from './budget.ts';
 import { saveAttachments } from './attachments.ts';
 import { conversationFor, touchConversation } from './conversations.ts';
 import { recordEvent } from './journal.ts';
+import { askUser } from './questions.ts';
 import { notesFor } from './notes.ts';
 import { getAgent, getReadyAgent } from './registry.ts';
 import { addUsage, finishRun, getRun, insertRun, type Run } from './runs.ts';
@@ -107,6 +108,11 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
         controller.signal.removeEventListener('abort', stop);
       }
     },
+    // Te poser une question et attendre ta réponse : seulement pour une exécution qui ne bloque personne. Dans le chat,
+    // la conversation attendrait des heures ; pour une tâche confiée, l'agent qui l'a confiée aussi.
+    ...(options.trigger !== 'chat' && options.parentRunId === undefined
+      ? { askUser: (question: string, choices: string[]) => askUser({ runId, agentId, question, choices, signal: controller.signal }) }
+      : {}),
   };
   let requests = 0;
 

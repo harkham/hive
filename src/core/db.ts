@@ -206,6 +206,21 @@ const migrations: string[] = [
   -- Lancé aussi après d'autres agents : [{ agent, when: termine | erreur | toujours }] (JSON).
   ALTER TABLE agent_settings ADD COLUMN after_runs TEXT;
   `,
+  `
+  -- Les questions qu'un agent te pose en cours d'exécution (outil demander) : il attend ta réponse.
+  CREATE TABLE questions (
+    id          INTEGER PRIMARY KEY,
+    run_id      INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    agent_id    TEXT NOT NULL,
+    question    TEXT NOT NULL,
+    choices     TEXT,                          -- JSON : les réponses proposées, ou NULL
+    answer      TEXT,
+    status      TEXT NOT NULL,                 -- en_attente | repondue | expiree | annulee
+    created_at  TEXT NOT NULL,
+    answered_at TEXT
+  );
+  CREATE INDEX questions_status ON questions(status);
+  `,
 ];
 
 let database: DatabaseSync | undefined;

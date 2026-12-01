@@ -113,6 +113,8 @@ export async function executeToolCalls(content: BetaContentBlock[], options: Exe
   const outcomes = await Promise.allSettled(pending);
   const failed = outcomes.find((outcome) => outcome.status === 'rejected');
   if (failed) throw failed.reason;
+  // Arrêtée pendant ses outils (une réponse attendue, une tâche confiée) : elle s'arrête là, sans requête de plus.
+  options.signal.throwIfAborted();
   return outcomes.map((outcome) => (outcome as PromiseFulfilledResult<BetaToolResultBlockParam>).value);
 }
 

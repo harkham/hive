@@ -140,6 +140,10 @@ flowchart RL
   enchaînements à la suite au plus (contre les boucles), et un agent occupé ou au plafond n'est pas lancé ; chaque
   décision est écrite dans le journal de l'exécution qui termine (`src/core/chain.ts`). Hive confie aussi des tâches à
   plusieurs agents en même temps (deux au même agent restent l'une après l'autre).
+- **Un agent peut te poser une question** (outil `demander`, paquet Notifications) : tu la reçois en notification et
+  dans « À valider », avec les réponses qu'il propose ; il attend (4 heures au plus), puis reprend avec ta réponse, ou
+  continue prudemment sans. Seulement quand il ne bloque personne : dans le chat ou pour une tâche confiée, il pose sa
+  question dans sa réponse. Un redémarrage coupe l'attente (`src/core/questions.ts`).
 - **Au premier démarrage** (`data/agents` absent), les agents livrés avec Hive (`agents/` du dépôt : Hive et Carnet)
   y sont copiés. Ensuite, ce sont des agents comme les autres (un agent supprimé ne revient pas).
 
