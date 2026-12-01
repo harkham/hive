@@ -64,32 +64,52 @@ export function ToolsPage({ param, message }: { param?: string; message?: string
   );
 }
 
-// ---- Installés
+// ---- Installés : une ligne par source (état, nom, résumé, nombre d'outils), qu'on déplie pour la régler.
 function InstalledTab() {
   const { data: sources, error, reload } = useData(toolsApi.sources, []);
-  const integrated = sources?.filter((s) => s.kind === 'integre') ?? [];
-  const mcp = sources?.filter((s) => s.kind === 'mcp') ?? [];
+  const all = sources ?? [];
+  const integrated = all.filter((s) => s.kind === 'integre');
+  const mcp = all.filter((s) => s.kind === 'mcp');
+  const toolCount = all.reduce((n, s) => n + s.tools.length, 0);
+  const toConfigure = all.filter((s) => !s.ready && !s.error).length;
+  const failing = all.filter((s) => s.error).length;
+  const attention = [toConfigure && `${toConfigure} à configurer`, failing && `${failing} en erreur`].filter(Boolean).join(', ');
   return (
     <>
       <ErrorBox message={error} />
+      {sources && (
+        <p className="source-summary">
+          {plural(all.length, 'source')}, {plural(toolCount, 'outil')}.{attention && ` ${attention}.`}
+        </p>
+      )}
       <h2 className="section-title first">Intégrés à Hive</h2>
-      {integrated.map((source) => (
-        <SourceCard key={source.id} source={source} onChange={reload} />
-      ))}
+      <div className="source-list">
+        {integrated.map((source) => (
+          <SourceRow key={source.id} source={source} onChange={reload} />
+        ))}
+      </div>
       <h2 className="section-title">Serveurs MCP</h2>
-      {sources && mcp.length === 0 && (
+      {sources && mcp.length === 0 ? (
         <p className="muted empty-line">
           Aucun serveur installé. <a href="#/outils/catalogue">Parcours le catalogue</a> pour en ajouter un.
         </p>
+      ) : (
+        <div className="source-list">
+          {mcp.map((source) => (
+            <SourceRow key={source.id} source={source} onChange={reload} />
+          ))}
+        </div>
       )}
-      {mcp.map((source) => (
-        <SourceCard key={source.id} source={source} onChange={reload} />
-      ))}
     </>
   );
 }
 
-function SourceCard({ source, onChange }: { source: ToolSource; onChange: () => void }) {
+const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
+/** Le message utile d'une erreur de serveur MCP, souvent noyé dans du JSON (« Missing authentication token. »). */
+const shortError = (error: string) => error.match(/"message"\s*:\s*"([^"]+)"/)?.[1] ?? error.split('\n')[0]!;
+
+function SourceRow({ source, onChange }: { source: ToolSource; onChange: () => void }) {
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -106,64 +126,73 @@ function SourceCard({ source, onChange }: { source: ToolSource; onChange: () => 
     onChange();
   }
 
-  const state = source.error ? ['bad', 'Erreur'] : source.ready ? ['ok', 'Prêt'] : ['honey', 'À configurer'];
+  const state = source.error ? 'bad' : source.ready ? 'ok' : 'honey';
+  const place = source.details ? (source.details.transport === 'http' ? 'Serveur distant' : 'Lancé sur ce serveur') : undefined;
+  // Sur la ligne : ce qui compte maintenant (l'erreur, ce qu'il manque, l'état), sinon à quoi sert la source.
+  const info = source.error
+    ? shortError(source.error)
+    : (source.message ?? (source.ready ? source.description || place : 'À configurer'));
+  const bodyId = `source-${source.id}`;
+
   return (
-    <article className="source">
-      <header className="source-head">
-        <div>
-          <h3>{source.name}</h3>
-          <p className="muted">{source.description}</p>
-        </div>
-        <span className={`badge ${state[0]}`}>{source.message && source.ready ? source.message : state[1]}</span>
-      </header>
-      {source.details && (
-        <p className="source-target">
-          <span className="muted">{source.details.transport === 'http' ? 'Serveur distant' : 'Lancé sur ce serveur'}</span>
-          <code>{source.details.target}</code>
-        </p>
-      )}
-      {source.error && <div className="error-box">{source.error}</div>}
-      <ErrorBox message={error} />
-      {source.id === 'google-drive' && <GoogleSetup onChange={onChange} />}
-      {source.id === 'france-travail' && <FranceTravailSetup onChange={onChange} />}
-      {source.details?.oauth && <McpOAuth id={source.id} oauth={source.details.oauth} onChange={onChange} />}
-      {source.tools.length > 0 && (
-        <Fold summary={`${source.tools.length} outil${source.tools.length > 1 ? 's' : ''}`}>
-          <ul className="tool-list">
-            {source.tools.map((tool) => (
-              <li key={tool.key}>
-                <code>{tool.name}</code>
-                <AccessBadge access={tool.choices.length > 0 ? tool.defaultAccess : 'api'} />
-                {tool.readOnlyHint && <span className="badge muted">Se dit en lecture seule</span>}
-                <p className="muted">{tool.description}</p>
-              </li>
-            ))}
-          </ul>
-        </Fold>
-      )}
-      {source.kind === 'mcp' && (
-        <div className="row">
-          <button disabled={busy} onClick={() => act(() => toolsApi.refresh(source.id))}>
-            {busy ? 'Connexion…' : 'Se reconnecter'}
-          </button>
-          {confirmDelete ? (
-            <>
-              <button className="danger" disabled={busy} onClick={() => act(() => toolsApi.remove(source.id))}>
-                Confirmer la suppression
-              </button>
-              <button className="ghost" onClick={() => setConfirmDelete(false)}>
-                Annuler
-              </button>
-            </>
-          ) : (
-            <button className="ghost" onClick={() => setConfirmDelete(true)}>
-              Supprimer
-            </button>
+    <div className={`source-row${open ? ' open' : ''}`}>
+      <button type="button" className="source-row-head" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
+        <span className={`source-dot ${state}`} aria-hidden />
+        <span className="source-name">{source.name}</span>
+        <span className={`source-info ${state}`}>{info}</span>
+        <span className="source-count">{plural(source.tools.length, 'outil')}</span>
+        <span className="source-chevron" aria-hidden />
+      </button>
+      {open && (
+        <div className="source-body" id={bodyId}>
+          {source.description && info !== source.description && <p className="muted small">{source.description}</p>}
+          {source.details && (
+            <p className="source-target">
+              <span className="muted">{place}</span>
+              <code>{source.details.target}</code>
+            </p>
           )}
-          {source.details?.toolsAt && <span className="muted small">Outils mis à jour {ago(source.details.toolsAt)}</span>}
+          {source.error && <div className="error-box">{source.error}</div>}
+          <ErrorBox message={error} />
+          {source.id === 'google-drive' && <GoogleSetup onChange={onChange} />}
+          {source.id === 'france-travail' && <FranceTravailSetup onChange={onChange} />}
+          {source.details?.oauth && <McpOAuth id={source.id} oauth={source.details.oauth} onChange={onChange} />}
+          {source.tools.length > 0 && (
+            <ul className="source-tool-list" aria-label={`Outils de ${source.name}`}>
+              {source.tools.map((tool) => (
+                <li key={tool.key}>
+                  <code>{tool.name}</code>
+                  <p title={tool.description}>{tool.description}</p>
+                  <AccessBadge access={tool.choices.length > 0 ? tool.defaultAccess : 'api'} />
+                </li>
+              ))}
+            </ul>
+          )}
+          {source.kind === 'mcp' && (
+            <div className="row">
+              <button disabled={busy} onClick={() => act(() => toolsApi.refresh(source.id))}>
+                {busy ? 'Connexion…' : 'Se reconnecter'}
+              </button>
+              {confirmDelete ? (
+                <>
+                  <button className="danger" disabled={busy} onClick={() => act(() => toolsApi.remove(source.id))}>
+                    Confirmer la suppression
+                  </button>
+                  <button className="ghost" onClick={() => setConfirmDelete(false)}>
+                    Annuler
+                  </button>
+                </>
+              ) : (
+                <button className="ghost" onClick={() => setConfirmDelete(true)}>
+                  Supprimer
+                </button>
+              )}
+              {source.details?.toolsAt && <span className="muted small">Outils mis à jour {ago(source.details.toolsAt)}</span>}
+            </div>
+          )}
         </div>
       )}
-    </article>
+    </div>
   );
 }
 
