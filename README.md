@@ -1,6 +1,26 @@
-# Hive
+<p align="center">
+  <img src="web/public/icons/icon-192.png" width="84" alt="">
+</p>
 
-**Des agents IA qui tournent sur ton serveur, et dont tu peux lire chaque ligne.**
+<h1 align="center">Hive</h1>
+
+<p align="center">
+  <strong>Des agents IA qui tournent sur ton serveur, et dont tu peux lire chaque ligne.</strong>
+</p>
+
+<p align="center">
+  <a href="#démarrer">Démarrer</a> ·
+  <a href="#comment-ça-marche">Comment ça marche</a> ·
+  <a href="#le-carnet">Le carnet</a> ·
+  <a href="#le-chat">Le chat</a> ·
+  <a href="#les-outils-supplémentaires">Les outils</a> ·
+  <a href="#déboguer-un-harnais">Déboguer</a> ·
+  <a href="#commandes">Commandes</a>
+</p>
+
+<p align="center">
+  <img src="docs/chat.jpg" alt="La page Chat : Hive répond avec le carnet et le web, et confie le budget à l'agent Dépenses." width="900">
+</p>
 
 Hive est une plateforme d'agents auto-hébergée construite sur l'API Claude. Chaque agent a un rôle, des outils, un
 déclencheur et une mémoire. Surtout, son harnais (la boucle qui parle à Claude) n'est pas caché dans la plateforme :
@@ -9,12 +29,15 @@ c'est un fichier TypeScript du dépôt, que tu lis, modifies et suis pas à pas 
 C'est d'abord un projet d'apprentissage : comprendre ce qui se passe dans un agent en le construisant, du premier
 appel à l'API jusqu'à la validation humaine des actions sensibles.
 
+## En bref
+
 - **Un harnais, c'est du code ; un agent, des données** : la boucle qui parle à Claude est un fichier du dépôt
   (`harnais/<id>/harnais.ts`), et chaque agent, créé depuis le site, choisit la sienne avec son nom et son rôle.
 - **Tout est visible** : chaque exécution garde la requête exacte envoyée à Claude, sa réponse, les outils appelés,
   les tokens et le coût.
 - **Rien de sensible sans ton accord** : les outils risqués mettent leur action en attente dans « À valider ».
-- **Un chat principal** : tu parles à Hive, qui répond avec le carnet et le web, et confie le reste au bon agent.
+- **Un chat principal** : tu parles à Hive, au clavier ou à la voix, qui répond avec le carnet et le web, et confie le
+  reste au bon agent.
 - **Sur ton téléphone** : Hive s'installe comme une app et te notifie quand une action attend ta décision.
 - **Une mémoire que tu écris** : le carnet, des notes libres. Les agents relisent en entier celles que tu épingles,
   et ouvrent les autres quand elles concernent leur tâche.
@@ -22,6 +45,25 @@ appel à l'API jusqu'à la validation humaine des actions sensibles.
   parcourir, trié par popularité.
 - **Un coffre** : les secrets sont chiffrés, ni l'interface ni Claude ne voient jamais leur valeur.
 - **Léger** : un seul processus Node, une base SQLite, pas de file de messages ni de base à administrer.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/agents.jpg" alt="La page Agents"></td>
+    <td width="50%"><img src="docs/nouvel-agent.jpg" alt="Le formulaire Nouvel agent"></td>
+  </tr>
+  <tr>
+    <td><b>Les agents</b> : ce qu'ils ont fait, ce qu'ils feront, avec quel modèle.</td>
+    <td><b>Nouvel agent</b> : un nom, une description, un harnais et un rôle. Utilisable tout de suite.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/agent-outils.jpg" alt="L'onglet Outils d'un agent"></td>
+    <td><img src="docs/carnet.jpg" alt="Le carnet"></td>
+  </tr>
+  <tr>
+    <td><b>Ses outils</b> : par source, à activer d'un coup, avec un niveau d'accès pour chacun.</td>
+    <td><b>Le carnet</b> : ta mémoire, lue par tous les agents ou seulement par ceux que tu choisis.</td>
+  </tr>
+</table>
 
 ## Démarrer
 
@@ -35,39 +77,42 @@ npm run dev
 
 L'interface s'ouvre sur http://localhost:5173 (l'API tourne sur le port 3000). Colle ta clé API Claude dans
 **Réglages** : elle est vérifiée par un appel gratuit, puis chiffrée dans le coffre. Tu peux aussi la mettre dans
-`.env` (`ANTHROPIC_API_KEY`, voir `.env.example`) ; celle des Réglages passe avant. Un agent de démonstration, **Carnet**,
-est livré : il range ta mémoire et répond à partir de ce que tu y as noté. Et **Hive**, l'agent du chat, t'attend
-dans la page Chat. Pour en ajouter : bouton **Nouvel agent** sur la page Agents.
+`.env` (`ANTHROPIC_API_KEY`, voir `.env.example`) ; celle des Réglages passe avant.
+
+Deux agents sont livrés : **Hive**, l'agent du chat, qui t'attend dans la page Chat, et **Carnet**, un agent de
+démonstration qui range ta mémoire et répond à partir de ce que tu y as noté. Pour en ajouter : bouton
+**Nouvel agent** sur la page Agents.
 
 ## Comment ça marche
 
-```
-   déclencheur                  harnais                         Claude
- ┌─────────────┐      ┌──────────────────────────┐      ┌─────────────────┐
- │ bouton      │      │ harnais/<id>/harnais.ts  │      │                 │
- │ planning    │ ───▶ │ prépare le prompt, envoie│ ───▶ │ répond, ou      │
- │ terminal    │      │ la requête, exécute les  │ ◀─── │ demande des     │
- └─────────────┘      │ outils, recommence       │      │ outils          │
-                      └────────────┬─────────────┘      └─────────────────┘
-                                   │
-               ┌───────────────────┼────────────────────┐
-               ▼                   ▼                    ▼
-           lecture             écriture          avec ton accord
-          exécuté tout       exécuté, sauf       mis en attente dans
-            de suite         en simulation          « À valider »
+```mermaid
+flowchart LR
+    D["<b>Déclencheur</b><br/>bouton · planning<br/>chat · terminal"] --> H["<b>Harnais</b><br/>harnais/…/harnais.ts<br/>prépare le prompt, envoie la requête,<br/>exécute les outils, recommence"]
+    H -- "requête" --> C(("Claude"))
+    C -- "réponse, ou<br/>appels d'outils" --> H
+    H --> L["<b>lecture</b><br/>exécuté tout de suite"]
+    H --> E["<b>écriture</b><br/>exécuté, sauf en simulation"]
+    H --> V["<b>avec ton accord</b><br/>mis en attente dans « À valider »"]
 ```
 
 Tout ce qui se passe est écrit dans le journal de l'exécution, tour par tour.
 
 ### Un harnais, c'est du code ; un agent, des données
 
-```
-Dépôt (code, versionné)              data/agents (données, sur le serveur)
- harnais/modele/harnais.ts   ◀────  carnet/   agent.json {"harness": "modele"}
-   la boucle standard                         instructions.md
- harnais/chat/harnais.ts     ◀────  hive/     agent.json {"harness": "chat"}
-   la boucle du chat                          instructions.md
-                             ◀────  <les agents créés sur le site>
+```mermaid
+flowchart RL
+    subgraph donnees["data/agents · données"]
+        CA["<b>carnet/</b><br/>agent.json · instructions.md"]
+        HI["<b>hive/</b><br/>agent.json · instructions.md"]
+        NA["<b>les agents créés sur le site</b>"]
+    end
+    subgraph depot["dépôt · code versionné"]
+        M["<b>harnais/modele/harnais.ts</b><br/>la boucle standard"]
+        CH["<b>harnais/chat/harnais.ts</b><br/>la boucle du chat"]
+    end
+    CA --> M
+    NA --> M
+    HI --> CH
 ```
 
 - **Un harnais** (`harnais/<id>/harnais.ts`) : la boucle `run(ctx)` et les outils de base. C'est ton code, dans le
@@ -76,11 +121,9 @@ Dépôt (code, versionné)              data/agents (données, sur le serveur)
 - **Un agent** (`data/agents/<id>/`) : `agent.json` (nom, description, harnais choisi) et `instructions.md` (son rôle,
   relu à chaque exécution). Il se crée depuis le site (**Nouvel agent**), est utilisable tout de suite, sans
   redémarrage ni déploiement, et son nom, sa description et son rôle se modifient sur sa page, aussi en production.
-  Ses outils, son modèle et sa planification se règlent dans ses onglets, comme avant.
+  Ses outils, son modèle et sa planification se règlent dans ses onglets.
 - **Au premier démarrage** (`data/agents` absent), les agents livrés avec Hive (`agents/` du dépôt : Hive et Carnet)
   y sont copiés. Ensuite, ce sont des agents comme les autres (un agent supprimé ne revient pas).
-
-![Le formulaire « Nouvel agent » : le nom remplit l'identifiant et le rôle proposé, la description est ce que lit Hive pour lui confier des tâches, et le harnais choisit sa boucle.](docs/nouvel-agent.jpg)
 
 Le cœur d'un harnais, en version simplifiée (le modèle complet gère aussi la réflexion, les refus et les pauses) :
 
@@ -106,9 +149,10 @@ export default defineHarness({
 });
 ```
 
-Pour une boucle sur mesure : `npm run nouveau-harnais -- depenses "Dépenses"` copie le modèle dans
-`harnais/depenses/`, que tu adaptes librement ; choisis-le ensuite en créant l'agent sur le site. Un nouveau harnais,
-c'est du code : il arrive en production par un déploiement.
+> [!TIP]
+> Pour une boucle sur mesure : `npm run nouveau-harnais -- depenses "Dépenses"` copie le modèle dans
+> `harnais/depenses/`, que tu adaptes librement ; choisis-le ensuite en créant l'agent sur le site. Un nouveau
+> harnais, c'est du code : il arrive en production par un déploiement.
 
 ### Ce que la plateforme fournit au harnais
 
@@ -136,10 +180,9 @@ adresse » : obsolète »), et ta décision s'ajoute au journal de l'exécution 
 
 Le niveau de chaque outil se règle dans l'onglet Outils de l'agent, y compris pour ceux déclarés dans son harnais :
 le code donne le niveau de départ, qui reste affiché quand tu l'as changé. Un outil qui écrit, passé en `lecture`, écrit
-aussi en simulation. Deux exceptions : `web_search` et `web_fetch`
-sont exécutés par l'API Claude elle-même, Hive ne peut ni les simuler ni les retenir ; et une tâche confiée à un autre
-agent (`agent_…`) ne peut pas être « avec ton accord », car acceptée plus tard, sa réponse n'aurait plus personne à qui
-revenir.
+aussi en simulation. Deux exceptions : `web_search` et `web_fetch` sont exécutés par l'API Claude elle-même, Hive ne
+peut ni les simuler ni les retenir ; et une tâche confiée à un autre agent (`agent_…`) ne peut pas être « avec ton
+accord », car acceptée plus tard, sa réponse n'aurait plus personne à qui revenir.
 
 ## Le carnet
 
@@ -173,8 +216,9 @@ son harnais est lisible et modifiable, son rôle se modifie sur sa page.
 
 - **Il répond lui-même** quand il le peut, avec le carnet et le web.
 - **Il confie le reste** à tes agents. Chaque agent est un outil pour lui (`agent_depenses`…, fournis par
-  `agentTools()` dans `src/tools/agents.ts`), décrit par sa description (`agent.json`) : c'est elle qui lui
-  permet de choisir. Un agent créé sur le site apparaît tout de suite ; un agent ne se confie pas de tâche à lui-même. Il peut en solliciter plusieurs, puis faire la synthèse.
+  `agentTools()` dans `src/tools/agents.ts`), décrit par sa description (`agent.json`) : c'est elle qui lui permet
+  de choisir. Un agent créé sur le site apparaît tout de suite, et un agent ne se confie pas de tâche à lui-même.
+  Hive peut en solliciter plusieurs, puis faire la synthèse.
 - **Tout est tracé** : chaque message est une exécution de Hive, et chaque tâche confiée une exécution de l'agent
   concerné, rattachée à la première et visible dans l'Historique. Pendant qu'il travaille, le chat montre ce qu'il
   fait (« Cherche sur le web… », « Confie une tâche à Dépenses »).
@@ -183,6 +227,9 @@ son harnais est lisible et modifiable, son rôle se modifie sur sa page.
   simulation se transmet, et les délégations en chaîne sont limitées à deux niveaux.
 - **La conversation est gardée** au format de l'API (réflexions et résultats d'outils compris) et renvoyée à
   chaque message, avec le cache de prompt : d'un message à l'autre, ce qui a déjà été envoyé coûte peu.
+- **À la voix** : le bouton micro dicte ton message (dans Chrome, sur ordinateur comme sur Android). Le texte s'ajoute
+  à ce que tu as écrit, et rien ne part sans que tu appuies sur Envoyer. Chrome envoie le son à son service de
+  reconnaissance (Google) ; le bouton n'apparaît pas dans les navigateurs qui n'ont pas la dictée (Firefox).
 
 Les réponses sont affichées en Markdown par un petit moteur maison qui ne produit jamais de HTML brut : une réponse
 peut recopier du contenu venu du web, et rien ne doit pouvoir s'exécuter dans l'interface.
@@ -217,17 +264,24 @@ appareil » abonne le téléphone aux notifications, sujet par sujet :
 - **Messages des agents** : l'outil `notifier` (paquet Notifications, à activer pour un agent) lui permet de te
   prévenir lui-même.
 
-Comment ça marche : Web Push, le standard des navigateurs. Le téléphone s'abonne auprès du service de push de son
-navigateur (Google pour Chrome) ; Hive y envoie chaque notification chiffrée de bout en bout avec les clés de
-l'abonnement, signée par sa paire de clés VAPID (créée au premier usage, rangée dans le coffre). Google la
-transmet sans pouvoir la lire. Seule la sortie HTTPS du serveur sert ; le service worker (`web/public/sw.js`)
-affiche la notification et ouvre la bonne page. Les déclencheurs sont dans `src/core/notifications.ts` : ils
-écoutent le journal des exécutions plutôt que d'être semés dans le code.
+<details>
+<summary><b>Comment ça marche</b></summary>
+
+Web Push, le standard des navigateurs. Le téléphone s'abonne auprès du service de push de son navigateur (Google
+pour Chrome) ; Hive y envoie chaque notification chiffrée de bout en bout avec les clés de l'abonnement, signée par
+sa paire de clés VAPID (créée au premier usage, rangée dans le coffre). Google la transmet sans pouvoir la lire.
+Seule la sortie HTTPS du serveur sert ; le service worker (`web/public/sw.js`) affiche la notification et ouvre la
+bonne page. Les déclencheurs sont dans `src/core/notifications.ts` : ils écoutent le journal des exécutions plutôt
+que d'être semés dans le code.
+
+</details>
 
 ## Les outils supplémentaires
 
 En plus des outils déclarés dans son harnais, un agent reçoit ceux que tu actives pour lui dans l'interface
-(onglet Outils de l'agent), avec un niveau d'accès par outil. Ils viennent de deux sources.
+(onglet Outils de l'agent), avec un niveau d'accès par outil. Ils y sont rangés par source : chaque source se déplie,
+dit combien de ses outils sont activés, et permet de tous les activer et de régler leur niveau d'un coup. Ils
+viennent de deux sortes de sources.
 
 **Les paquets intégrés** (`src/tools/packs.ts`) sont du code du dépôt : aujourd'hui `carnet`, `web`, `notifications`
 et `google-drive`.
@@ -246,21 +300,25 @@ Deux types de serveurs : distant (une adresse, et un jeton si besoin) ou program
   locale, mise à jour chaque nuit, pour que tout réponde instantanément.
 - **Un ajout à la main**, pour n'importe quel serveur.
 
-Le registre est un annuaire ouvert : n'importe qui peut y publier, y compris de faux serveurs qui font passer tes
-jetons par un intermédiaire. Pour t'aider à trier :
-
-- **l'éditeur est affiché tel que le registre l'a vérifié** : `notion.com` (prouvé par le domaine) ou
-  `github.com/firebase` (prouvé par le compte GitHub) ;
-- **la popularité est prise à la source**, puisque le registre n'en donne aucune : téléchargements npm de la semaine,
-  et étoiles GitHub du dépôt si tu ranges un jeton GitHub dans le coffre sous le nom `github.token` (un jeton
-  « fine-grained » sans aucun droit suffit). Elle mesure le paquet ou le dépôt, pas forcément le serveur MCP ;
-- **un badge signale les entrées qui installent exactement le même paquet** qu'un autre éditeur.
+> [!WARNING]
+> Le registre est un annuaire ouvert : n'importe qui peut y publier, y compris de faux serveurs qui font passer tes
+> jetons par un intermédiaire. Pour t'aider à trier :
+>
+> - **l'éditeur est affiché tel que le registre l'a vérifié** : `notion.com` (prouvé par le domaine) ou
+>   `github.com/firebase` (prouvé par le compte GitHub) ;
+> - **la popularité est prise à la source**, puisque le registre n'en donne aucune : téléchargements npm de la
+>   semaine, et étoiles GitHub du dépôt si tu ranges un jeton GitHub dans le coffre sous le nom `github.token` (un
+>   jeton « fine-grained » sans aucun droit suffit). Elle mesure le paquet ou le dépôt, pas forcément le serveur MCP ;
+> - **un badge signale les entrées qui installent exactement le même paquet** qu'un autre éditeur.
 
 ## Le coffre
 
-Les secrets (clé API Claude, jetons des serveurs MCP, identifiants Google) sont chiffrés en AES-256-GCM dans la base. L'API et
-l'interface ne renvoient que leurs noms, et Claude ne les voit jamais. La clé de chiffrement vient de
-`HIVE_VAULT_KEY`, ou de `data/vault.key` créée au premier secret : **sauvegarde-la**, sans elle les secrets sont perdus.
+Les secrets (clé API Claude, jetons des serveurs MCP, identifiants Google) sont chiffrés en AES-256-GCM dans la base.
+L'API et l'interface ne renvoient que leurs noms, et Claude ne les voit jamais. La clé de chiffrement vient de
+`HIVE_VAULT_KEY`, ou de `data/vault.key` créée au premier secret.
+
+> [!IMPORTANT]
+> Sauvegarde la clé du coffre : sans elle, les secrets sont perdus.
 
 Dans la configuration d'un serveur MCP, `{{secret:NOM}}` est remplacé par le secret au moment de la connexion, et
 `{{data}}` par le dossier de données de Hive.
@@ -277,18 +335,18 @@ service tiers.
 4. Colle l'ID et le secret dans Outils → Google Drive, puis clique sur « Connecter Google Drive ».
 
 Droits demandés : lire tout ton Drive, et créer des fichiers (Hive ne peut modifier que ceux qu'il a créés).
-
-**Limiter à un dossier** : dans Outils → Google Drive, colle le lien d'un dossier. Les outils ne voient plus que ce
-dossier et ses sous-dossiers : `drive_lister` part de lui, `drive_chercher` ne cherche que dedans, `drive_lire` refuse
-un fichier qui n'y est pas (en remontant ses dossiers parents), et `drive_creer_document` y crée ses documents. C'est
-Hive qui applique la limite, quoi que demande l'agent : l'autorisation Google, elle, couvre toujours tout le Drive. Le
-dossier est rangé dans le coffre (`google.folder_id`) ; « Retirer la limite » rend tout le Drive.
 Outils : `drive_chercher`, `drive_lister`, `drive_lire` (Docs, Sheets, fichiers texte, PDF) et `drive_creer_document`
 (avec ton accord).
 
-Un PDF (5 Mo au plus) est envoyé tel quel à Claude, qui en lit le texte et les images des pages. Dans le chat, il
-reste dans la conversation et repart à chaque message (relu depuis le cache si tu réponds en moins de 5 minutes). Le
-journal n'en garde que la taille, pas le contenu.
+- **Les PDF** (5 Mo au plus) sont envoyés tels quels à Claude, qui en lit le texte et les images des pages. Dans le
+  chat, un PDF reste dans la conversation et repart à chaque message (relu depuis le cache si tu réponds en moins de
+  5 minutes). Le journal n'en garde que la taille, pas le contenu.
+- **Limiter à un dossier** : dans Outils → Google Drive, colle le lien d'un dossier. Les outils ne voient plus que ce
+  dossier et ses sous-dossiers : `drive_lister` part de lui, `drive_chercher` ne cherche que dedans, `drive_lire`
+  refuse un fichier qui n'y est pas (en remontant ses dossiers parents), et `drive_creer_document` y crée ses
+  documents. C'est Hive qui applique la limite, quoi que demande l'agent : l'autorisation Google, elle, couvre
+  toujours tout le Drive. Le dossier est rangé dans le coffre (`google.folder_id`) ; « Retirer la limite » rend tout
+  le Drive.
 
 ## Déboguer un harnais
 
@@ -358,6 +416,7 @@ src/
   api.ts, api-tools.ts, api-chat.ts, api-push.ts, server.ts, cli.ts
 web/                  l'interface (React, Vite) ; public/ : manifeste, service worker et icônes de l'app
 test/                 les tests (faux Claude, vrai serveur MCP local, Google et registre simulés)
+docs/                 les captures de ce README
 ```
 
 Sous le capot : Node 24 (TypeScript exécuté directement), Fastify, SQLite intégré à Node (`node:sqlite`), le SDK
@@ -369,4 +428,5 @@ Hive tourne sur un serveur personnel (k3s, derrière une authentification) : voi
 Les premiers vrais agents (budget, mails) sont à venir. Ce qui reste à faire ou à vérifier est listé dans
 [TODO.md](TODO.md).
 
-Identité visuelle inspirée de [Sillage](https://marlburrow.github.io/sillage/).
+Identité visuelle inspirée de [Sillage](https://marlburrow.github.io/sillage/). Les captures montrent des données de
+démonstration.
