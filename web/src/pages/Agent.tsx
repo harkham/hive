@@ -1,6 +1,6 @@
 // Page d'un agent : le lancer, voir ses exécutions, régler sa planification, lire et modifier son harnais.
-import { useEffect, useState } from 'react';
-import { api, toolsApi, type Access, type AgentDetail, type Overview, type Settings } from '../api';
+import { useEffect, useState, type ReactNode } from 'react';
+import { api, toolsApi, type Access, type AgentDetail, type Overview, type Settings, type SourceTool, type ToolSource } from '../api';
 import {
   AccessBadge,
   ago,
@@ -361,6 +361,16 @@ function ToolsTab({ agent }: { agent: AgentDetail }) {
       else delete next[key];
       return next;
     });
+  // Plusieurs outils d'un coup : un niveau pour l'activer (ou le régler), null pour le désactiver.
+  const setMany = (changes: Array<[string, Access | null]>) =>
+    setChosen((current) => {
+      const next = { ...current };
+      for (const [key, access] of changes) {
+        if (access) next[key] = access;
+        else delete next[key];
+      }
+      return next;
+    });
 
   async function save() {
     try {
@@ -413,11 +423,13 @@ function ToolsTab({ agent }: { agent: AgentDetail }) {
         Chaque outil activé ajoute sa description à chaque requête envoyée à Claude : n’active que ce dont l’agent a besoin.
       </p>
       {data.sources.map((source) => (
-        <div key={source.id} className="panel source-tools">
-          <div className="row between">
-            <h3>{source.name}</h3>
-            {!source.ready && <span className="badge honey">{source.error ? 'En erreur' : (source.message ?? 'À configurer')}</span>}
-          </div>
+        <SourceGroup
+          key={source.id}
+          source={source}
+          tools={source.tools.filter((tool) => !declaredNames.has(tool.name))}
+          chosen={chosen}
+          setMany={setMany}
+        >
           {source.tools.every((tool) => declaredNames.has(tool.name)) && (
             <p className="muted small">Tous ses outils sont déjà dans le harnais.</p>
           )}
@@ -446,7 +458,7 @@ function ToolsTab({ agent }: { agent: AgentDetail }) {
               </div>
             );
           })}
-        </div>
+        </SourceGroup>
       ))}
       <div className="save-bar">
         <button className="primary" onClick={save} disabled={!dirty}>
@@ -473,6 +485,93 @@ function AccessSelect({ name, value, choices, onChange }: { name: string; value:
         </option>
       ))}
     </select>
+  );
+}
+
+/**
+ * Une source d'outils, repliée par défaut : son en-tête dit combien sont activés, les active ou désactive tous, et
+ * règle d'un coup le niveau de ceux qui sont activés. Les outils eux-mêmes (children) n'apparaissent qu'une fois dépliée.
+ */
+function SourceGroup({
+  source,
+  tools,
+  chosen,
+  setMany,
+  children,
+}: {
+  source: ToolSource;
+  /** Ses outils qui ne sont pas déjà dans le harnais. */
+  tools: SourceTool[];
+  chosen: Record<string, Access>;
+  setMany: (changes: Array<[string, Access | null]>) => void;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const active = tools.filter((tool) => chosen[tool.key] !== undefined);
+  const all = tools.length > 0 && active.length === tools.length;
+  // Le niveau commun ne concerne que les activés qui en ont un (pas ceux exécutés par l'API), et seulement les
+  // niveaux possibles pour chacun d'eux.
+  const adjustable = active.filter((tool) => tool.choices.length > 0);
+  const levels = (Object.keys(ACCESS_OPTIONS) as Access[]).filter((level) => adjustable.every((tool) => tool.choices.includes(level)));
+  const inUse = new Set(adjustable.map((tool) => chosen[tool.key]));
+  const common = inUse.size === 1 ? [...inUse][0]! : '';
+
+  return (
+    <div className="panel source-tools">
+      <div className="tool-group-head">
+        <h3>
+          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {source.name}
+            <span className="muted small">
+              {tools.length === 0 ? 'déjà dans le harnais' : `${active.length} / ${tools.length} activé${active.length > 1 ? 's' : ''}`}
+            </span>
+          </button>
+        </h3>
+        {!source.ready && <span className="badge honey">{source.error ? 'En erreur' : (source.message ?? 'À configurer')}</span>}
+        {tools.length > 0 && (
+          <>
+            <label className="check small">
+              <input
+                type="checkbox"
+                checked={all}
+                ref={(input) => {
+                  if (input) input.indeterminate = active.length > 0 && !all;
+                }}
+                // Une source pas prête : on peut seulement désactiver ses outils, comme outil par outil.
+                disabled={!source.ready && active.length === 0}
+                onChange={(e) =>
+                  setMany(tools.map((tool) => [tool.key, e.target.checked && source.ready ? (chosen[tool.key] ?? tool.defaultAccess) : null]))
+                }
+              />
+              Tout activer
+            </label>
+          </>
+        )}
+        {/* Pas de niveau commun pour une source dont aucun outil n'a de niveau (Web : exécuté par l'API). */}
+        {tools.some((tool) => tool.choices.length > 0) && (
+          <>
+            <select
+              value={common}
+              disabled={adjustable.length === 0 || levels.length === 0}
+              onChange={(e) => setMany(adjustable.map((tool) => [tool.key, e.target.value as Access]))}
+              aria-label={`Niveau de tous les outils activés de ${source.name}`}
+            >
+              {common === '' && (
+                <option value="" disabled>
+                  {adjustable.length === 0 ? 'Niveau pour tous' : 'Niveaux différents'}
+                </option>
+              )}
+              {levels.map((level) => (
+                <option key={level} value={level}>
+                  {ACCESS_OPTIONS[level]}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+      </div>
+      {open && children}
+    </div>
   );
 }
 
