@@ -2043,6 +2043,17 @@ a.button.primary:hover {
     padding-inline: 14px;
   }
   /* Catalogue sur téléphone : le nom, l'éditeur en entier (à lire avant d'installer), la description ; la popularité est dans le détail. */
+  /* Conversation vocale sur téléphone : l'alvéole et le texte, les boutons dessous, à portée du pouce. */
+  .voice-panel {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .voice-actions {
+    grid-column: 1 / -1;
+  }
+  .voice-actions button {
+    flex: 1;
+    height: 44px;
+  }
   .catalog-line {
     flex-wrap: wrap;
     row-gap: 0;
@@ -2401,6 +2412,106 @@ a.button.primary:hover {
   margin-top: auto;
   padding: 26px 0 18px;
   background: linear-gradient(to bottom, transparent, var(--paper) 24px);
+}
+/* ---- Conversation vocale : à la place de la zone de saisie. L'alvéole dit où on en est : elle respire quand Hive
+   écoute, tourne quand il réfléchit, bat quand il parle (un toucher la coupe). */
+.voice-panel {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px 18px;
+  margin: auto 0 18px;
+  padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, var(--honey) 45%, var(--line-strong));
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow), 0 -18px 24px var(--paper);
+}
+.voice-orb {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--honey-fill) 18%, transparent);
+  cursor: default;
+}
+.voice-panel.parle .voice-orb {
+  cursor: pointer;
+}
+.voice-orb span {
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  background: var(--honey-fill);
+}
+.voice-panel.ecoute .voice-orb span {
+  animation: voice-breathe 1.6s ease-in-out infinite;
+}
+.voice-panel.attente .voice-orb span {
+  inset: 10px;
+  border: 3px solid var(--honey-fill);
+  border-right-color: transparent;
+  background: none;
+  animation: voice-spin 0.9s linear infinite;
+}
+.voice-panel.parle .voice-orb span {
+  animation: voice-beat 0.5s ease-in-out infinite alternate;
+}
+@keyframes voice-breathe {
+  50% {
+    transform: scale(1.35);
+    opacity: 0.75;
+  }
+}
+@keyframes voice-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes voice-beat {
+  to {
+    transform: scale(1.18);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-orb span {
+    animation: none !important;
+  }
+}
+.voice-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.voice-state {
+  margin: 0;
+  font-stretch: 108%;
+  font-weight: 640;
+}
+.voice-heard {
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 14px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.voice-activity {
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.voice-actions {
+  display: flex;
+  gap: 8px;
 }
 .chat-composer-box {
   display: flex;

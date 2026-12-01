@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, chatApi, type ChatMessage, type ConversationAbout, type ConversationDetail, type Overview } from '../api';
 import { Markdown } from '../markdown';
 import { ago, duration, ErrorBox, go, HexGlyph, Icon, Logo, useData, usd } from '../lib';
+import { DICTATION_ERRORS, SpeechRecognitionApi, useVoiceConversation, VoicePanel, voiceSupported, type Dictation } from '../voice';
 
 export function ChatPage({ id, aboutRunId, overview }: { id?: number; aboutRunId?: number; overview?: Overview }) {
   const { data: conversations, reload: reloadList } = useData(chatApi.conversations, [id]);
@@ -42,16 +43,21 @@ export function ChatPage({ id, aboutRunId, overview }: { id?: number; aboutRunId
     };
   }, [id]);
 
-  async function send(message: string, attached: File[]) {
+  /** Envoie un message (voice : dicté en conversation vocale) et renvoie l'exécution qui y répond. */
+  async function send(message: string, attached: File[], voice = false): Promise<number> {
     const files = await Promise.all(attached.map(async (file) => ({ name: file.name, type: file.type, data: await base64Of(file) })));
     if (id === undefined) {
-      const started = await chatApi.start(message, files, aboutRunId);
+      const started = await chatApi.start(message, files, aboutRunId, voice);
       go(`/chat/${started.id}`);
-    } else {
-      await chatApi.send(id, message, files);
-      refresh.current?.();
+      return started.runId;
     }
+    const { runId } = await chatApi.send(id, message, files, voice);
+    refresh.current?.();
+    return runId;
   }
+
+  // Conversation vocale : tu parles, Hive répond à voix haute, puis t'écoute de nouveau.
+  const voice = useVoiceConversation({ send: (text) => send(text, [], true), messages: detail?.messages });
 
   async function remove() {
     if (id === undefined) return;
@@ -126,13 +132,21 @@ export function ChatPage({ id, aboutRunId, overview }: { id?: number; aboutRunId
               <span className="attention-cta">Réglages</span>
             </a>
           )}
-          <Composer
-            busy={busy}
-            onSend={send}
-            autoFocus
-            key={id ?? `nouvelle-${aboutRunId ?? ''}`}
-            placeholder={id === undefined && aboutRunId !== undefined ? 'Pose ta question sur ce rapport' : undefined}
-          />
+          {voice.state ? (
+            <VoicePanel voice={voice} activity={detail?.messages.find((m) => m.runId === voice.pending)?.activity ?? []} />
+          ) : (
+            <>
+              <ErrorBox message={voice.error} />
+              <Composer
+                busy={busy}
+                onSend={(message, files) => send(message, files).then(() => {})}
+                onVoice={voiceSupported ? voice.start : undefined}
+                autoFocus
+                key={id ?? `nouvelle-${aboutRunId ?? ''}`}
+                placeholder={id === undefined && aboutRunId !== undefined ? 'Pose ta question sur ce rapport' : undefined}
+              />
+            </>
+          )}
         </section>
       </div>
     </div>
@@ -282,32 +296,6 @@ function Exchange({ message: m, agentName }: { message: ChatMessage; agentName: 
   );
 }
 
-/**
- * La dictée du navigateur (Web Speech API). Chrome l'a, sur Android comme sur ordinateur : il envoie le son à son
- * service de reconnaissance (Google) et renvoie le texte. Firefox ne l'a pas : le bouton micro n'apparaît pas.
- */
-const speechWindow = window as unknown as { SpeechRecognition?: new () => Dictation; webkitSpeechRecognition?: new () => Dictation };
-const SpeechRecognitionApi = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
-
-/** Ce qu'on utilise de SpeechRecognition, absente des types DOM de TypeScript. */
-interface Dictation {
-  lang: string;
-  interimResults: boolean;
-  onresult: ((event: SpeechRecognitionEvent) => void) | null;
-  onerror: ((event: { error: string }) => void) | null;
-  onend: (() => void) | null;
-  start(): void;
-  stop(): void;
-  abort(): void;
-}
-
-const DICTATION_ERRORS: Record<string, string> = {
-  'not-allowed': 'Micro refusé : autorise-le pour ce site dans le navigateur.',
-  'service-not-allowed': 'Micro refusé : autorise-le pour ce site dans le navigateur.',
-  'audio-capture': 'Aucun micro trouvé.',
-  network: 'La dictée n’a pas pu joindre le service de reconnaissance du navigateur.',
-};
-
 // Fichiers joints : ce que l'API lit (images, PDF, texte) et les limites du serveur (src/core/attachments.ts).
 const ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,application/pdf,text/*,application/json,.md,.csv,.tsv,.json,.log,.yaml,.yml';
 const IMAGE_OR_PDF = /^(image\/(jpeg|png|gif|webp)|application\/pdf)$/;
@@ -357,11 +345,14 @@ function FileChips({ files, onRemove }: { files: Array<{ name: string; size: num
 function Composer({
   busy,
   onSend,
+  onVoice,
   autoFocus,
   placeholder,
 }: {
   busy: boolean;
   onSend: (message: string, files: File[]) => Promise<void>;
+  /** Démarre la conversation vocale (absent si le navigateur ne sait pas écouter et parler). */
+  onVoice?: () => void;
   autoFocus?: boolean;
   /** À la place de « Écris à Hive ». */
   placeholder?: string;
@@ -560,6 +551,17 @@ function Composer({
             title={listening ? 'Arrêter la dictée' : 'Dicter (micro)'}
           >
             <Icon name="mic" size={18} />
+          </button>
+        )}
+        {onVoice && (
+          <button
+            className="ghost"
+            onClick={onVoice}
+            disabled={busy || sending}
+            aria-label="Conversation vocale"
+            title="Conversation vocale : tu parles, Hive te répond à voix haute"
+          >
+            <Icon name="voice" size={18} />
           </button>
         )}
         <button className="primary" onClick={submit} disabled={disabled || !text.trim()} aria-label="Envoyer">

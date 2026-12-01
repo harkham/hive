@@ -404,3 +404,48 @@ test('route « Discuter » : une exécution inconnue ou sans rapport est refusé
   assert.match(res.json().message, /n’a pas de rapport/);
   assert.equal(listConversations().length, before);
 });
+
+test('conversation vocale : le message gardé reste ce qui a été dit, la requête porte la consigne de réponse parlée', async () => {
+  const { default: Fastify } = await import('fastify');
+  const { registerChatApi, VOICE_NOTE } = await import('../src/api-chat.ts');
+  const { getRun } = await import('../src/core/runs.ts');
+  const app = Fastify();
+  await registerChatApi(app);
+  setSecret(API_KEY_SECRET, 'sk-ant-test-voix'); // une autre clé : un client neuf, qui prend le fetch simulé ci-dessous
+  const sent: Array<{ messages: Array<{ content: unknown }> }> = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.pathname === '/v1/messages') {
+      sent.push(JSON.parse(String(init?.body)));
+      return Response.json({
+        id: 'msg_voix',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-opus-5-5',
+        content: [{ type: 'text', text: 'Il fait beau.' }],
+        stop_reason: 'end_turn',
+        stop_sequence: null,
+        usage: { input_tokens: 5, output_tokens: 3 },
+      });
+    }
+    throw new Error(`Appel inattendu : ${url}`);
+  }) as typeof fetch;
+  try {
+    const res = await app.inject({ method: 'POST', url: '/api/conversations', payload: { message: 'Quel temps fait-il ?', voice: true } });
+    assert.equal(res.statusCode, 200);
+    const { id, runId } = res.json() as { id: number; runId: number };
+    for (let i = 0; i < 50 && getRun(runId)!.status === 'en_cours'; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(getRun(runId)!.status, 'termine');
+    assert.equal(getRun(runId)!.task, 'Quel temps fait-il ?');
+    assert.equal(sent[0]!.messages.at(-1)!.content, `Quel temps fait-il ?\n\n${VOICE_NOTE}`);
+
+    // Un message tapé ensuite, dans la même conversation : sans la consigne.
+    const next = await app.inject({ method: 'POST', url: `/api/conversations/${id}/messages`, payload: { message: 'Et demain ?' } });
+    const nextRun = (next.json() as { runId: number }).runId;
+    for (let i = 0; i < 50 && getRun(nextRun)!.status === 'en_cours'; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(sent[1]!.messages.at(-1)!.content, 'Et demain ?');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

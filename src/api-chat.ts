@@ -30,7 +30,15 @@ const Message = z.object({
     .array(z.object({ name: z.string().trim().min(1).max(200), type: z.string().max(200), data: z.string() }))
     .max(MAX_FILES)
     .default([]),
+  // Dicté en conversation vocale : la réponse sera lue à voix haute.
+  voice: z.boolean().default(false),
 });
+/**
+ * Ajouté au message que reçoit Hive en conversation vocale, sans changer le message gardé (affiché dans le chat) :
+ * sa réponse sera lue par la voix du navigateur.
+ */
+export const VOICE_NOTE =
+  '(Conversation vocale : ce message a été dicté, et ta réponse sera lue à voix haute. Réponds en deux à cinq phrases parlées et naturelles, sans Markdown, sans liste, sans tableau, sans emoji ni adresse web. Si tu as cherché sur le web, dis d’où vient l’info en quelques mots.)';
 /** Une nouvelle conversation peut partir d'un rapport (« Discuter ») : l'exécution dont elle parle. */
 const NewConversation = Message.extend({ aboutRunId: z.number().int().optional() });
 /** Les fichiers en base64 (un tiers de plus) et le texte : au-delà, Fastify refuse le message (1 Mo par défaut). */
@@ -142,7 +150,7 @@ export async function registerChatApi(app: FastifyInstance): Promise<void> {
 
   // Nouvelle conversation, avec son premier message.
   app.post('/api/conversations', { bodyLimit: BODY_LIMIT }, async (req) => {
-    const { message, files, aboutRunId } = NewConversation.parse(req.body);
+    const { message, files, aboutRunId, voice } = NewConversation.parse(req.body);
     const agent = chatAgent();
     if (aboutRunId !== undefined) {
       const run = getRun(aboutRunId);
@@ -151,14 +159,20 @@ export async function registerChatApi(app: FastifyInstance): Promise<void> {
     }
     return withFiles(files, (attachments) => {
       const conversation = createConversation(agent.id, message, aboutRunId);
-      const { runId } = startRun(agent.id, { trigger: 'chat', task: message, conversationId: conversation.id, attachments });
+      const { runId } = startRun(agent.id, {
+        trigger: 'chat',
+        task: message,
+        conversationId: conversation.id,
+        attachments,
+        extra: voice ? VOICE_NOTE : undefined,
+      });
       return { id: conversation.id, runId };
     });
   });
 
   app.post('/api/conversations/:id/messages', { bodyLimit: BODY_LIMIT }, async (req) => {
     const { id } = Id.parse(req.params);
-    const { message, files } = Message.parse(req.body);
+    const { message, files, voice } = Message.parse(req.body);
     // Un message à la fois : le suivant part de l'historique enregistré à la fin de la réponse précédente.
     const check = () => {
       const conversation = getConversation(id);
@@ -170,7 +184,13 @@ export async function registerChatApi(app: FastifyInstance): Promise<void> {
     return withFiles(files, (attachments) => {
       // …et de nouveau après : pendant l'envoi, un autre message a pu partir.
       const conversation = check();
-      const { runId } = startRun(conversation.agent_id, { trigger: 'chat', task: message, conversationId: id, attachments });
+      const { runId } = startRun(conversation.agent_id, {
+        trigger: 'chat',
+        task: message,
+        conversationId: id,
+        attachments,
+        extra: voice ? VOICE_NOTE : undefined,
+      });
       return { runId };
     });
   });

@@ -384,10 +384,11 @@ export const chatApi = {
   conversation: (id: number, visible = false) =>
     request<ConversationDetail>('GET', `/api/conversations/${id}${visible ? '?visible=1' : ''}`),
   // aboutRunId : la conversation part d'un rapport (« Discuter »), joint au message.
-  start: (message: string, files: ChatFile[] = [], aboutRunId?: number) =>
-    request<{ id: number; runId: number }>('POST', '/api/conversations', { message, files, aboutRunId }),
-  send: (id: number, message: string, files: ChatFile[] = []) =>
-    request<{ runId: number }>('POST', `/api/conversations/${id}/messages`, { message, files }),
+  // voice : dicté en conversation vocale (Hive répond en phrases courtes, lues à voix haute).
+  start: (message: string, files: ChatFile[] = [], aboutRunId?: number, voice = false) =>
+    request<{ id: number; runId: number }>('POST', '/api/conversations', { message, files, aboutRunId, voice }),
+  send: (id: number, message: string, files: ChatFile[] = [], voice = false) =>
+    request<{ runId: number }>('POST', `/api/conversations/${id}/messages`, { message, files, voice }),
   remove: (id: number) => request<{ ok: boolean }>('DELETE', `/api/conversations/${id}`),
 };
 
