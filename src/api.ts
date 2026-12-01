@@ -33,6 +33,8 @@ import { getSettings, saveSettings } from './core/settings.ts';
 import { listState } from './core/state.ts';
 import { toToolDefinition } from './core/tools.ts';
 import { checkWatch, getWatchState, validateWatch, watchableTools } from './core/watch.ts';
+import { backupState, clearBackupFolder, nextBackup, runBackup, setBackupFolder } from './core/backup.ts';
+import { googleStatus } from './tools/google-drive.ts';
 
 const Id = z.object({ id: z.coerce.number().int() });
 const AgentParam = z.object({ id: z.string() });
@@ -184,6 +186,23 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
 
   // « Vérifier maintenant » : la même vérification qu'à une échéance (elle lance l'agent s'il y a du nouveau).
   app.post('/api/agents/:id/watch/check', async (req) => checkWatch(AgentParam.parse(req.params).id));
+
+  // Sauvegarde dans un dossier Google Drive (Réglages).
+  const backupView = () => ({ ...backupState(), next: nextBackup(), googleConnected: googleStatus().connected });
+  app.get('/api/backup', async () => backupView());
+  app.put('/api/backup/folder', async (req) => {
+    const { link } = z.object({ link: z.string().trim().min(1) }).parse(req.body);
+    await setBackupFolder(link);
+    return backupView();
+  });
+  app.delete('/api/backup/folder', async () => {
+    clearBackupFolder();
+    return backupView();
+  });
+  app.post('/api/backup/run', async () => {
+    await runBackup();
+    return backupView();
+  });
 
   app.get('/api/schedule/preview', async (req) => {
     const { expression } = z.object({ expression: z.string() }).parse(req.query);

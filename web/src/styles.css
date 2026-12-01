@@ -428,6 +428,10 @@ textarea:focus {
 .row.between {
   justify-content: space-between;
 }
+/* Un champ qui passe sur sa propre ligne plutôt que d'être écrasé à côté de son bouton (téléphone). */
+.row > input.wide-input {
+  flex: 1 1 260px;
+}
 .field {
   display: grid;
   gap: 6px;

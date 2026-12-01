@@ -1,7 +1,7 @@
 // Réglages : la clé de l'API Claude (rangée dans le coffre, jamais réaffichée), l'app et les notifications sur ce téléphone,
 // et la voix de la conversation vocale. Une ligne par réglage, qu'on déplie pour le changer.
 import { useEffect, useState, type ReactNode } from 'react';
-import { pushApi, settingsApi, type PushTopic } from '../api';
+import { backupApi, pushApi, settingsApi, type PushTopic } from '../api';
 import { ago, dateTime, ErrorBox, useData } from '../lib';
 import { currentSubscription, deviceIdOf, deviceLabel, pushSupported, subscribe, useInstall } from '../push';
 import { useFrenchVoices, useVoicePrefs, VoiceFields, voiceSummary } from '../voice';
@@ -121,11 +121,85 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
               )}
             </div>
           </SettingRow>
+          <BackupRow />
           <PhoneRows />
           <VoiceRow />
         </div>
       )}
     </>
+  );
+}
+
+const megabytes = (bytes = 0) => `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} Mo`;
+
+/** La sauvegarde de chaque nuit dans un dossier Google Drive, chiffrée avec la clé du coffre. */
+function BackupRow() {
+  const { data, reload } = useData(backupApi.state, []);
+  const [link, setLink] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>();
+  if (!data) return null;
+
+  async function act(action: () => Promise<unknown>, success?: string) {
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      await action();
+      if (success) setMessage({ ok: true, text: success });
+      setLink('');
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
+    setBusy(false);
+    await reload();
+  }
+
+  const { folder, last } = data;
+  const [state, info]: [RowState, string] = !folder
+    ? ['honey', 'Pas configurée : choisis un dossier Google Drive']
+    : last && !last.ok
+      ? ['bad', `Dernière sauvegarde en échec : ${last.error}`]
+      : last
+        ? ['ok', `Chaque nuit dans ${folder.name}, dernière ${ago(last.at)} (${megabytes(last.size)})`]
+        : ['honey', `Chaque nuit dans ${folder.name} : pas encore faite`];
+
+  return (
+    <SettingRow id="reglage-sauvegarde" state={state} name="Sauvegarde" info={info}>
+      {!data.googleConnected && <p className="warning-box">Connecte d’abord Google Drive, dans Outils.</p>}
+      <div className="row">
+        <input
+          className="wide-input"
+          placeholder={folder ? `Autre dossier que ${folder.name} (lien Drive)` : 'Lien du dossier Drive (drive.google.com/drive/folders/…)'}
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+        />
+        <button disabled={!link.trim() || busy} onClick={() => act(() => backupApi.setFolder(link), 'Dossier enregistré.')}>
+          {folder ? 'Changer de dossier' : 'Choisir ce dossier'}
+        </button>
+      </div>
+      {folder && (
+        <div className="row">
+          <button className="primary" disabled={busy || !data.googleConnected} onClick={() => act(() => backupApi.run())}>
+            {busy ? 'Sauvegarde…' : 'Sauvegarder maintenant'}
+          </button>
+          <button className="ghost" disabled={busy} onClick={() => act(() => backupApi.clearFolder(), 'Sauvegardes arrêtées.')}>
+            Arrêter les sauvegardes
+          </button>
+          {last?.ok && (
+            <span className="muted small">
+              {last.name}, {dateTime(last.at)}
+              {last.deleted ? `, ${last.deleted} ancienne${last.deleted > 1 ? 's' : ''} supprimée${last.deleted > 1 ? 's' : ''}` : ''}
+            </span>
+          )}
+        </div>
+      )}
+      <p className="muted small">
+        Gardé : la base (agents, carnet, conversations, historique, coffre), les consignes des agents et l’espace Fichiers ; les 7 dernières, puis
+        une par semaine pendant un mois. Chiffrée avec la clé du coffre (HIVE_VAULT_KEY, ou le fichier data/vault.key) : garde-la ailleurs que sur
+        le serveur, sans elle la sauvegarde est illisible. Pour restaurer : README, « La sauvegarde ».
+      </p>
+      {message && (message.ok ? <p className="success-box">{message.text}</p> : <ErrorBox message={message.text} />)}
+    </SettingRow>
   );
 }
 

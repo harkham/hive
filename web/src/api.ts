@@ -392,6 +392,20 @@ export const chatApi = {
   remove: (id: number) => request<{ ok: boolean }>('DELETE', `/api/conversations/${id}`),
 };
 
+// ---- Sauvegarde dans Google Drive
+export interface BackupView {
+  folder: { id: string; name: string } | null;
+  last: { at: string; ok: boolean; name?: string; size?: number; deleted?: number; error?: string } | null;
+  next: string | null;
+  googleConnected: boolean;
+}
+export const backupApi = {
+  state: () => request<BackupView>('GET', '/api/backup'),
+  setFolder: (link: string) => request<BackupView>('PUT', '/api/backup/folder', { link }),
+  clearFolder: () => request<BackupView>('DELETE', '/api/backup/folder'),
+  run: () => request<BackupView>('POST', '/api/backup/run'),
+};
+
 // ---- Notifications
 export type PushTopic = 'validation' | 'chat' | 'erreur' | 'agent';
 export interface PushDevice {

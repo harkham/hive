@@ -365,6 +365,39 @@ L'API et l'interface ne renvoient que leurs noms, et Claude ne les voit jamais. 
 Dans la configuration d'un serveur MCP, `{{secret:NOM}}` est remplacé par le secret au moment de la connexion, et
 `{{data}}` par le dossier de données de Hive.
 
+## La sauvegarde
+
+Dans **Réglages**, ligne « Sauvegarde », colle le lien d'un dossier de ton Google Drive (Hive doit y être connecté,
+dans Outils). Chaque nuit à 3 h, et avec « Sauvegarder maintenant », Hive y envoie
+`hive-sauvegarde-AAAA-MM-JJ_HHhMM.enc` (`src/core/backup.ts`) :
+
+- **Ce qui est gardé** : une copie cohérente de la base, prise sans arrêter Hive (`hive.db` : réglages des agents,
+  carnet, conversations, historique, coffre), les consignes des agents (`data/agents/`) et l'espace du serveur MCP
+  Fichiers (`data/fichiers/`). Les caches ne partent pas : index du registre MCP, cache npm (`home/`), copie locale du
+  budget Actual (`mcp/`, retéléchargée depuis le serveur Actual).
+- **Chiffrée** (AES-256-GCM) avec une clé tirée de la clé du coffre : Google ne peut pas la lire. **Garde cette clé
+  ailleurs que sur le serveur** (gestionnaire de mots de passe) : sans elle, ni la sauvegarde ni les secrets ne se
+  relisent. C'est `HIVE_VAULT_KEY` si tu l'as définie (sur nipoji :
+  `kubectl -n site get secret hive-env -o jsonpath='{.data.HIVE_VAULT_KEY}' | base64 -d`), sinon le contenu du fichier
+  `data/vault.key`, que la sauvegarde n'emporte pas.
+- **Sans Kubernetes aussi** : c'est Hive qui sauvegarde (il lui faut seulement `tar`, présent sur Linux, macOS et
+  Windows 10 et plus).
+- **Rotation** : les 7 dernières, puis la plus récente de chaque semaine pendant 4 semaines. Un échec envoie une
+  notification (sujet erreurs) et s'affiche en rouge dans Réglages.
+
+Pour restaurer :
+
+1. Télécharge la sauvegarde depuis Drive, puis
+   `HIVE_VAULT_KEY=… node scripts/dechiffrer-sauvegarde.ts hive-sauvegarde-….enc` (la clé, ou
+   `HIVE_VAULT_KEY=$(cat data/vault.key)`) et `tar -xzf hive-sauvegarde-….tar.gz` : tu obtiens `hive.db`, `agents/`
+   et `fichiers/`.
+2. Arrête Hive, remplace dans son dossier de données `hive.db` (supprime `hive.db-wal` et `hive.db-shm`), `agents/`
+   et `fichiers/`, puis relance-le avec la même clé du coffre.
+   - Sans Kubernetes : le dossier `data/` (ou `DATA_DIR`), et la même `HIVE_VAULT_KEY` ou le même `data/vault.key`.
+   - Sur nipoji : `kubectl -n site scale deploy/hive --replicas=0`, remplace les fichiers dans le volume `hive-data`
+     (par exemple avec un pod temporaire qui le monte, et `kubectl cp`), puis `--replicas=1`. Le Secret `hive-env`
+     doit garder la même `HIVE_VAULT_KEY`.
+
 ## Google Drive
 
 Hive parle directement à l'API Google, avec ton propre identifiant OAuth : tes fichiers ne passent par aucun

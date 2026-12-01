@@ -28,6 +28,14 @@ function key(): Buffer {
   return (cachedKey = Buffer.from(fs.readFileSync(file, 'utf8').trim(), 'base64'));
 }
 
+/**
+ * Une clé à part pour un autre usage (ex. chiffrer les sauvegardes), tirée de celle du coffre : la même clé
+ * HIVE_VAULT_KEY suffit à tout relire, sans que la clé du coffre serve telle quelle à autre chose.
+ */
+export function derivedKey(purpose: string): Buffer {
+  return Buffer.from(crypto.hkdfSync('sha256', key(), Buffer.alloc(0), purpose, 32));
+}
+
 export function setSecret(name: string, value: string): void {
   if (!NAME_PATTERN.test(name)) throw new Error('Nom de secret invalide : lettres, chiffres et . _ : - uniquement.');
   const iv = crypto.randomBytes(12);

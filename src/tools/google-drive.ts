@@ -54,11 +54,17 @@ function allowedFolder(): { id: string; name: string } | null {
   return id ? { id, name: getSecret(KEYS.folderName) ?? id } : null;
 }
 
-/** Limite les outils à un dossier, donné par son lien (copié depuis Drive) ou son id. */
-export async function setGoogleFolder(link: string): Promise<void> {
+/** L'id d'un dossier Drive, d'après son lien (copié depuis Drive) ou l'id lui-même. */
+export function folderIdFrom(link: string): string {
   const text = link.trim();
   const id = text.match(/\/folders\/([\w-]+)/)?.[1] ?? text.match(/[?&]id=([\w-]+)/)?.[1] ?? (/^[\w-]{10,}$/.test(text) ? text : undefined);
   if (!id) throw badRequest('Colle le lien d’un dossier Drive (drive.google.com/drive/folders/…) ou son id.');
+  return id;
+}
+
+/** Limite les outils à un dossier, donné par son lien (copié depuis Drive) ou son id. */
+export async function setGoogleFolder(link: string): Promise<void> {
+  const id = folderIdFrom(link);
   let file: DriveFile;
   try {
     file = (await (await drive(`/files/${encodeURIComponent(id)}`, { fields: 'id,name,mimeType' })).json()) as DriveFile;
@@ -147,7 +153,8 @@ async function accessToken(): Promise<string> {
   return cachedToken.value;
 }
 
-async function drive(path: string, params: Record<string, string> = {}, init: RequestInit = {}): Promise<Response> {
+/** Une requête à l'API Drive avec le compte connecté ; une réponse en erreur lève une exception lisible. */
+export async function drive(path: string, params: Record<string, string> = {}, init: RequestInit = {}): Promise<Response> {
   const url = `${path.startsWith('http') ? path : DRIVE + path}${Object.keys(params).length ? `?${new URLSearchParams(params)}` : ''}`;
   const response = await fetch(url, { ...init, headers: { ...init.headers, authorization: `Bearer ${await accessToken()}` } });
   if (!response.ok) {

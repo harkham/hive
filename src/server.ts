@@ -16,6 +16,7 @@ import { listAgents, loadAgents } from './core/registry.ts';
 import { startNotifications } from './core/notifications.ts';
 import { markInterruptedRuns } from './core/runs.ts';
 import { refreshSchedules } from './core/scheduler.ts';
+import { startBackups } from './core/backup.ts';
 
 db();
 markInterruptedRuns();
@@ -26,6 +27,8 @@ refreshSchedules();
 // Index du registre MCP : au démarrage s'il a plus d'un jour, puis chaque nuit à 4 h.
 syncIfStale();
 new Cron('0 4 * * *', { timezone: config.timezone, protect: true }, () => void startSync());
+// Sauvegarde dans ton Google Drive chaque nuit à 3 h, si un dossier est choisi dans Réglages.
+startBackups();
 
 const app = Fastify({ logger: { level: 'warn' } });
 

@@ -2,7 +2,7 @@
 
 État au 1er décembre 2026 : la plateforme tourne en local et sur https://hive.fabienjegu.fr (privé), avec un agent de démonstration (`carnet`), un coffre
 pour les secrets, des outils extensibles (paquets intégrés + serveurs MCP, catalogue) et Google Drive.
-Tests : `npm test` (59 tests : faux Claude, vrai serveur MCP local, Google, registre et API Files simulés) et
+Tests : `npm test` (63 tests : faux Claude, vrai serveur MCP local, Google, registre et API Files simulés) et
 `npm run typecheck` passent. Le catalogue permet de parcourir tout le registre officiel MCP, trié par popularité.
 
 ## Pas encore vérifié
@@ -39,6 +39,9 @@ Tests : `npm test` (59 tests : faux Claude, vrai serveur MCP local, Google, regi
       lecture → écoute, Interrompre, Terminer, arrêt après trois silences). À vérifier dans Chrome Android : la
       permission du micro, la voix française, la lecture d'une réponse qui arrive plusieurs secondes après l'appui,
       et l'écran qui reste allumé.
+- [ ] **Sauvegarde : une vraie restauration** : l'envoi, la rotation et le déchiffrement sont testés (Google simulé),
+      et un envoi réel dans le dossier choisi a été vérifié. Restaurer une fois une sauvegarde sur une copie de Hive
+      (en local) pour valider la marche à suivre du README.
 - [ ] Interface vérifiée seulement sur des captures (Chrome sans interface, 500 px de large minimum) : regarder sur
       un vrai téléphone.
 - [ ] Tarifs de `src/core/cost.ts` : estimation à recouper avec la facture sur platform.claude.com.
