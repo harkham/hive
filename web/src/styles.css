@@ -1529,6 +1529,24 @@ a.button.primary:hover {
 .source-dot.bad {
   background: var(--bad);
 }
+/* Un réglage sans état à signaler (la voix, les autres appareils). */
+.source-dot.neutre {
+  background: var(--faint);
+}
+/* La voix de la conversation vocale : voix, vitesse et essai sur une ligne. */
+.voice-fields {
+  align-items: flex-end;
+}
+.voice-fields .field {
+  flex: 1 1 200px;
+}
+.field input[type='range'] {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  accent-color: var(--honey-fill);
+}
 .source-name {
   overflow: hidden;
   font-stretch: 106%;
@@ -1933,24 +1951,6 @@ a.button.primary:hover {
   margin-left: auto;
   border-radius: 50%;
   background: var(--honey-fill);
-}
-.key-status {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--sunken);
-}
-.key-status .icon {
-  color: var(--faint);
-}
-.key-status.interface .icon,
-.key-status.environnement .icon {
-  color: var(--ok);
-}
-.key-status.aucune .icon {
-  color: var(--honey);
 }
 
 /* ---- Petits écrans */
@@ -2843,33 +2843,9 @@ a.button.primary:hover {
 .panel.form + .panel.form {
   margin-top: 22px;
 }
-.install-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 14px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--raised);
-}
-.install-row > div {
-  flex: 1;
-}
-.install-row p {
-  margin: 0;
-}
-.install-row img {
-  flex: none;
-}
 .topic-list {
   display: grid;
   gap: 10px;
-  margin: 4px 0 14px;
-}
-.devices-title {
-  margin: 22px 0 8px;
-  font-size: 0.95rem;
 }
 .device-list {
   display: grid;

@@ -34,6 +34,61 @@ export const DICTATION_ERRORS: Record<string, string> = {
 /** La conversation vocale a besoin d'entendre (reconnaissance) et de parler (synthèse). */
 export const voiceSupported = !!SpeechRecognitionApi && typeof window.speechSynthesis !== 'undefined';
 
+// ---- La voix qui lit : choisie parmi celles de l'appareil, avec sa vitesse (Réglages), gardée dans ce navigateur.
+export interface VoicePrefs {
+  /** voiceURI d'une voix de l'appareil ; null : la voix française par défaut du système. */
+  voiceURI: string | null;
+  /** 1 : vitesse normale. */
+  rate: number;
+}
+const PREFS_KEY = 'hive-voix';
+const DEFAULT_PREFS: VoicePrefs = { voiceURI: null, rate: 1 };
+
+export function loadVoicePrefs(): VoicePrefs {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null') as Partial<VoicePrefs> | null;
+    return { ...DEFAULT_PREFS, ...saved };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+export function saveVoicePrefs(prefs: VoicePrefs): void {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // stockage indisponible (navigation privée) : le réglage ne vaut que pour cette page
+  }
+}
+
+const frenchVoices = () => window.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().replace('_', '-').startsWith('fr'));
+
+/** Les voix françaises de l'appareil (la liste arrive parfois après le chargement de la page). */
+export function useFrenchVoices(): SpeechSynthesisVoice[] {
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => (typeof window.speechSynthesis === 'undefined' ? [] : frenchVoices()));
+  useEffect(() => {
+    if (typeof window.speechSynthesis === 'undefined') return;
+    const update = () => setVoices(frenchVoices());
+    window.speechSynthesis.addEventListener('voiceschanged', update);
+    update();
+    return () => window.speechSynthesis.removeEventListener('voiceschanged', update);
+  }, []);
+  return voices;
+}
+
+/** Une phrase à lire, avec la voix et la vitesse choisies (la voix française par défaut si celle choisie a disparu). */
+function utterance(text: string, prefs: VoicePrefs): SpeechSynthesisUtterance {
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'fr-FR';
+  u.rate = prefs.rate;
+  const voice = prefs.voiceURI ? window.speechSynthesis.getVoices().find((v) => v.voiceURI === prefs.voiceURI) : undefined;
+  if (voice) {
+    u.voice = voice;
+    u.lang = voice.lang;
+  }
+  return u;
+}
+
 /** Après ce nombre d'écoutes sans un mot, la conversation s'arrête et le micro est rendu. */
 const MAX_SILENT = 3;
 const FATAL = new Set(['not-allowed', 'service-not-allowed', 'audio-capture', 'network']);
@@ -95,16 +150,17 @@ export function useVoiceConversation({ send, messages }: { send: (text: string) 
       setState('parle');
       const synth = window.speechSynthesis;
       synth.cancel();
+      // Relu à chaque réponse : un réglage changé s'applique à la suivante.
+      const prefs = loadVoicePrefs();
       parts.forEach((part, i) => {
-        const utterance = new SpeechSynthesisUtterance(part);
-        utterance.lang = 'fr-FR'; // la voix française du système (choisir une voix précise est peu fiable sur Android)
-        utterance.onend = () => i === parts.length - 1 && resolve();
-        utterance.onerror = () => {
+        const u = utterance(part, prefs);
+        u.onend = () => i === parts.length - 1 && resolve();
+        u.onerror = () => {
           // Coupée (Interrompre, Terminer) ou en échec : on arrête tout, pour ne pas écouter pendant qu'elle parle encore.
           synth.cancel();
           resolve();
         };
-        synth.speak(utterance);
+        synth.speak(u);
       });
     });
   }
@@ -246,5 +302,60 @@ export function VoicePanel({ voice, activity }: { voice: VoiceConversation; acti
         </button>
       </div>
     </div>
+  );
+}
+
+const rateLabel = (rate: number) => `×${rate.toFixed(2).replace(/0$/, '').replace(/\.0$/, '').replace('.', ',')}`;
+
+/** La voix et la vitesse choisies pour cet appareil, et de quoi les changer (gardées tout de suite). */
+export function useVoicePrefs(): [VoicePrefs, (patch: Partial<VoicePrefs>) => void] {
+  const [prefs, setPrefs] = useState(loadVoicePrefs);
+  const update = (patch: Partial<VoicePrefs>) =>
+    setPrefs((current) => {
+      const next = { ...current, ...patch };
+      saveVoicePrefs(next);
+      return next;
+    });
+  return [prefs, update];
+}
+
+/** En une ligne, pour les Réglages : « Google français (en ligne), vitesse ×1,2 ». */
+export function voiceSummary(prefs: VoicePrefs, voices: SpeechSynthesisVoice[]): string {
+  const voice = voices.find((v) => v.voiceURI === prefs.voiceURI);
+  return `${voice ? `${voice.name}${voice.localService ? '' : ' (en ligne)'}` : 'Voix française par défaut'}, vitesse ${rateLabel(prefs.rate)}`;
+}
+
+/** La voix (parmi celles de l'appareil) et la vitesse de lecture, avec un essai. */
+export function VoiceFields({ prefs, voices, onChange }: { prefs: VoicePrefs; voices: SpeechSynthesisVoice[]; onChange: (patch: Partial<VoicePrefs>) => void }) {
+  const tryIt = () => {
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance('Bonjour, je suis Hive. Voici ma voix, à cette vitesse.', prefs));
+  };
+  return (
+    <>
+      <div className="row voice-fields">
+        <label className="field">
+          <span>Voix</span>
+          <select value={prefs.voiceURI ?? ''} onChange={(e) => onChange({ voiceURI: e.target.value || null })}>
+            <option value="">Voix française par défaut</option>
+            {voices.map((v) => (
+              <option key={v.voiceURI} value={v.voiceURI}>
+                {v.name}
+                {v.localService ? '' : ' (en ligne)'}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Vitesse : {rateLabel(prefs.rate)}</span>
+          <input type="range" min={0.7} max={1.6} step={0.05} value={prefs.rate} onChange={(e) => onChange({ rate: Number(e.target.value) })} />
+        </label>
+        <button onClick={tryIt}>Écouter</button>
+      </div>
+      <p className="muted small">
+        Pour cet appareil. Les voix « en ligne » sont souvent les plus naturelles ; sur Android, d’autres s’installent gratuitement dans les
+        réglages du téléphone, à « Synthèse vocale » (moteur Google, français), puis recharge cette page.
+      </p>
+    </>
   );
 }

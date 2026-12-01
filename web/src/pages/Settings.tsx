@@ -1,14 +1,54 @@
-// Réglages : la clé de l'API Claude (rangée dans le coffre, jamais réaffichée), et les notifications sur ce téléphone.
-import { useEffect, useState } from 'react';
+// Réglages : la clé de l'API Claude (rangée dans le coffre, jamais réaffichée), l'app et les notifications sur ce téléphone,
+// et la voix de la conversation vocale. Une ligne par réglage, qu'on déplie pour le changer.
+import { useEffect, useState, type ReactNode } from 'react';
 import { pushApi, settingsApi, type PushTopic } from '../api';
-import { ago, dateTime, ErrorBox, Icon, useData } from '../lib';
+import { ago, dateTime, ErrorBox, useData } from '../lib';
 import { currentSubscription, deviceIdOf, deviceLabel, pushSupported, subscribe, useInstall } from '../push';
+import { useFrenchVoices, useVoicePrefs, VoiceFields, voiceSummary } from '../voice';
 
-const SOURCE_LABEL = {
-  interface: 'Clé enregistrée ici, dans le coffre',
-  environnement: 'Clé lue dans la variable ANTHROPIC_API_KEY (.env ou Secret du serveur)',
+/** La clé active, en une ligne. */
+const KEY_INFO = {
+  interface: 'Enregistrée dans le coffre',
+  environnement: 'Lue dans l’environnement du serveur (ANTHROPIC_API_KEY)',
   aucune: 'Aucune clé : les agents ne peuvent pas appeler Claude',
 } as const;
+
+type RowState = 'ok' | 'honey' | 'bad' | 'neutre';
+
+/** Un réglage sur une ligne (état, nom, ce qui compte), qu'on déplie pour le changer : comme les outils installés. */
+function SettingRow({
+  id,
+  state,
+  name,
+  info,
+  defaultOpen = false,
+  children,
+}: {
+  id: string;
+  state: RowState;
+  name: string;
+  info: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className={`source-row${open ? ' open' : ''}`}>
+      <button type="button" className="source-row-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <span className={`source-dot ${state}`} aria-hidden />
+        <span className="source-name">{name}</span>
+        <span className={`source-info ${state}`}>{info}</span>
+        <span className="source-count" />
+        <span className="source-chevron" aria-hidden />
+      </button>
+      {open && (
+        <div className="source-body" id={id}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function SettingsPage({ onChange }: { onChange: () => void }) {
   const { data: status, reload } = useData(settingsApi.apiKey, []);
@@ -36,62 +76,73 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
       <header className="page-head hex-field">
         <div>
           <h1>Réglages</h1>
-          <p className="lead">La clé qui permet à tes agents d’appeler Claude, et les notifications sur ton téléphone.</p>
+          <p className="lead">La clé de l’API Claude, l’app sur ton téléphone, ses notifications et la voix.</p>
         </div>
       </header>
 
-      <section className="panel form">
-        <h2>Clé API Claude</h2>
-        {status && (
-          <p className={`key-status ${status.source}`}>
-            <Icon name="key" />
-            <span>
-              {SOURCE_LABEL[status.source]}
-              {status.updatedAt && <span className="muted"> (depuis le {dateTime(status.updatedAt)})</span>}
-            </span>
-          </p>
-        )}
-        <label className="field">
-          <span>{status?.source === 'aucune' ? 'Ta clé' : 'Remplacer par une nouvelle clé'}</span>
-          <input
-            type="password"
-            autoComplete="off"
-            placeholder="sk-ant-…"
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && key && act(() => settingsApi.saveApiKey(key), 'Clé vérifiée et enregistrée.')}
-          />
-        </label>
-        <p className="muted small">
-          Crée-la sur <a href="https://platform.claude.com">platform.claude.com</a>, rubrique API Keys. Elle est vérifiée par un appel gratuit avant
-          d’être enregistrée, puis chiffrée dans le coffre : elle ne sera plus jamais affichée. Une clé enregistrée ici passe avant celle de
-          l’environnement.
-        </p>
-        {message && (message.ok ? <p className="success-box">{message.text}</p> : <ErrorBox message={message.text} />)}
-        <div className="row">
-          <button className="primary" disabled={!key || busy} onClick={() => act(() => settingsApi.saveApiKey(key), 'Clé vérifiée et enregistrée.')}>
-            {busy ? 'Vérification…' : 'Vérifier et enregistrer'}
-          </button>
-          {status && status.source !== 'aucune' && (
-            <button disabled={busy} onClick={() => act(() => settingsApi.testApiKey(), 'La clé active fonctionne.')}>
-              Tester la clé active
-            </button>
-          )}
-          {status?.source === 'interface' && (
-            <button className="ghost" disabled={busy} onClick={() => act(() => settingsApi.deleteApiKey(), 'Clé retirée du coffre.')}>
-              Retirer cette clé
-            </button>
-          )}
+      {status && (
+        <div className="source-list">
+          <SettingRow
+            id="reglage-cle"
+            state={status.source === 'aucune' ? 'bad' : 'ok'}
+            name="Clé API Claude"
+            info={`${KEY_INFO[status.source]}${status.updatedAt ? `, depuis le ${dateTime(status.updatedAt)}` : ''}`}
+            defaultOpen={status.source === 'aucune'}
+          >
+            <label className="field">
+              <span>{status.source === 'aucune' ? 'Ta clé' : 'Remplacer par une nouvelle clé'}</span>
+              <input
+                type="password"
+                autoComplete="off"
+                placeholder="sk-ant-…"
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && key && act(() => settingsApi.saveApiKey(key), 'Clé vérifiée et enregistrée.')}
+              />
+            </label>
+            <p className="muted small">
+              Crée-la sur <a href="https://platform.claude.com">platform.claude.com</a> (API Keys). Vérifiée par un appel gratuit, puis chiffrée dans
+              le coffre : elle ne sera plus affichée, et passe avant celle de l’environnement.
+            </p>
+            {message && (message.ok ? <p className="success-box">{message.text}</p> : <ErrorBox message={message.text} />)}
+            <div className="row">
+              <button className="primary" disabled={!key || busy} onClick={() => act(() => settingsApi.saveApiKey(key), 'Clé vérifiée et enregistrée.')}>
+                {busy ? 'Vérification…' : 'Vérifier et enregistrer'}
+              </button>
+              {status.source !== 'aucune' && (
+                <button disabled={busy} onClick={() => act(() => settingsApi.testApiKey(), 'La clé active fonctionne.')}>
+                  Tester la clé active
+                </button>
+              )}
+              {status.source === 'interface' && (
+                <button className="ghost" disabled={busy} onClick={() => act(() => settingsApi.deleteApiKey(), 'Clé retirée du coffre.')}>
+                  Retirer cette clé
+                </button>
+              )}
+            </div>
+          </SettingRow>
+          <PhoneRows />
+          <VoiceRow />
         </div>
-      </section>
-
-      <Notifications />
+      )}
     </>
   );
 }
 
-/** L'app sur l'écran d'accueil et les notifications de cet appareil, plus la liste des autres appareils. */
-function Notifications() {
+/** La voix de la conversation vocale (pour cet appareil). */
+function VoiceRow() {
+  const voices = useFrenchVoices();
+  const [prefs, update] = useVoicePrefs();
+  if (typeof window.speechSynthesis === 'undefined') return null;
+  return (
+    <SettingRow id="reglage-voix" state="neutre" name="Voix" info={voiceSummary(prefs, voices)}>
+      <VoiceFields prefs={prefs} voices={voices} onChange={update} />
+    </SettingRow>
+  );
+}
+
+/** L'app sur l'écran d'accueil et les notifications de cet appareil, plus les autres appareils. */
+function PhoneRows() {
   const { data: info, reload } = useData(pushApi.info, []);
   const install = useInstall();
   // L'identifiant de cet appareil s'il est abonné (calculé depuis l'abonnement du navigateur).
@@ -137,76 +188,87 @@ function Notifications() {
       setThisId(null);
     }, 'Notifications désactivées sur cet appareil.');
 
+  // Les notifications de cet appareil, en une ligne.
+  const [notifState, notifInfo]: [RowState, string] = !supported
+    ? ['bad', 'Non gérées par ce navigateur']
+    : permission === 'denied' && !device
+      ? ['bad', 'Bloquées dans ce navigateur']
+      : !device
+        ? ['honey', 'Désactivées sur cet appareil']
+        : device.last_error
+          ? ['bad', `Dernier envoi en échec : ${device.last_error}`]
+          : ['ok', `Activées sur ${device.label} : ${device.topics.length} sujet${device.topics.length > 1 ? 's' : ''} sur ${info!.topics.length}`];
+
+  const feedback = message && (message.ok ? <p className="success-box">{message.text}</p> : <ErrorBox message={message.text} />);
+
   return (
-    <section className="panel form">
-      <h2>Sur ton téléphone</h2>
-
-      <div className="install-row">
-        <img src="/icons/icon-192.png" alt="" width={44} height={44} />
-        <div>
-          {install.installed ? (
-            <p>Hive est ouvert comme une app.</p>
-          ) : (
-            <p>
-              Installe Hive sur ton écran d’accueil : il s’ouvre comme une app, directement sur le chat.
-              {!install.canInstall && ' Dans Chrome sur Android : menu ⋮, puis « Ajouter à l’écran d’accueil ».'}
-            </p>
-          )}
-        </div>
-        {install.canInstall && (
-          <button className="primary" onClick={() => void install.install()}>
-            Installer
-          </button>
-        )}
-      </div>
-
-      {!supported ? (
-        <p className="warning-box">Ce navigateur ne gère pas les notifications. Sur Android, ouvre Hive dans Chrome.</p>
-      ) : permission === 'denied' && !device ? (
-        <p className="warning-box">
-          Les notifications sont bloquées pour Hive dans ce navigateur. Autorise-les dans les réglages du site (le cadenas à gauche de l’adresse),
-          puis reviens ici.
+    <>
+      <SettingRow
+        id="reglage-app"
+        state={install.installed ? 'ok' : 'honey'}
+        name="Application"
+        info={install.installed ? 'Ouverte comme une app' : 'Pas installée sur l’écran d’accueil'}
+      >
+        <p className="muted small">
+          Installé sur l’écran d’accueil, Hive s’ouvre comme une app, directement sur le chat.
+          {!install.installed && !install.canInstall && ' Dans Chrome sur Android : menu ⋮, puis « Ajouter à l’écran d’accueil ».'}
         </p>
-      ) : !device ? (
-        <>
-          <p className="muted">
-            Reçois une notification quand une action attend ta décision, quand Hive a répondu alors que tu étais ailleurs, ou quand un agent
-            planifié échoue. Le contenu est chiffré de bout en bout : le service de push de ton navigateur le transmet sans pouvoir le lire.
-          </p>
+        {install.canInstall && (
           <div className="row">
-            <button className="primary" disabled={busy || !info || thisId === undefined} onClick={enable}>
-              Activer sur cet appareil
+            <button className="primary" onClick={() => void install.install()}>
+              Installer
             </button>
           </div>
-        </>
-      ) : (
-        <>
-          <p className="muted">Cet appareil ({device.label}) reçoit :</p>
-          <div className="topic-list">
-            {info!.topics.map((topic) => (
-              <label key={topic.id} className="check">
-                <input type="checkbox" checked={device.topics.includes(topic.id)} disabled={busy} onChange={(e) => toggle(topic.id, e.target.checked)} />
-                <span>{topic.label}</span>
-              </label>
-            ))}
-          </div>
-          {device.last_error && <ErrorBox message={`Dernier envoi en échec : ${device.last_error}`} />}
-          <div className="row">
-            <button disabled={busy} onClick={() => act(() => pushApi.test(device.id), 'Notification de test envoyée : elle doit arriver dans quelques secondes.')}>
-              Envoyer un test
-            </button>
-            <button className="ghost" disabled={busy} onClick={disable}>
-              Désactiver sur cet appareil
-            </button>
-          </div>
-        </>
-      )}
+        )}
+      </SettingRow>
 
-      {message && (message.ok ? <p className="success-box">{message.text}</p> : <ErrorBox message={message.text} />)}
+      <SettingRow id="reglage-notifications" state={notifState} name="Notifications" info={notifInfo}>
+        {!supported ? (
+          <p className="muted small">Sur Android, ouvre Hive dans Chrome.</p>
+        ) : permission === 'denied' && !device ? (
+          <p className="muted small">Autorise-les dans les réglages du site (le cadenas à gauche de l’adresse), puis reviens ici.</p>
+        ) : !device ? (
+          <>
+            <p className="muted small">
+              Quand une action attend ta décision, quand Hive a répondu alors que tu étais ailleurs, quand un agent lancé tout seul échoue, ou
+              quand un agent te prévient. Chiffrées de bout en bout.
+            </p>
+            <div className="row">
+              <button className="primary" disabled={busy || !info || thisId === undefined} onClick={enable}>
+                Activer sur cet appareil
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="topic-list">
+              {info!.topics.map((topic) => (
+                <label key={topic.id} className="check">
+                  <input type="checkbox" checked={device.topics.includes(topic.id)} disabled={busy} onChange={(e) => toggle(topic.id, e.target.checked)} />
+                  <span>{topic.label}</span>
+                </label>
+              ))}
+            </div>
+            <div className="row">
+              <button disabled={busy} onClick={() => act(() => pushApi.test(device.id), 'Notification de test envoyée : elle doit arriver dans quelques secondes.')}>
+                Envoyer un test
+              </button>
+              <button className="ghost" disabled={busy} onClick={disable}>
+                Désactiver sur cet appareil
+              </button>
+            </div>
+          </>
+        )}
+        {feedback}
+      </SettingRow>
 
       {others.length > 0 && (
-        <>
-          <h3 className="devices-title">Autres appareils</h3>
+        <SettingRow
+          id="reglage-appareils"
+          state="neutre"
+          name="Autres appareils"
+          info={`${others.length} appareil${others.length > 1 ? 's' : ''} : ${others.map((d) => d.label).join(', ')}`}
+        >
           <ul className="device-list">
             {others.map((d) => (
               <li key={d.id}>
@@ -222,8 +284,9 @@ function Notifications() {
               </li>
             ))}
           </ul>
-        </>
+          {feedback}
+        </SettingRow>
       )}
-    </section>
+    </>
   );
 }
