@@ -62,8 +62,8 @@ function onEvent(event: RunEvent): void {
     return;
   }
 
-  // Un agent lancé tout seul (planification, nouveauté, enchaînement) a échoué : personne n'était là pour le voir.
-  if (['planifie', 'nouveaute', 'enchainement'].includes(run.trigger) && run.status === 'erreur') {
+  // Un agent lancé tout seul (planification, nouveauté, enchaînement, adresse secrète) a échoué : personne ne l'a vu.
+  if (['planifie', 'nouveaute', 'enchainement', 'webhook'].includes(run.trigger) && run.status === 'erreur') {
     notify('erreur', {
       title: `${agentName(run.agent_id)} : erreur`,
       body: excerpt(run.error ?? 'Erreur inconnue'),

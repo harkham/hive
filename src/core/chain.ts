@@ -2,8 +2,9 @@
 // deux ; réglé sur l'agent qui suit). Il reçoit sa tâche habituelle, plus le résultat de l'autre, présenté comme des
 // données. C'est à ses consignes de dire quoi en faire (« s'il n'y a pas de nouvelle offre, arrête-toi »).
 //
-// Ne comptent que les exécutions « de premier niveau » : pas une tâche confiée par un autre agent (sinon une question
-// posée à Offres dans le chat lancerait aussi la suite). Une simulation enchaîne en simulation. Au-delà de trois
+// Ne comptent que les exécutions qui font le travail de l'agent : pas une réponse dans le chat (chaque message lancerait
+// la suite), ni une tâche confiée par un autre agent (une question posée à Offres par Hive). Une simulation enchaîne en
+// simulation. Au-delà de trois
 // enchaînements à la suite (A → B → A…), rien n'est plus lancé ; un agent qui travaille déjà ou a atteint son plafond
 // n'est pas lancé non plus. Chaque décision est écrite dans le journal de l'exécution qui termine.
 import { budgetReached, budgetStatus } from './budget.ts';
@@ -32,7 +33,7 @@ function followers(run: Run): ReadyAgent[] {
 /** À la fin d'une exécution : lance les agents réglés pour la suivre. */
 export function onRunFinished(runId: number): void {
   const run = getRun(runId);
-  if (!run || run.parent_run_id !== null) return;
+  if (!run || run.parent_run_id !== null || run.trigger === 'chat' || run.trigger === 'test') return;
   const next = followers(run);
   if (next.length === 0) return;
   const depth = depthOf.get(run.id) ?? 0;

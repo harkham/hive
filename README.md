@@ -144,6 +144,12 @@ flowchart RL
   dans « À valider », avec les réponses qu'il propose ; il attend (4 heures au plus), puis reprend avec ta réponse, ou
   continue prudemment sans. Seulement quand il ne bloque personne : dans le chat ou pour une tâche confiée, il pose sa
   question dans sa réponse. Un redémarrage coupe l'attente (`src/core/questions.ts`).
+- **Une adresse secrète par agent** (webhook, ligne « Adresse secrète » de ses réglages) : `POST /hooks/<agent>/<jeton>`
+  le lance depuis l'extérieur (un raccourci sur le téléphone, GitHub, un formulaire). Il reçoit sa tâche habituelle, et
+  ce qui a été envoyé (texte ou JSON, 64 Ko au plus) comme des données, jamais comme sa tâche ; la réponse ne donne que
+  le numéro de l'exécution. Le jeton n'est montré qu'à la création (Hive n'en garde que l'empreinte), une nouvelle
+  adresse remplace l'ancienne, et agent inconnu ou mauvais jeton donnent la même 404 (`src/api-hooks.ts`). Pour qu'elle
+  marche depuis l'extérieur, `/hooks/` doit passer sans l'authentification placée devant Hive (deploy/README.md).
 - **Au premier démarrage** (`data/agents` absent), les agents livrés avec Hive (`agents/` du dépôt : Hive et Carnet)
   y sont copiés. Ensuite, ce sont des agents comme les autres (un agent supprimé ne revient pas).
 

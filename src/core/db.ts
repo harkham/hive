@@ -221,6 +221,15 @@ const migrations: string[] = [
   );
   CREATE INDEX questions_status ON questions(status);
   `,
+  `
+  -- L'adresse secrète d'un agent (webhook) : l'empreinte de son jeton, jamais le jeton lui-même.
+  CREATE TABLE agent_hooks (
+    agent_id     TEXT PRIMARY KEY,
+    token_hash   TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    last_used_at TEXT
+  );
+  `,
 ];
 
 let database: DatabaseSync | undefined;

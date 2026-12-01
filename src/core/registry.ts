@@ -227,7 +227,7 @@ export async function deleteAgent(id: string): Promise<void> {
   const d = db();
   d.exec('BEGIN');
   try {
-    for (const table of ['agent_settings', 'agent_tools', 'agent_state', 'note_agents']) {
+    for (const table of ['agent_settings', 'agent_tools', 'agent_state', 'note_agents', 'agent_hooks']) {
       d.prepare(`DELETE FROM ${table} WHERE agent_id = ?`).run(id);
     }
     d.exec('COMMIT');

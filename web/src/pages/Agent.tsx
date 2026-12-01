@@ -328,6 +328,7 @@ function SettingsTab({ agent, models, onSaved }: { agent: AgentDetail; models: s
   return (
     <div className="source-list">
       <TriggerRow agent={agent} onSaved={onSaved} />
+      <HookRow agent={agent} />
       <TaskRow agent={agent} onSaved={onSaved} />
       <ModelRow agent={agent} models={models} onSaved={onSaved} />
       <BudgetRow agent={agent} onSaved={onSaved} />
@@ -560,6 +561,69 @@ function BudgetRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => void
         {feedback}
       </div>
       <p className="muted small">Au-delà, l’agent ne travaille plus jusqu’au 1er du mois, et tu es prévenu. Vide : sans plafond.</p>
+    </SettingRow>
+  );
+}
+
+/** L'adresse secrète : lancer l'agent depuis l'extérieur (un raccourci sur le téléphone, GitHub, un formulaire…). */
+function HookRow({ agent }: { agent: AgentDetail }) {
+  const { data, reload } = useData(() => api.hook(agent.id), [agent.id]);
+  // L'adresse complète, montrée une seule fois, juste après sa création.
+  const [url, setUrl] = useState<string>();
+  const [copied, setCopied] = useState(false);
+  const { busy, run, feedback } = useSaver(() => void reload());
+  const hook = data?.hook ?? null;
+  const create = () =>
+    run(async () => {
+      const { token } = await api.createHook(agent.id);
+      setUrl(`${location.origin}/hooks/${agent.id}/${token}`);
+      setCopied(false);
+    }, 'Adresse créée.');
+  const remove = () =>
+    run(async () => {
+      await api.deleteHook(agent.id);
+      setUrl(undefined);
+    }, 'Adresse désactivée.');
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url!);
+      setCopied(true);
+    } catch {
+      // Presse-papiers refusé : l'adresse reste sélectionnable à la main.
+    }
+  };
+  return (
+    <SettingRow
+      id="agent-adresse"
+      state={hook ? 'ok' : 'neutre'}
+      name="Adresse secrète"
+      info={hook ? `Active, ${hook.lastUsedAt ? `utilisée ${ago(hook.lastUsedAt)}` : 'jamais utilisée'}` : 'Désactivée'}
+    >
+      <p className="muted small">
+        Une adresse qui lance l’agent depuis l’extérieur : un raccourci sur ton téléphone, GitHub, un formulaire… Il reçoit sa tâche
+        habituelle, et ce qui est envoyé à l’adresse (texte ou JSON) comme des données.
+      </p>
+      {url && (
+        <>
+          <div className="row">
+            <input className="mono wide-input" readOnly value={url} onFocus={(e) => e.target.select()} aria-label="Adresse secrète" />
+            <button onClick={copy}>{copied ? 'Copiée' : 'Copier'}</button>
+          </div>
+          <p className="muted small">Affichée une seule fois : garde-la comme un mot de passe. Envoie-lui une requête POST ; elle répond par le numéro de l’exécution.</p>
+        </>
+      )}
+      <div className="row">
+        <button className={hook ? '' : 'primary'} onClick={create} disabled={busy}>
+          {hook ? 'Nouvelle adresse' : 'Créer l’adresse'}
+        </button>
+        {hook && (
+          <button className="ghost" onClick={remove} disabled={busy}>
+            Désactiver
+          </button>
+        )}
+        {feedback}
+      </div>
+      {hook && !url && <p className="muted small">Une nouvelle adresse remplace l’ancienne, qui cesse de marcher.</p>}
     </SettingRow>
   );
 }

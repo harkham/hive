@@ -16,7 +16,7 @@ export type BetaToolUnion = Anthropic.Beta.Messages.BetaToolUnion;
 export type ClaudeParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-export type Trigger = 'manuel' | 'planifie' | 'nouveaute' | 'enchainement' | 'cli' | 'test' | 'chat' | 'agent';
+export type Trigger = 'manuel' | 'planifie' | 'nouveaute' | 'enchainement' | 'webhook' | 'cli' | 'test' | 'chat' | 'agent';
 
 /**
  * Niveau d'accès d'un outil, appliqué par ctx.runTools :

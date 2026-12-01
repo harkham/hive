@@ -7,6 +7,7 @@ import { registerApi } from './api.ts';
 import { registerChatApi } from './api-chat.ts';
 import { registerPushApi } from './api-push.ts';
 import { registerVoiceApi } from './api-voice.ts';
+import { registerHooksApi } from './api-hooks.ts';
 import { registerToolsApi } from './api-tools.ts';
 import { config } from './config.ts';
 import { db } from './core/db.ts';
@@ -51,12 +52,16 @@ await registerToolsApi(app);
 await registerChatApi(app);
 await registerPushApi(app);
 await registerVoiceApi(app);
+await registerHooksApi(app);
 
 // En production, le serveur sert aussi l'interface construite (npm run build). En local, c'est Vite (port 5173).
 if (fs.existsSync(config.webDist)) {
   await app.register(fastifyStatic, { root: config.webDist });
   app.setNotFoundHandler((req, reply) =>
-    req.url.startsWith('/api/') ? reply.status(404).send({ error: 'Route inconnue' }) : reply.sendFile('index.html'),
+    // /hooks/ : rien d'autre que l'adresse secrète d'un agent (ce chemin est ouvert sans connexion).
+    req.url.startsWith('/api/') || req.url.startsWith('/hooks/')
+      ? reply.status(404).send({ error: 'Route inconnue' })
+      : reply.sendFile('index.html'),
   );
 }
 

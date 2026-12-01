@@ -65,7 +65,7 @@ test('à la fin d’Offres, Lettre est lancé : sa tâche habituelle, et le rés
   assert.match(decision.title, /^Lettre lancé \(exécution n°\d+\)$/);
 });
 
-test('une simulation enchaîne en simulation ; une tâche confiée par un autre agent ne lance rien', async () => {
+test('une simulation enchaîne en simulation ; une tâche confiée ou une réponse dans le chat ne lancent rien', async () => {
   const before = chained('lettre').length;
   await startRun('offres', { trigger: 'manuel', task: 'Cherche', dryRun: true, claudeCall: claude }).done;
   await settle();
@@ -89,6 +89,14 @@ test('une simulation enchaîne en simulation ; une tâche confiée par un autre 
   assert.equal(hive.status, 'termine', hive.error ?? '');
   await settle();
   assert.equal(chained('lettre').length, before + 1, 'pas de lettre pour une tâche confiée');
+
+  // Une conversation avec Offres (« Discuter » depuis un rapport) : pas de lettre à chaque réponse.
+  const { createConversation } = await import('../src/core/conversations.ts');
+  const conversation = createConversation('offres', 'Et la deuxième offre ?');
+  const chat = await startRun('offres', { trigger: 'chat', task: 'Et la deuxième offre ?', conversationId: conversation.id, claudeCall: claude }).done;
+  assert.equal(chat.status, 'termine', chat.error ?? '');
+  await settle();
+  assert.equal(chained('lettre').length, before + 1, 'pas de lettre pour une réponse dans le chat');
 });
 
 test('« quand il a échoué » ne suit que les échecs ; une boucle A → B → A s’arrête au troisième enchaînement', async () => {

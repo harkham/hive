@@ -142,6 +142,7 @@ const TRIGGER: Record<string, string> = {
   planifie: 'Par la planification',
   nouveaute: 'Parce qu’il y avait du nouveau',
   enchainement: 'Après un autre agent',
+  webhook: 'Par son adresse secrète',
   cli: 'En ligne de commande',
   test: 'Test',
   chat: 'Depuis le chat',
@@ -309,11 +310,13 @@ function EventBody({ type, data }: { type: string; data: Record<string, any> }) 
         <pre className="plain">{data.result ?? data.error}</pre>
       ) : null;
     case 'question':
+      // La question posée (data.choices), puis sa réponse (data.answer), ou rien à temps.
       return data.answer ? (
         <pre className="plain">{data.answer}</pre>
-      ) : data.choices?.length ? (
+      ) : data.choices ? (
         <p>
-          Réponses proposées : {data.choices.join(', ')}. <a href="#/validations">Répondre dans « À valider »</a>
+          {data.choices.length > 0 && <>Réponses proposées : {data.choices.join(', ')}. </>}
+          <a href="#/validations">Répondre dans « À valider »</a>
         </p>
       ) : null;
     case 'enchainement':

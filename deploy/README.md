@@ -15,6 +15,13 @@ serveur, la pousse dans son registre local (`localhost:5000`), puis applique deu
 > Hive n'a pas de connexion à lui : mets toujours une authentification devant (un middleware Traefik, un proxy…). Il
 > garde des secrets et peut lancer des programmes (serveurs MCP).
 
+### L'adresse secrète des agents
+
+L'adresse secrète d'un agent (`POST /hooks/<agent>/<jeton>`) est faite pour être appelée sans connexion : un raccourci,
+GitHub ou un formulaire ne passent pas ton authentification. Si tu t'en sers, ajoute à ta configuration un second Ingress,
+limité au chemin `/hooks/` (avec la barre finale) et sans le middleware d'authentification. Hive n'y répond qu'à
+l'adresse d'un agent qui en a une, avec le bon jeton ; tout le reste sous ce chemin donne une 404.
+
 ## Une seule fois
 
 1. **Ta configuration** : copie `deploy/exemple/` sur le serveur, ailleurs que dans le dépôt, et adapte-la (domaine,

@@ -116,6 +116,12 @@ export interface Note {
 
 export type NoteInput = Pick<Note, 'title' | 'content' | 'scope' | 'agents' | 'pinned'>;
 
+/** L'adresse secrète d'un agent (webhook) : son jeton n'est jamais renvoyé après sa création. */
+export interface HookInfo {
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
 /** Une question qu'un agent te pose en cours d'exécution : il attend ta réponse. */
 export interface Question {
   id: number;
@@ -195,6 +201,9 @@ export const api = {
   approvals: (status?: Approval['status']) => request<Approval[]>('GET', `/api/approvals${status ? `?status=${status}` : ''}`),
   accept: (id: number) => request<{ ok: boolean }>('POST', `/api/approvals/${id}/accept`),
   reject: (id: number) => request<{ ok: boolean }>('POST', `/api/approvals/${id}/reject`),
+  hook: (id: string) => request<{ hook: HookInfo | null }>('GET', `/api/agents/${id}/adresse`),
+  createHook: (id: string) => request<{ token: string; hook: HookInfo }>('POST', `/api/agents/${id}/adresse`),
+  deleteHook: (id: string) => request<{ hook: null }>('DELETE', `/api/agents/${id}/adresse`),
   questions: (status?: Question['status']) => request<Question[]>('GET', `/api/questions${status ? `?status=${status}` : ''}`),
   answer: (id: number, reponse: string) => request<Question>('POST', `/api/questions/${id}/reponse`, { reponse }),
 };
