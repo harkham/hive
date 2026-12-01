@@ -48,8 +48,6 @@ le lobby (sans session : redirection vers la connexion, API comprise), certifica
       (environ 70 Mo) reconstruit chaque nuit.
 - [ ] Google OAuth en production : ajouter `https://hive.fabienjegu.fr/api/oauth/google/callback` aux URI de redirection
       de l'ID client (le retour de Google passe par le lobby : il faut être connecté au lobby dans ce navigateur).
-- [ ] Agent dépenses : autoriser la sortie vers `budget` (port 5006) dans la NetworkPolicy de Hive, et l'entrée
-      correspondante dans celle de `budget`.
 - [ ] Facultatif : une ligne « Hive » dans l'espace privé du lobby (`APPS` dans `lobby/access.js`). Pas nécessaire pour
       la protection, et Hive doit rester privé (il garde des secrets et peut lancer des programmes).
 
