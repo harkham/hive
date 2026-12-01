@@ -1,0 +1,6 @@
+# La base générique de Hive. Ne s'applique pas seule : une configuration (voir deploy/exemple/) la reprend et y ajoute
+# ton domaine, ton espace de noms et tes protections.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - hive.yaml

@@ -1,20 +1,37 @@
-# Déployer Hive sur nipoji
+# Déployer Hive sur Kubernetes (k3s)
 
-## Une seule fois : le Secret
+`deploy/deploy.sh` publie Hive sur un serveur k3s joignable en SSH. Il envoie les fichiers utiles, construit l'image sur le
+serveur, la pousse dans son registre local (`localhost:5000`), puis applique deux couches Kustomize :
 
-La clé du coffre est générée sur le serveur et rangée dans le Secret `hive-env`, sans passer par le Mac :
+- **`deploy/base/`**, dans ce dépôt : Hive lui-même (Service, volume `hive-data`, Deployment, règles réseau de base,
+  Ingress avec un domaine d'exemple). Rien de propre à une installation.
+- **Ta configuration**, sur le serveur et hors de ce dépôt public : ton domaine, ton espace de noms, l'authentification
+  devant Hive, et les accès en plus (un service du cluster pour un serveur MCP…). Au déploiement, elle est copiée dans
+  `deploy/local`, à côté de la base, qu'elle reprend par `../base`. `deploy/exemple/` montre à quoi elle ressemble.
 
-```bash
-ssh nipoji 'KUBECONFIG=~/.kube/config kubectl -n site create secret generic hive-env --from-literal=HIVE_VAULT_KEY="$(openssl rand -base64 32)"'
-```
+> [!IMPORTANT]
+> Hive n'a pas de connexion à lui : mets toujours une authentification devant (un middleware Traefik, un proxy…). Il
+> garde des secrets et peut lancer des programmes (serveurs MCP).
 
-Garde-en une copie (gestionnaire de mots de passe) : sans elle, les secrets du coffre sont perdus.
+## Une seule fois
 
-```bash
-ssh nipoji "KUBECONFIG=~/.kube/config kubectl -n site get secret hive-env -o jsonpath='{.data.HIVE_VAULT_KEY}' | base64 -d"
-```
+1. **Ta configuration** : copie `deploy/exemple/` sur le serveur, ailleurs que dans le dépôt, et adapte-la (domaine,
+   espace de noms, authentification). Par défaut, `deploy.sh` la cherche dans `~/projets/lobby/k8s/hive` ; sinon, donne
+   son chemin avec `HIVE_OVERLAY`, et le serveur et l'espace de noms avec `HIVE_SSH_HOST` et `HIVE_NAMESPACE`.
+2. **Le Secret** : la clé du coffre est générée sur le serveur et rangée dans le Secret `hive-env`, sans passer par ta
+   machine (ici pour l'espace de noms `site`) :
 
-La clé API Claude se saisit ensuite dans Réglages (ou s'ajoute au Secret sous `ANTHROPIC_API_KEY`).
+   ```bash
+   ssh nipoji 'KUBECONFIG=~/.kube/config kubectl -n site create secret generic hive-env --from-literal=HIVE_VAULT_KEY="$(openssl rand -base64 32)"'
+   ```
+
+   Garde-en une copie (gestionnaire de mots de passe) : sans elle, les secrets du coffre et les sauvegardes sont perdus.
+
+   ```bash
+   ssh nipoji "KUBECONFIG=~/.kube/config kubectl -n site get secret hive-env -o jsonpath='{.data.HIVE_VAULT_KEY}' | base64 -d"
+   ```
+
+   La clé API Claude se saisit ensuite dans Réglages (ou s'ajoute au Secret sous `ANTHROPIC_API_KEY`).
 
 ## À chaque version
 
@@ -22,14 +39,16 @@ La clé API Claude se saisit ensuite dans Réglages (ou s'ajoute au Secret sous 
 deploy/deploy.sh
 ```
 
-Construit l'image sur nipoji, la pousse dans le registre local et applique `deploy/k8s.yaml`.
+## Sur nipoji
 
-## Utile
+La configuration de https://hive.fabienjegu.fr est dans le dépôt privé du lobby (`k8s/hive/`, sur nipoji et sur
+GitHub) : l'espace de noms `site`, le login du lobby devant Hive, les en-têtes de sécurité, la redirection HTTP et l'accès
+à Actual Budget pour l'agent Dépenses.
 
 ```bash
 ssh nipoji 'KUBECONFIG=~/.kube/config kubectl -n site logs deploy/hive --tail=50'      # journaux
 ssh nipoji 'KUBECONFIG=~/.kube/config kubectl -n site rollout restart deploy/hive'    # redémarrer
 ```
 
-Les données sont sur le volume `hive-data` (`/data`) : `hive.db` et `agents/` (les agents, créés depuis le site) sont à
-sauvegarder, `registre-mcp.db` est un cache.
+Les données sont sur le volume `hive-data` (`/data`), sauvegardées chaque nuit dans Google Drive (README, « La
+sauvegarde ») ; `registre-mcp.db` et `home/` sont des caches.

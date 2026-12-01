@@ -1,0 +1,36 @@
+# Exemple de configuration de Hive. Copie ce dossier sur ton serveur, hors du dépôt (il contiendra ton domaine), adapte-le,
+# puis donne son chemin à deploy/deploy.sh (HIVE_OVERLAY). Au déploiement, il est copié dans deploy/local, à côté de la
+# base : « ../base » désigne alors deploy/base. Voir deploy/README.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# L'espace de noms (à créer une fois : kubectl create namespace hive), et le même pour le Secret hive-env.
+namespace: hive
+resources:
+  - ../base
+patches:
+  # Ton domaine : l'adresse publique et le certificat.
+  - target: { kind: Ingress, name: hive }
+    patch: |-
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: hive.mon-domaine.fr
+      - op: replace
+        path: /spec/rules/0/host
+        value: hive.mon-domaine.fr
+      # Hive n'a pas de connexion à lui : mets-le derrière une authentification (ici un middleware Traefik à toi).
+      # - op: add
+      #   path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.middlewares
+      #   value: hive-auth@kubernetescrd
+  # La même adresse pour Hive (retours OAuth de Google et des serveurs MCP).
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: hive
+      spec:
+        template:
+          spec:
+            containers:
+              - name: hive
+                env:
+                  - { name: HIVE_URL, value: https://hive.mon-domaine.fr }
