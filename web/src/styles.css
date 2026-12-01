@@ -290,19 +290,22 @@ code,
   z-index: -1;
   top: -40px;
   right: -48px;
-  width: min(620px, 80%);
-  height: calc(100% + 80px);
-  min-height: 220px;
+  width: min(860px, 90%);
+  height: calc(100% + 100px);
+  min-height: 260px;
   background: var(--honey);
   opacity: 0.11;
-  -webkit-mask-image: var(--hex), radial-gradient(70% 85% at 88% 18%, #000 15%, transparent 72%);
-  -webkit-mask-composite: source-in;
-  mask-image: var(--hex), radial-gradient(70% 85% at 88% 18%, #000 15%, transparent 72%);
-  mask-composite: intersect;
-  -webkit-mask-size: 42px 24.25px, 100% 100%;
-  mask-size: 42px 24.25px, 100% 100%;
-  -webkit-mask-repeat: repeat, no-repeat;
-  mask-repeat: repeat, no-repeat;
+  /* Alvéoles × halo autour du coin haut droit × fondu du bord droit (sur grand écran, il tombe dans le vide). */
+  -webkit-mask-image: var(--hex), radial-gradient(80% 80% at 76% 10%, #000 18%, transparent 80%),
+    linear-gradient(to left, transparent, #000 140px);
+  -webkit-mask-composite: source-in, source-in;
+  mask-image: var(--hex), radial-gradient(80% 80% at 76% 10%, #000 18%, transparent 80%),
+    linear-gradient(to left, transparent, #000 140px);
+  mask-composite: intersect, intersect;
+  -webkit-mask-size: 42px 24.25px, 100% 100%, 100% 100%;
+  mask-size: 42px 24.25px, 100% 100%, 100% 100%;
+  -webkit-mask-repeat: repeat, no-repeat, no-repeat;
+  mask-repeat: repeat, no-repeat, no-repeat;
   pointer-events: none;
 }
 .lead {
