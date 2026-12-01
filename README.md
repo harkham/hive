@@ -80,6 +80,8 @@ Dépôt (code, versionné)              data/agents (données, sur le serveur)
 - **Au premier démarrage** (`data/agents` absent), les agents livrés avec Hive (`agents/` du dépôt : Hive et Carnet)
   y sont copiés. Ensuite, ce sont des agents comme les autres (un agent supprimé ne revient pas).
 
+![Le formulaire « Nouvel agent » : le nom remplit l'identifiant et le rôle proposé, la description est ce que lit Hive pour lui confier des tâches, et le harnais choisit sa boucle.](docs/nouvel-agent.jpg)
+
 Le cœur d'un harnais, en version simplifiée (le modèle complet gère aussi la réflexion, les refus et les pauses) :
 
 ```ts
