@@ -45,6 +45,19 @@ function withoutSafeIntBounds(value: unknown): unknown {
   );
 }
 
+/**
+ * Un résultat d'outil que Claude reçoit en blocs (un PDF…) plutôt qu'en texte. Partout ailleurs (journal, résultat
+ * d'une validation), c'est `summary` qui le remplace : on n'y recopie pas des mégaoctets de base64.
+ */
+export class ToolContent {
+  readonly blocks: Exclude<BetaToolResultBlockParam['content'], string | undefined>;
+  readonly summary: string;
+  constructor(blocks: ToolContent['blocks'], summary: string) {
+    this.blocks = blocks;
+    this.summary = summary;
+  }
+}
+
 interface ExecuteOptions {
   tools: AnyTool[];
   runId: number;
@@ -66,18 +79,22 @@ export async function executeToolCalls(content: BetaContentBlock[], options: Exe
     options.signal.throwIfAborted();
     recordEvent(options.runId, 'appel_outil', block.name, { id: block.id, input: block.input });
 
-    const { text, isError } = await runOne(block.name, block.input, options);
+    const { text, blocks, isError } = await runOne(block.name, block.input, options);
     recordEvent(options.runId, 'resultat_outil', `${block.name}${isError ? ' (erreur)' : ''}`, {
       id: block.id,
       result: text,
       isError,
     });
-    results.push({ type: 'tool_result', tool_use_id: block.id, content: text, ...(isError ? { is_error: true } : {}) });
+    results.push({ type: 'tool_result', tool_use_id: block.id, content: blocks ?? text, ...(isError ? { is_error: true } : {}) });
   }
   return results;
 }
 
-async function runOne(name: string, rawInput: unknown, options: ExecuteOptions): Promise<{ text: string; isError: boolean }> {
+async function runOne(
+  name: string,
+  rawInput: unknown,
+  options: ExecuteOptions,
+): Promise<{ text: string; blocks?: ToolContent['blocks']; isError: boolean }> {
   const tool = options.tools.find((t) => t.name === name);
   if (!tool) return { text: `Outil inconnu : ${name}`, isError: true };
 
@@ -105,13 +122,15 @@ async function runOne(name: string, rawInput: unknown, options: ExecuteOptions):
   }
 
   try {
-    return { text: stringify(await tool.run(parsed.data, options.toolContext)), isError: false };
+    const result = await tool.run(parsed.data, options.toolContext);
+    return { text: stringify(result), ...(result instanceof ToolContent ? { blocks: result.blocks } : {}), isError: false };
   } catch (error) {
     return { text: error instanceof Error ? error.message : String(error), isError: true };
   }
 }
 
 export function stringify(value: unknown): string {
+  if (value instanceof ToolContent) return value.summary;
   if (value === undefined || value === null) return 'OK';
   return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
 }

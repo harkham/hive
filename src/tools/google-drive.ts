@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import { config } from '../config.ts';
 import { deleteSecret, getSecret, setSecret } from '../core/vault.ts';
-import { defineTool, z } from '../sdk.ts';
+import { defineTool, ToolContent, z } from '../sdk.ts';
 
 const SCOPES = [
   'https://www.googleapis.com/auth/drive.readonly',
@@ -20,6 +20,11 @@ const KEYS = {
 };
 const DRIVE = 'https://www.googleapis.com/drive/v3';
 const MAX_CHARS = 60_000;
+/**
+ * Un PDF est envoyé tel quel à Claude (en base64, un tiers plus lourd). Dans le chat, il reste dans la conversation et
+ * repart à chaque message : la limite de l'API (32 Mo par requête) laisse ainsi de la place pour plusieurs PDF.
+ */
+const MAX_PDF_BYTES = 5_000_000;
 
 export const redirectUri = (): string => `${config.publicUrl}/api/oauth/google/callback`;
 
@@ -167,11 +172,26 @@ const isText = (mime: string) => mime.startsWith('text/') || /json|xml|csv|markd
 export const driveLire = defineTool({
   name: 'drive_lire',
   description:
-    'Lit le contenu d’un fichier du Google Drive : Google Docs et Slides en texte, Google Sheets en CSV (première feuille), fichiers texte tels quels. Les fichiers binaires (PDF, images) ne sont pas lus.',
+    'Lit le contenu d’un fichier du Google Drive : Google Docs et Slides en texte, Google Sheets en CSV (première feuille), fichiers texte tels quels, PDF en entier (texte et images des pages, 5 Mo au plus). Les autres fichiers binaires (images, Word…) ne sont pas lus.',
   input: z.object({ id: z.string().describe('Id du fichier (donné par drive_chercher ou drive_lister)') }),
   access: 'lecture',
   run: async ({ id }) => {
     const file = (await (await drive(`/files/${encodeURIComponent(id)}`, { fields: FILE_FIELDS })).json()) as DriveFile;
+    if (file.mimeType === 'application/pdf') {
+      const size = Number(file.size ?? 0);
+      if (size > MAX_PDF_BYTES) {
+        return { ...describe(file), contenu: null, remarque: `PDF de ${(size / 1e6).toFixed(1)} Mo : trop gros pour être lu (5 Mo au plus).` };
+      }
+      const pdf = Buffer.from(await (await drive(`/files/${encodeURIComponent(id)}`, { alt: 'media' })).arrayBuffer());
+      const info = JSON.stringify(describe(file), null, 2);
+      return new ToolContent(
+        [
+          { type: 'text', text: info },
+          { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf.toString('base64') }, title: file.name },
+        ],
+        `${info}\n[PDF de ${pdf.length} octets transmis à Claude]`,
+      );
+    }
     let content: string;
     if (EXPORTS[file.mimeType]) {
       content = await (await drive(`/files/${encodeURIComponent(id)}/export`, { mimeType: EXPORTS[file.mimeType]! })).text();

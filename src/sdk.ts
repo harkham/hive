@@ -3,6 +3,7 @@ import type { AgentDef, AnyTool, BetaMessage, BetaToolUnion, ToolDef } from './c
 import { z } from 'zod';
 
 export { z } from 'zod';
+export { ToolContent } from './core/tools.ts';
 export type {
   AgentContext,
   AgentDef,

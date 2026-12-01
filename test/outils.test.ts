@@ -19,6 +19,7 @@ const { loadAgents } = await import('../src/core/registry.ts');
 const { startRun, acceptApproval, rejectApproval } = await import('../src/core/runner.ts');
 const { listApprovals } = await import('../src/core/approvals.ts');
 const { getNote, listNotes } = await import('../src/core/notes.ts');
+const { listEvents } = await import('../src/core/journal.ts');
 const { driveChercher, driveLire } = await import('../src/tools/google-drive.ts');
 
 const fixture = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'mcp-echo.ts');
@@ -190,5 +191,56 @@ test('Google Drive : recherche et lecture d’un Google Doc (API Google simulée
     assert.ok(calls.some((c) => c.includes('/files/f1/export') && c.includes('mimeType=text%2Fplain')));
   } finally {
     globalThis.fetch = realFetch;
+  }
+});
+
+test('Google Drive : un PDF arrive à Claude en document, et le journal n’en garde que la taille', async () => {
+  setSecret('google.client_id', 'id-client');
+  setSecret('google.client_secret', 'secret-client');
+  setSecret('google.refresh_token', 'refresh');
+  const pdf = Buffer.from('%PDF-1.4 contenu de test du CV');
+  const base64 = pdf.toString('base64');
+  const calls: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL) => {
+    const url = String(input);
+    calls.push(url);
+    const json = (data: unknown) => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
+    if (url.startsWith('https://oauth2.googleapis.com/token')) return json({ access_token: 'acces', expires_in: 3600 });
+    if (url.includes('/files/cv?alt=media')) return new Response(pdf);
+    if (url.includes('/files/cv?')) return json({ id: 'cv', name: 'CV', mimeType: 'application/pdf', size: String(pdf.length) });
+    if (url.includes('/files/gros?')) return json({ id: 'gros', name: 'Gros', mimeType: 'application/pdf', size: '6000000' });
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  try {
+    setAgentToolSettings('carnet', [{ key: 'pack:google-drive:drive_lire', access: 'lecture' }]);
+    const fake = fakeClaude([
+      reply('tool_use', [
+        { type: 'tool_use', id: 't1', name: 'drive_lire', input: { id: 'cv' } },
+        { type: 'tool_use', id: 't2', name: 'drive_lire', input: { id: 'gros' } },
+      ]),
+      reply('end_turn', [{ type: 'text', text: 'Lu.' }]),
+    ]);
+    const run = await startRun('carnet', { trigger: 'test', task: 'Lis mon CV', claudeCall: fake.call }).done;
+    assert.equal(run.status, 'termine', run.error ?? '');
+
+    // Claude reçoit le PDF tel quel, à côté de la description du fichier.
+    const [cv, gros] = fake.requests[1]!.messages.at(-1)!.content as Array<{ content: unknown; is_error?: boolean }>;
+    const blocks = cv!.content as Array<Record<string, unknown>>;
+    assert.equal(blocks[0]!.type, 'text');
+    assert.deepEqual(blocks[1], { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64 }, title: 'CV' });
+    // Trop gros : pas téléchargé, Claude reçoit une remarque.
+    assert.match(String(gros!.content), /trop gros pour être lu/);
+    assert.equal(gros!.is_error, undefined);
+    assert.ok(!calls.some((c) => c.includes('/files/gros?alt=media')));
+
+    // Le journal (requêtes et résultats d'outils) ne recopie pas le PDF.
+    const journal = JSON.stringify(listEvents(run.id));
+    assert.ok(!journal.includes(base64), 'le PDF ne doit pas être recopié dans le journal');
+    assert.match(journal, /caractères en base64, non gardés dans le journal/);
+    assert.match(journal, new RegExp(`PDF de ${pdf.length} octets transmis à Claude`));
+  } finally {
+    globalThis.fetch = realFetch;
+    setAgentToolSettings('carnet', []);
   }
 });

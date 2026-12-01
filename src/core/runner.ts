@@ -109,7 +109,7 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
     instructions: () => readIfExists(path.join(agent.dir, 'instructions.md')),
     async claude(params) {
       requests++;
-      recordEvent(runId, 'requete_claude', `Requête n°${requests} → ${params.model}`, params);
+      recordEvent(runId, 'requete_claude', `Requête n°${requests} → ${params.model}`, withoutBase64(params));
       const started = performance.now();
       const response = await call(params, controller.signal);
       const ms = Math.round(performance.now() - started);
@@ -225,6 +225,20 @@ const TRIGGER_LABEL: Record<Trigger, string> = {
 
 function readIfExists(file: string): string {
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+}
+
+/**
+ * La requête telle qu'on la garde dans le journal : un fichier en base64 (PDF lu par drive_lire…) y est remplacé par
+ * sa taille. Sinon il serait recopié à chaque tour, et à chaque message du chat. La requête envoyée, elle, est intacte.
+ */
+function withoutBase64(params: ClaudeParams): unknown {
+  return JSON.parse(
+    JSON.stringify(params, (_key, value) =>
+      value?.type === 'base64' && typeof value.data === 'string'
+        ? { ...value, data: `[${value.data.length} caractères en base64, non gardés dans le journal]` }
+        : value,
+    ),
+  );
 }
 
 function explain(error: unknown): string {

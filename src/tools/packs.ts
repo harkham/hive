@@ -47,7 +47,7 @@ export const packs: Pack[] = [
   {
     id: 'google-drive',
     name: 'Google Drive',
-    description: 'Chercher, lire tes fichiers Drive (Docs, Sheets, texte) et créer des Google Docs.',
+    description: 'Chercher, lire tes fichiers Drive (Docs, Sheets, PDF, texte) et créer des Google Docs.',
     tools: googleDriveTools,
     status: () => {
       const s = googleStatus();

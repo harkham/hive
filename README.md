@@ -259,8 +259,12 @@ service tiers.
 4. Colle l'ID et le secret dans Outils → Google Drive, puis clique sur « Connecter Google Drive ».
 
 Droits demandés : lire tout ton Drive, et créer des fichiers (Hive ne peut modifier que ceux qu'il a créés).
-Outils : `drive_chercher`, `drive_lister`, `drive_lire` (Docs, Sheets, fichiers texte) et `drive_creer_document`
+Outils : `drive_chercher`, `drive_lister`, `drive_lire` (Docs, Sheets, fichiers texte, PDF) et `drive_creer_document`
 (avec ton accord).
+
+Un PDF (5 Mo au plus) est envoyé tel quel à Claude, qui en lit le texte et les images des pages. Dans le chat, il
+reste dans la conversation et repart à chaque message (relu depuis le cache si tu réponds en moins de 5 minutes). Le
+journal n'en garde que la taille, pas le contenu.
 
 ## Déboguer un harnais
 
