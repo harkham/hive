@@ -19,6 +19,12 @@ Tests : `npm test` (24 tests : faux Claude, vrai serveur MCP local, Google simul
       web, sources en fin de réponse), une question pour l'agent Carnet (tâche confiée, visible dans l'Historique),
       puis un deuxième message dans la même conversation (historique renvoyé, cache relu). Vérifier aussi qu'une
       réponse avec `pause_turn` (longue recherche) se termine bien.
+- [ ] **Chat : réflexions écartées plutôt qu'une erreur 400** (`agents/hive/agent.ts`). Le prompt système et les outils
+      changent d'un message à l'autre (date, carnet, agents), ce qui invalide les réflexions précédentes ; le chat
+      envoie `thinking.block_binding.prefix_mismatch_behavior: 'drop_block'` (beta
+      `thinking-binding-controls-2026-08-01`). Faire écrire une note au premier message, puis vérifier que le deuxième
+      passe. Une 400 « bound to a different conversation » : le correctif n'a pas pris ; une 400 qui finit par
+      `block_binding: Extra inputs are not permitted` : l'en-tête beta n'arrive pas à l'API.
 - [ ] Interface vérifiée seulement sur des captures (Chrome sans interface, 500 px de large minimum) : regarder sur
       un vrai téléphone.
 - [ ] Tarifs de `src/core/cost.ts` : estimation à recouper avec la facture sur platform.claude.com.

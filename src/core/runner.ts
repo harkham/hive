@@ -170,10 +170,17 @@ export function isAgentRunning(agentId: string): boolean {
   return [...running.values()].some((entry) => entry.agentId === agentId);
 }
 
+/**
+ * Demandes acceptées dont l'action tourne encore. Leur statut ne change qu'à la fin : sans ce verrou, un second clic
+ * (ou un second appareil) pendant ce temps relancerait l'action, ou la marquerait refusée alors qu'elle s'exécute.
+ */
+const accepting = new Set<number>();
+
 /** Exécute une action en attente que tu viens d'accepter, avec les paramètres que l'agent avait demandés. */
 export async function acceptApproval(id: number): Promise<void> {
   const approval = getApproval(id);
-  if (!approval || approval.status !== 'en_attente') throw new Error(`Demande n°${id} introuvable ou déjà traitée`);
+  if (!approval || approval.status !== 'en_attente' || accepting.has(id)) throw new Error(`Demande n°${id} introuvable ou déjà traitée`);
+  accepting.add(id);
   const runId = approval.run_id;
   try {
     const agent = getReadyAgent(approval.agent_id);
@@ -195,12 +202,14 @@ export async function acceptApproval(id: number): Promise<void> {
     decideApproval(id, 'echec', message);
     if (runId !== null) recordEvent(runId, 'validation', `Demande n°${id} acceptée mais en échec`, { error: message });
     throw error;
+  } finally {
+    accepting.delete(id);
   }
 }
 
 export function rejectApproval(id: number): void {
   const approval = getApproval(id);
-  if (!approval || approval.status !== 'en_attente') throw new Error(`Demande n°${id} introuvable ou déjà traitée`);
+  if (!approval || approval.status !== 'en_attente' || accepting.has(id)) throw new Error(`Demande n°${id} introuvable ou déjà traitée`);
   decideApproval(id, 'refusee', null);
   if (approval.run_id !== null) recordEvent(approval.run_id, 'validation', `Demande n°${id} refusée`);
 }

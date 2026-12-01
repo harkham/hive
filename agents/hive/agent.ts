@@ -53,11 +53,19 @@ export default defineAgent({
         // Cache automatique de l'historique : d'un message à l'autre (moins de 5 minutes), la conversation déjà
         // envoyée est relue depuis le cache.
         cache_control: { type: 'ephemeral' },
-        thinking: { type: 'adaptive', display: 'summarized' },
+        thinking: {
+          type: 'adaptive',
+          display: 'summarized',
+          // Chaque réflexion est liée au prompt système et aux outils de la requête qui l'a produite. Ici, ils changent
+          // d'un message à l'autre (date, carnet, nouveaux agents) : l'API refuserait alors l'historique (erreur 400 sur
+          // les comptes récents). On lui demande plutôt d'écarter les réflexions devenues invalides ; le texte et les
+          // résultats d'outils restent.
+          block_binding: { prefix_mismatch_behavior: 'drop_block' },
+        },
         output_config: { effort: ctx.settings.effort },
         ...(ctx.settings.model.includes('haiku')
-          ? {}
-          : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }),
+          ? { betas: ['thinking-binding-controls-2026-08-01'] }
+          : { betas: ['thinking-binding-controls-2026-08-01', 'server-side-fallback-2026-07-01'], fallbacks: 'default' as const }),
       });
 
       messages.push({ role: 'assistant', content: reponse.content });

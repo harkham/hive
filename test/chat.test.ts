@@ -116,6 +116,10 @@ test('le chat garde la conversation et confie une tâche à un autre agent', asy
   assert.equal(sent.length, 5);
   assert.equal(sent[0]!.content, 'Où est-ce que j’habite ?');
   assert.equal(sent[4]!.content, 'Merci !');
+  // Le prompt système et les outils peuvent avoir changé depuis le message précédent (date, carnet, agents) :
+  // l'API doit écarter les réflexions devenues invalides au lieu de refuser la requête.
+  assert.deepEqual(next.requests[0]!.thinking, { type: 'adaptive', display: 'summarized', block_binding: { prefix_mismatch_behavior: 'drop_block' } });
+  assert.ok(next.requests[0]!.betas?.includes('thinking-binding-controls-2026-08-01'));
   assert.equal(conversationRuns(conversation.id).length, 2);
   assert.equal(conversationFor(conversation.id).history.length, 6);
 });

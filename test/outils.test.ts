@@ -16,7 +16,7 @@ const { setSecret, getSecret, listSecrets, resolveTemplate } = await import('../
 const { saveMcpServer, closeAllClients, deleteMcpServer } = await import('../src/core/mcp.ts');
 const { listSources, setAgentToolSettings } = await import('../src/core/toolsources.ts');
 const { loadAgents } = await import('../src/core/registry.ts');
-const { startRun, acceptApproval } = await import('../src/core/runner.ts');
+const { startRun, acceptApproval, rejectApproval } = await import('../src/core/runner.ts');
 const { listApprovals } = await import('../src/core/approvals.ts');
 const { driveChercher, driveLire } = await import('../src/tools/google-drive.ts');
 
@@ -114,7 +114,11 @@ test('outil MCP « avec ton accord » : mis en attente, exécuté une fois accep
   assert.match(resultsOf(fake.requests[1]!)[0]!.content, /Demande n°\d+ enregistrée/);
   const [approval] = listApprovals('en_attente');
   assert.equal(approval?.tool, 'echo__repeter');
-  await acceptApproval(approval!.id);
+  // Pendant que l'action tourne, une autre décision (double clic, second appareil) est refusée : elle ne s'exécute qu'une fois.
+  const accepting = acceptApproval(approval!.id);
+  assert.throws(() => rejectApproval(approval!.id), /déjà traitée/);
+  await assert.rejects(acceptApproval(approval!.id), /déjà traitée/);
+  await accepting;
   assert.equal(listApprovals('acceptee')[0]?.result, 'écho : plus tard');
 
   await deleteMcpServer('echo');
