@@ -1,0 +1,19 @@
+{
+  // Le serveur tourne directement en TypeScript avec Node 24 (suppression des types à la volée, sans compilation) :
+  // imports relatifs en .ts, `import type` pour les types, et pas d'enum ni de namespace.
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "noEmit": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["src", "agents", "scripts", "test"]
+}

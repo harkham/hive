@@ -1,0 +1,49 @@
+// Point d'entrée du serveur : API + interface (web/dist une fois construite) + planification.
+import fs from 'node:fs';
+import Fastify from 'fastify';
+import fastifyStatic from '@fastify/static';
+import { ZodError, z } from 'zod';
+import { registerApi } from './api.ts';
+import { config } from './config.ts';
+import { db } from './core/db.ts';
+import { listAgents, loadAgents } from './core/registry.ts';
+import { markInterruptedRuns } from './core/runs.ts';
+import { refreshSchedules } from './core/scheduler.ts';
+
+db();
+markInterruptedRuns();
+await loadAgents();
+refreshSchedules();
+
+const app = Fastify({ logger: { level: 'warn' } });
+
+app.setErrorHandler((error, _req, reply) => {
+  if (error instanceof ZodError) return reply.status(400).send({ error: z.prettifyError(error) });
+  const status = (error as { statusCode?: number }).statusCode ?? 500;
+  if (status >= 500) app.log.error(error);
+  return reply.status(status).send({ error: error instanceof Error ? error.message : String(error) });
+});
+
+await registerApi(app);
+
+// En production, le serveur sert aussi l'interface construite (npm run build). En local, c'est Vite (port 5173).
+if (fs.existsSync(config.webDist)) {
+  await app.register(fastifyStatic, { root: config.webDist });
+  app.setNotFoundHandler((req, reply) =>
+    req.url.startsWith('/api/') ? reply.status(404).send({ error: 'Route inconnue' }) : reply.sendFile('index.html'),
+  );
+}
+
+await app.listen({ port: config.port, host: config.host });
+const agents = listAgents();
+console.log(
+  `Hive : http://${config.host}:${config.port}  (${agents.length} agent(s) : ${agents.map((a) => a.id + (a.error ? ' ⚠' : '')).join(', ') || 'aucun'})`,
+);
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, async () => {
+    await app.close();
+    db().close();
+    process.exit(0);
+  });
+}

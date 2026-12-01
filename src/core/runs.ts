@@ -1,0 +1,85 @@
+// Accès aux exécutions (table runs).
+import { costUsd, type Usage } from './cost.ts';
+import { db, now } from './db.ts';
+import type { Trigger } from './types.ts';
+
+export type RunStatus = 'en_cours' | 'termine' | 'erreur' | 'annule' | 'interrompu';
+
+export interface Run {
+  id: number;
+  agent_id: string;
+  trigger: Trigger;
+  task: string;
+  dry_run: number;
+  status: RunStatus;
+  result: string | null;
+  error: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd: number;
+  started_at: string;
+  ended_at: string | null;
+}
+
+export function insertRun(input: { agentId: string; trigger: Trigger; task: string; dryRun: boolean }): number {
+  const { lastInsertRowid } = db()
+    .prepare("INSERT INTO runs (agent_id, trigger, task, dry_run, status, started_at) VALUES (?, ?, ?, ?, 'en_cours', ?)")
+    .run(input.agentId, input.trigger, input.task, input.dryRun ? 1 : 0, now());
+  return Number(lastInsertRowid);
+}
+
+export function finishRun(id: number, status: RunStatus, result: string | null, error: string | null): void {
+  db().prepare('UPDATE runs SET status = ?, result = ?, error = ?, ended_at = ? WHERE id = ?').run(status, result, error, now(), id);
+}
+
+export function addUsage(id: number, model: string, usage: Usage): void {
+  db()
+    .prepare(
+      `UPDATE runs SET input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cache_read_tokens = cache_read_tokens + ?,
+         cache_write_tokens = cache_write_tokens + ?, cost_usd = cost_usd + ? WHERE id = ?`,
+    )
+    .run(
+      usage.input_tokens,
+      usage.output_tokens,
+      usage.cache_read_input_tokens ?? 0,
+      usage.cache_creation_input_tokens ?? 0,
+      costUsd(model, usage),
+      id,
+    );
+}
+
+export function getRun(id: number): Run | undefined {
+  return db().prepare('SELECT * FROM runs WHERE id = ?').get(id) as unknown as Run | undefined;
+}
+
+export function listRuns(options: { agentId?: string; limit?: number } = {}): Run[] {
+  const limit = Math.min(options.limit ?? 50, 500);
+  if (options.agentId) {
+    return db().prepare('SELECT * FROM runs WHERE agent_id = ? ORDER BY id DESC LIMIT ?').all(options.agentId, limit) as unknown as Run[];
+  }
+  return db().prepare('SELECT * FROM runs ORDER BY id DESC LIMIT ?').all(limit) as unknown as Run[];
+}
+
+export function lastRun(agentId: string): Run | undefined {
+  return db().prepare('SELECT * FROM runs WHERE agent_id = ? ORDER BY id DESC LIMIT 1').get(agentId) as unknown as Run | undefined;
+}
+
+/** Au démarrage : une exécution restée « en cours » a été coupée par un redémarrage. */
+export function markInterruptedRuns(): void {
+  db().prepare("UPDATE runs SET status = 'interrompu', ended_at = ? WHERE status = 'en_cours'").run(now());
+}
+
+export function stats(): { runsToday: number; errorsToday: number; costMonth: number } {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const month = new Date(today.getFullYear(), today.getMonth(), 1);
+  const day = db()
+    .prepare("SELECT count(*) AS runs, sum(status = 'erreur') AS errors FROM runs WHERE started_at >= ?")
+    .get(today.toISOString()) as { runs: number; errors: number | null };
+  const cost = db().prepare('SELECT coalesce(sum(cost_usd), 0) AS cost FROM runs WHERE started_at >= ?').get(month.toISOString()) as {
+    cost: number;
+  };
+  return { runsToday: day.runs, errorsToday: day.errors ?? 0, costMonth: cost.cost };
+}

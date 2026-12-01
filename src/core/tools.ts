@@ -1,0 +1,102 @@
+// Passage des outils (définis avec Zod) au format de l'API, et exécution des appels d'outils de Claude.
+import { z } from 'zod';
+import { createApproval } from './approvals.ts';
+import { recordEvent } from './journal.ts';
+import type { AnyTool, BetaContentBlock, BetaTool, BetaToolResultBlockParam, ToolContext } from './types.ts';
+
+const ACCESS_NOTE: Record<AnyTool['access'], string> = {
+  lecture: '',
+  ecriture: '',
+  validation:
+    "\n\nCet outil demande la validation de l'utilisateur : l'appel n'est pas exécuté tout de suite, il est mis en attente jusqu'à sa décision.",
+};
+
+export function toToolDefinition(tool: AnyTool): BetaTool {
+  const { $schema: _ignored, ...schema } = z.toJSONSchema(tool.input) as Record<string, unknown>;
+  return {
+    name: tool.name,
+    description: tool.description + ACCESS_NOTE[tool.access],
+    input_schema: withoutSafeIntBounds(schema) as BetaTool['input_schema'],
+  };
+}
+
+/** z.number().int() ajoute des bornes ±2^53 au schéma : inutiles pour Claude, on les retire. */
+function withoutSafeIntBounds(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutSafeIntBounds);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key, v]) => !((key === 'minimum' || key === 'maximum') && Math.abs(Number(v)) === Number.MAX_SAFE_INTEGER))
+      .map(([key, v]) => [key, withoutSafeIntBounds(v)]),
+  );
+}
+
+interface ExecuteOptions {
+  tools: AnyTool[];
+  runId: number;
+  dryRun: boolean;
+  signal: AbortSignal;
+  toolContext: ToolContext;
+}
+
+/**
+ * Exécute, dans l'ordre, chaque bloc tool_use de la réponse et renvoie tous les tool_result
+ * (à renvoyer à Claude dans un seul message « user »). Une erreur d'outil ne casse pas l'exécution :
+ * elle est renvoyée à Claude avec is_error, pour qu'il puisse corriger ou abandonner.
+ */
+export async function executeToolCalls(content: BetaContentBlock[], options: ExecuteOptions): Promise<BetaToolResultBlockParam[]> {
+  const results: BetaToolResultBlockParam[] = [];
+  for (const block of content) {
+    if (block.type !== 'tool_use') continue;
+    options.signal.throwIfAborted();
+    recordEvent(options.runId, 'appel_outil', block.name, { id: block.id, input: block.input });
+
+    const { text, isError } = await runOne(block.name, block.input, options);
+    recordEvent(options.runId, 'resultat_outil', `${block.name}${isError ? ' (erreur)' : ''}`, {
+      id: block.id,
+      result: text,
+      isError,
+    });
+    results.push({ type: 'tool_result', tool_use_id: block.id, content: text, ...(isError ? { is_error: true } : {}) });
+  }
+  return results;
+}
+
+async function runOne(name: string, rawInput: unknown, options: ExecuteOptions): Promise<{ text: string; isError: boolean }> {
+  const tool = options.tools.find((t) => t.name === name);
+  if (!tool) return { text: `Outil inconnu : ${name}`, isError: true };
+
+  const parsed = tool.input.safeParse(rawInput);
+  if (!parsed.success) return { text: `Paramètres invalides : ${z.prettifyError(parsed.error)}`, isError: true };
+
+  if (options.dryRun && tool.access !== 'lecture') {
+    return { text: `[simulation] ${name} n'a pas été exécuté (mode simulation : aucune écriture).`, isError: false };
+  }
+
+  if (tool.access === 'validation') {
+    let summary: string | null = null;
+    try {
+      summary = tool.preview?.(parsed.data, options.toolContext) ?? null;
+    } catch (error) {
+      // Un aperçu qui échoue (ex. note introuvable) est renvoyé à Claude comme une erreur d'outil.
+      return { text: error instanceof Error ? error.message : String(error), isError: true };
+    }
+    const approval = createApproval({ runId: options.runId, agentId: options.toolContext.agentId, tool: name, input: parsed.data, summary });
+    recordEvent(options.runId, 'validation', `Demande n°${approval.id} : ${summary ?? name}`, { approvalId: approval.id, input: parsed.data });
+    return {
+      text: `Demande n°${approval.id} enregistrée : l'action sera exécutée seulement si l'utilisateur l'accepte. Ne la redemande pas.`,
+      isError: false,
+    };
+  }
+
+  try {
+    return { text: stringify(await tool.run(parsed.data, options.toolContext)), isError: false };
+  } catch (error) {
+    return { text: error instanceof Error ? error.message : String(error), isError: true };
+  }
+}
+
+export function stringify(value: unknown): string {
+  if (value === undefined || value === null) return 'OK';
+  return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+}

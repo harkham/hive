@@ -1,0 +1,40 @@
+{
+  "name": "hive",
+  "private": true,
+  "type": "module",
+  "description": "Plateforme d'agents IA auto-hébergée : harnais visibles et modifiables, déclencheurs, mémoire, validation.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "HIVE_EDITION_CODE=1 node --disable-warning=ExperimentalWarning --watch-path=src --watch-path=agents src/server.ts",
+    "dev:web": "vite --config web/vite.config.ts",
+    "build": "vite build --config web/vite.config.ts",
+    "start": "node --disable-warning=ExperimentalWarning src/server.ts",
+    "agent": "node --disable-warning=ExperimentalWarning src/cli.ts",
+    "agent:debug": "node --disable-warning=ExperimentalWarning --inspect-brk src/cli.ts",
+    "nouvel-agent": "node --disable-warning=ExperimentalWarning scripts/nouvel-agent.ts",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p web",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.15.0",
+    "@fastify/static": "^11.0.0",
+    "croner": "^11.0.1",
+    "fastify": "^5.12.8",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "concurrently": "^10.0.7",
+    "highlight.js": "^11.12.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  }
+}
