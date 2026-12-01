@@ -51,7 +51,10 @@ export const packs: Pack[] = [
     tools: googleDriveTools,
     status: () => {
       const s = googleStatus();
-      if (s.connected) return { ready: true, message: s.account ? `Connecté : ${s.account}` : 'Connecté' };
+      if (s.connected) {
+        const folder = s.folder ? ` · limité au dossier « ${s.folder.name} »` : '';
+        return { ready: true, message: `${s.account ? `Connecté : ${s.account}` : 'Connecté'}${folder}` };
+      }
       return { ready: false, message: s.configured ? 'Identifiant enregistré, connexion à faire' : 'À configurer' };
     },
   },

@@ -528,6 +528,8 @@ function SourceGroup({
           </button>
         </h3>
         {!source.ready && <span className="badge honey">{source.error ? 'En erreur' : (source.message ?? 'À configurer')}</span>}
+        {/* Une source prête dit dans quel état elle est (ex. Google Drive : compte connecté, dossier autorisé). */}
+        {source.ready && source.message && <span className="muted small">{source.message}</span>}
         {tools.length > 0 && (
           <>
             <label className="check small">

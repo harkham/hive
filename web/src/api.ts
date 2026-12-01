@@ -209,6 +209,8 @@ export interface GoogleStatus {
   configured: boolean;
   connected: boolean;
   account: string | null;
+  /** Le dossier auquel les outils Drive sont limités (avec ses sous-dossiers) ; null : tout le Drive. */
+  folder: { id: string; name: string } | null;
   redirectUri: string;
 }
 
@@ -235,6 +237,8 @@ export const toolsApi = {
   saveGoogleClient: (clientId: string, clientSecret: string) =>
     request<GoogleStatus>('PUT', '/api/google/client', { clientId, clientSecret }),
   disconnectGoogle: () => request<GoogleStatus>('POST', '/api/google/disconnect'),
+  setGoogleFolder: (link: string) => request<GoogleStatus>('PUT', '/api/google/folder', { link }),
+  clearGoogleFolder: () => request<GoogleStatus>('DELETE', '/api/google/folder'),
 };
 
 // ---- Index du registre MCP

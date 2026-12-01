@@ -10,7 +10,15 @@ import { declaredTools, getAgent, getReadyAgent } from './core/registry.ts';
 import { accessChoices } from './core/tools.ts';
 import { getAgentToolSettings, listSources, setAgentToolSettings } from './core/toolsources.ts';
 import { deleteSecret, listSecrets, resolveTemplate, setSecret } from './core/vault.ts';
-import { authorizationUrl, disconnectGoogle, googleStatus, handleCallback, saveGoogleClient } from './tools/google-drive.ts';
+import {
+  authorizationUrl,
+  clearGoogleFolder,
+  disconnectGoogle,
+  googleStatus,
+  handleCallback,
+  saveGoogleClient,
+  setGoogleFolder,
+} from './tools/google-drive.ts';
 
 const Access = z.enum(['lecture', 'ecriture', 'validation']);
 
@@ -154,6 +162,16 @@ export async function registerToolsApi(app: FastifyInstance): Promise<void> {
   });
   app.post('/api/google/disconnect', async () => {
     await disconnectGoogle();
+    return googleStatus();
+  });
+  // Le dossier auquel les outils Drive sont limités.
+  app.put('/api/google/folder', async (req) => {
+    const { link } = z.object({ link: z.string() }).parse(req.body);
+    await setGoogleFolder(link);
+    return googleStatus();
+  });
+  app.delete('/api/google/folder', async () => {
+    clearGoogleFolder();
     return googleStatus();
   });
   // Navigation du navigateur (pas un appel fetch) : redirige vers Google puis revient sur l'interface.

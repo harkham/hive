@@ -20,7 +20,9 @@ const { startRun, acceptApproval, rejectApproval } = await import('../src/core/r
 const { listApprovals } = await import('../src/core/approvals.ts');
 const { getNote, listNotes } = await import('../src/core/notes.ts');
 const { listEvents } = await import('../src/core/journal.ts');
-const { driveChercher, driveLire } = await import('../src/tools/google-drive.ts');
+const { driveChercher, driveLire, driveLister, driveCreerDocument, setGoogleFolder, clearGoogleFolder, googleStatus } = await import(
+  '../src/tools/google-drive.ts'
+);
 
 const fixture = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'mcp-echo.ts');
 
@@ -242,5 +244,101 @@ test('Google Drive : un PDF arrive à Claude en document, et le journal n’en g
   } finally {
     globalThis.fetch = realFetch;
     setAgentToolSettings('carnet', []);
+  }
+});
+
+test('Google Drive limité à un dossier : sous-dossiers compris, le reste refusé avant toute lecture', async () => {
+  setSecret('google.client_id', 'id-client');
+  setSecret('google.client_secret', 'secret-client');
+  setSecret('google.refresh_token', 'refresh');
+  // Le Drive simulé : racine-drive ─┬─ dossier-hive ─┬─ doc-hive
+  //                                 │                └─ sous-dossier ── tres-profond ── doc-profond
+  //                                 └─ dossier-autre ── doc-secret
+  // et doc-partage, partagé depuis un dossier qu'on ne peut pas lire (parent-inconnu).
+  const FOLDER = 'application/vnd.google-apps.folder';
+  const files: Record<string, { name: string; mimeType: string; parents: string[] }> = {
+    'racine-drive': { name: 'Mon Drive', mimeType: FOLDER, parents: [] },
+    'dossier-hive': { name: 'Hive', mimeType: FOLDER, parents: ['racine-drive'] },
+    'doc-hive': { name: 'CV', mimeType: 'application/vnd.google-apps.document', parents: ['dossier-hive'] },
+    'sous-dossier': { name: 'Sous', mimeType: FOLDER, parents: ['dossier-hive'] },
+    'tres-profond': { name: 'Profond', mimeType: FOLDER, parents: ['sous-dossier'] },
+    'doc-profond': { name: 'Lettre', mimeType: 'application/vnd.google-apps.document', parents: ['tres-profond'] },
+    'dossier-autre': { name: 'Autre', mimeType: FOLDER, parents: ['racine-drive'] },
+    'doc-secret': { name: 'Banque', mimeType: 'application/vnd.google-apps.document', parents: ['dossier-autre'] },
+    'doc-partage': { name: 'Partagé', mimeType: 'application/vnd.google-apps.document', parents: ['parent-inconnu'] },
+  };
+  const idOf = (id: string) => (id === 'root' ? 'racine-drive' : id);
+  const calls: string[] = [];
+  let uploaded = '';
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    calls.push(decodeURIComponent(url.href.replaceAll('+', ' ')));
+    const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+    if (url.hostname === 'oauth2.googleapis.com') return json({ access_token: 'acces', expires_in: 3600 });
+    if (url.pathname === '/upload/drive/v3/files') {
+      uploaded = String(init?.body);
+      return json({ id: 'nouveau', name: 'Note', mimeType: 'application/vnd.google-apps.document' });
+    }
+    const [, , , , id, extra] = url.pathname.split('/'); // /drive/v3/files/<id>/<extra>
+    if (id) {
+      const file = files[idOf(id)];
+      if (!file) return json({ error: { message: `File not found: ${id}` } }, 404);
+      if (extra === 'export') return new Response(`Contenu de ${id}`);
+      if (url.searchParams.get('fields') === 'parents') return json({ parents: file.parents });
+      return json({ id: idOf(id), name: file.name, mimeType: file.mimeType });
+    }
+    // Recherche : les fichiers dont un parent est cité dans la requête (« 'x' in parents »), comme l'API.
+    const q = url.searchParams.get('q')!;
+    const parents = [...q.matchAll(/'([\w-]+)' in parents/g)].map((m) => idOf(m[1]!));
+    const found = Object.entries(files)
+      .filter(([, f]) => (parents.length === 0 || f.parents.some((p) => parents.includes(p))))
+      .filter(([, f]) => (q.includes(`mimeType = '${FOLDER}'`) ? f.mimeType === FOLDER : !q.includes('fullText') || f.mimeType !== FOLDER))
+      .map(([fileId, f]) => ({ id: fileId, name: f.name, mimeType: f.mimeType }));
+    return json({ files: found });
+  }) as typeof fetch;
+  const ctx = {} as ToolContext;
+  const names = (result: unknown) => (result as Array<{ nom: string }>).map((f) => f.nom).sort();
+  try {
+    // Réglage : un lien Drive (avec ?usp=sharing) ou un id nu ; pas un fichier, pas n'importe quoi.
+    await assert.rejects(setGoogleFolder('pas un lien'), /Colle le lien/);
+    await assert.rejects(setGoogleFolder('doc-secret'), /n’est pas un dossier/);
+    await setGoogleFolder('dossier-hive');
+    await setGoogleFolder('https://drive.google.com/drive/folders/dossier-hive?usp=sharing');
+    assert.deepEqual(googleStatus().folder, { id: 'dossier-hive', name: 'Hive' });
+    assert.match(listSources().find((s) => s.id === 'google-drive')!.message!, /limité au dossier « Hive »/);
+
+    // Lister : sans dossier, on part du dossier autorisé ; un dossier profond passe ; dehors, refusé.
+    assert.deepEqual(names(await driveLister.run({}, ctx)), ['CV', 'Sous']);
+    assert.deepEqual(names(await driveLister.run({ dossier_id: 'tres-profond' }, ctx)), ['Lettre']);
+    await assert.rejects(async () => driveLister.run({ dossier_id: 'dossier-autre' }, ctx), /Hors du dossier autorisé.*« Hive »/);
+    await assert.rejects(async () => driveLister.run({ dossier_id: 'root' }, ctx), /Hors du dossier autorisé/);
+
+    // Lire : un fichier profond passe ; dehors, ou sous un parent illisible, refusé sans rien lire de son contenu.
+    calls.length = 0;
+    assert.equal(((await driveLire.run({ id: 'doc-profond' }, ctx)) as { contenu: string }).contenu, 'Contenu de doc-profond');
+    await assert.rejects(async () => driveLire.run({ id: 'doc-secret' }, ctx), /Hors du dossier autorisé/);
+    await assert.rejects(async () => driveLire.run({ id: 'doc-partage' }, ctx), /Hors du dossier autorisé/);
+    assert.ok(!calls.some((c) => /doc-(secret|partage)(\/export|\?(?!fields=parents))/.test(c)), 'aucune lecture de contenu hors du dossier');
+
+    // Chercher : dans le dossier et ses sous-dossiers seulement, chaque requête limitée par « in parents ».
+    calls.length = 0;
+    assert.deepEqual(names(await driveChercher.run({ texte: 'cv' }, ctx)), ['CV', 'Lettre']);
+    const searches = calls.filter((c) => c.includes('fullText'));
+    assert.ok(searches.length > 0 && searches.every((c) => c.includes('in parents')));
+
+    // Créer : dans le dossier autorisé par défaut ; ailleurs, refusé.
+    await driveCreerDocument.run({ titre: 'Note', contenu: 'Texte' }, ctx);
+    assert.match(uploaded, /"parents":\["dossier-hive"\]/);
+    await assert.rejects(async () => driveCreerDocument.run({ titre: 'Note', contenu: 'Texte', dossier_id: 'dossier-autre' }, ctx), /Hors du dossier/);
+
+    // Sans limite : tout le Drive, comme avant.
+    clearGoogleFolder();
+    assert.equal(googleStatus().folder, null);
+    assert.deepEqual(names(await driveLister.run({}, ctx)), ['Autre', 'Hive']);
+    assert.equal(((await driveLire.run({ id: 'doc-secret' }, ctx)) as { contenu: string }).contenu, 'Contenu de doc-secret');
+  } finally {
+    globalThis.fetch = realFetch;
+    clearGoogleFolder();
   }
 });

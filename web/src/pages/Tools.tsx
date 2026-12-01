@@ -6,6 +6,7 @@ import {
   type BrowseItem,
   type BrowseSort,
   type CatalogEntry,
+  type GoogleStatus,
   type InstallField,
   type InstallRequest,
   type RegistrySync,
@@ -183,21 +184,30 @@ function GoogleSetup({ onChange }: { onChange: () => void }) {
 
   if (status.connected) {
     return (
-      <div className="row">
-        <span>
-          Connecté au compte <strong>{status.account || 'Google'}</strong>
-        </span>
-        <button
-          className="ghost"
-          onClick={async () => {
-            await toolsApi.disconnectGoogle();
+      <>
+        <div className="row">
+          <span>
+            Connecté au compte <strong>{status.account || 'Google'}</strong>
+          </span>
+          <button
+            className="ghost"
+            onClick={async () => {
+              await toolsApi.disconnectGoogle();
+              reload();
+              onChange();
+            }}
+          >
+            Déconnecter
+          </button>
+        </div>
+        <GoogleFolder
+          folder={status.folder}
+          onChange={() => {
             reload();
             onChange();
           }}
-        >
-          Déconnecter
-        </button>
-      </div>
+        />
+      </>
     );
   }
 
@@ -250,6 +260,54 @@ function GoogleSetup({ onChange }: { onChange: () => void }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Le dossier auquel les outils Drive sont limités : sans lui, les agents voient tout le Drive. */
+function GoogleFolder({ folder, onChange }: { folder: GoogleStatus['folder']; onChange: () => void }) {
+  const [link, setLink] = useState('');
+  const [error, setError] = useState<string>();
+
+  async function act(call: () => Promise<unknown>) {
+    try {
+      await call();
+      setLink('');
+      setError(undefined);
+      onChange();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  return (
+    <>
+      {folder ? (
+        <div className="row">
+          <span>
+            Limité au dossier <strong>« {folder.name} »</strong> et à ses sous-dossiers.
+          </span>
+          <button className="ghost" onClick={() => act(toolsApi.clearGoogleFolder)}>
+            Retirer la limite
+          </button>
+        </div>
+      ) : (
+        <>
+          <p className="muted small">Les agents voient tout ton Drive. Pour les limiter à un dossier, colle son lien (copié depuis Drive) :</p>
+          <div className="row">
+            <input
+              placeholder="https://drive.google.com/drive/folders/…"
+              aria-label="Lien du dossier autorisé"
+              value={link}
+              onChange={(e) => setLink(e.target.value)}
+            />
+            <button onClick={() => act(() => toolsApi.setGoogleFolder(link))} disabled={!link.trim()}>
+              Limiter à ce dossier
+            </button>
+          </div>
+        </>
+      )}
+      <ErrorBox message={error} />
+    </>
   );
 }
 

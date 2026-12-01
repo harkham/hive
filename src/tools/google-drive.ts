@@ -1,6 +1,8 @@
 // Google Drive, sans intermédiaire : Hive parle directement à l'API Google avec ton propre identifiant OAuth.
 // Droits demandés : lire tout ton Drive (drive.readonly) et créer des fichiers (drive.file : Hive ne peut
 // modifier que les fichiers qu'il a lui-même créés). Les jetons restent dans le coffre.
+// Un dossier autorisé (réglé dans Outils) limite les outils à ce dossier et à ses sous-dossiers. La limite est dans
+// Hive : l'autorisation Google, elle, couvre toujours tout le Drive.
 import crypto from 'node:crypto';
 import { config } from '../config.ts';
 import { deleteSecret, getSecret, setSecret } from '../core/vault.ts';
@@ -17,8 +19,11 @@ const KEYS = {
   clientSecret: 'google.client_secret',
   refreshToken: 'google.refresh_token',
   account: 'google.account',
+  folderId: 'google.folder_id',
+  folderName: 'google.folder_name',
 };
 const DRIVE = 'https://www.googleapis.com/drive/v3';
+const FOLDER = 'application/vnd.google-apps.folder';
 const MAX_CHARS = 60_000;
 /**
  * Un PDF est envoyé tel quel à Claude (en base64, un tiers plus lourd). Dans le chat, il reste dans la conversation et
@@ -31,7 +36,43 @@ export const redirectUri = (): string => `${config.publicUrl}/api/oauth/google/c
 export function googleStatus() {
   const configured = !!getSecret(KEYS.clientId) && !!getSecret(KEYS.clientSecret);
   const connected = configured && !!getSecret(KEYS.refreshToken);
-  return { configured, connected, account: connected ? (getSecret(KEYS.account) ?? null) : null, redirectUri: redirectUri() };
+  return {
+    configured,
+    connected,
+    account: connected ? (getSecret(KEYS.account) ?? null) : null,
+    folder: allowedFolder(),
+    redirectUri: redirectUri(),
+  };
+}
+
+// ---- Le dossier autorisé : id et nom gardés dans le coffre, comme le compte connecté.
+const badRequest = (message: string) => Object.assign(new Error(message), { statusCode: 400 });
+
+/** Le dossier auquel les outils sont limités (avec ses sous-dossiers), ou null : tout le Drive. */
+function allowedFolder(): { id: string; name: string } | null {
+  const id = getSecret(KEYS.folderId);
+  return id ? { id, name: getSecret(KEYS.folderName) ?? id } : null;
+}
+
+/** Limite les outils à un dossier, donné par son lien (copié depuis Drive) ou son id. */
+export async function setGoogleFolder(link: string): Promise<void> {
+  const text = link.trim();
+  const id = text.match(/\/folders\/([\w-]+)/)?.[1] ?? text.match(/[?&]id=([\w-]+)/)?.[1] ?? (/^[\w-]{10,}$/.test(text) ? text : undefined);
+  if (!id) throw badRequest('Colle le lien d’un dossier Drive (drive.google.com/drive/folders/…) ou son id.');
+  let file: DriveFile;
+  try {
+    file = (await (await drive(`/files/${encodeURIComponent(id)}`, { fields: 'id,name,mimeType' })).json()) as DriveFile;
+  } catch (error) {
+    throw badRequest(error instanceof Error ? error.message : String(error));
+  }
+  if (file.mimeType !== FOLDER) throw badRequest(`« ${file.name} » n’est pas un dossier.`);
+  setSecret(KEYS.folderId, file.id);
+  setSecret(KEYS.folderName, file.name);
+}
+
+export function clearGoogleFolder(): void {
+  deleteSecret(KEYS.folderId);
+  deleteSecret(KEYS.folderName);
 }
 
 export function saveGoogleClient(clientId: string, clientSecret: string): void {
@@ -134,27 +175,98 @@ const describe = (f: DriveFile) => ({
 });
 const quote = (text: string) => `'${text.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
 
+// ---- La limite au dossier autorisé
+const inParents = (ids: string[]) => `(${ids.map((id) => `${quote(id)} in parents`).join(' or ')})`;
+/** Des paquets de 40 dossiers : une requête par paquet, pour garder des adresses de taille raisonnable. */
+const chunks = (ids: string[]) => Array.from({ length: Math.ceil(ids.length / 40) }, (_, i) => ids.slice(i * 40, i * 40 + 40));
+
+/**
+ * Refuse un fichier ou un dossier hors du dossier autorisé (s'il y en a un) : on remonte ses parents jusqu'à le
+ * trouver. Un parent illisible (fichier partagé depuis le Drive de quelqu'un d'autre…) compte comme « dehors ».
+ */
+async function checkInside(id: string): Promise<void> {
+  const folder = allowedFolder();
+  if (!folder) return;
+  const seen = new Set<string>();
+  let level = [id];
+  while (level.length > 0) {
+    if (level.includes(folder.id)) return;
+    const next: string[] = [];
+    for (const current of level) {
+      if (seen.has(current)) continue;
+      seen.add(current);
+      try {
+        const { parents } = (await (await drive(`/files/${encodeURIComponent(current)}`, { fields: 'parents' })).json()) as { parents?: string[] };
+        next.push(...(parents ?? []));
+      } catch (error) {
+        if (current === id) throw error; // le fichier demandé lui-même est introuvable : on le dit tel quel
+      }
+    }
+    level = next;
+  }
+  throw new Error(`Hors du dossier autorisé : tu n’as accès qu’au dossier « ${folder.name} » (id ${folder.id}) et à ses sous-dossiers.`);
+}
+
+/** Le dossier et tous ses sous-dossiers, niveau par niveau (l'API ne cherche que dans les parents directs). */
+async function folderTree(root: string): Promise<string[]> {
+  const all = new Set([root]);
+  let level = [root];
+  while (level.length > 0) {
+    const next: string[] = [];
+    for (const ids of chunks(level)) {
+      let pageToken: string | undefined;
+      do {
+        const q = `mimeType = '${FOLDER}' and trashed = false and ${inParents(ids)}`;
+        const data = (await (await drive('/files', { q, pageSize: '1000', fields: 'nextPageToken,files(id)', ...(pageToken ? { pageToken } : {}) })).json()) as {
+          nextPageToken?: string;
+          files: Array<{ id: string }>;
+        };
+        for (const { id } of data.files) {
+          if (all.has(id)) continue;
+          all.add(id);
+          next.push(id);
+        }
+        pageToken = data.nextPageToken;
+      } while (pageToken);
+    }
+    level = next;
+  }
+  return [...all];
+}
+
 // ---- Les outils
 export const driveChercher = defineTool({
   name: 'drive_chercher',
   description:
-    'Cherche des fichiers dans le Google Drive de l’utilisateur, par nom ou par contenu. Renvoie au plus 20 fichiers (id, nom, type, date, lien).',
+    'Cherche des fichiers dans le Google Drive de l’utilisateur, par nom ou par contenu (si l’accès est limité à un dossier : dans ce dossier et ses sous-dossiers seulement). Renvoie au plus 20 fichiers (id, nom, type, date, lien).',
   input: z.object({ texte: z.string().describe('Mots à chercher dans le nom ou le contenu') }),
   access: 'lecture',
   run: async ({ texte }) => {
     const q = `trashed = false and (name contains ${quote(texte)} or fullText contains ${quote(texte)})`;
-    const data = (await (await drive('/files', { q, pageSize: '20', fields: `files(${FILE_FIELDS})` })).json()) as { files: DriveFile[] };
-    return data.files.length ? data.files.map(describe) : 'Aucun fichier trouvé.';
+    const folder = allowedFolder();
+    // Limité à un dossier : une recherche par paquet de dossiers (le dossier autorisé et ses sous-dossiers).
+    const scopes = folder ? chunks(await folderTree(folder.id)).map((ids) => ` and ${inParents(ids)}`) : [''];
+    const files: DriveFile[] = [];
+    for (const scope of scopes) {
+      if (files.length >= 20) break;
+      const data = (await (await drive('/files', { q: q + scope, pageSize: String(20 - files.length), fields: `files(${FILE_FIELDS})` })).json()) as {
+        files: DriveFile[];
+      };
+      files.push(...data.files);
+    }
+    return files.length ? files.map(describe) : 'Aucun fichier trouvé.';
   },
 });
 
 export const driveLister = defineTool({
   name: 'drive_lister',
-  description: 'Liste le contenu d’un dossier du Google Drive (la racine si aucun dossier n’est donné). Au plus 100 éléments.',
-  input: z.object({ dossier_id: z.string().optional().describe('Id du dossier ; vide pour la racine') }),
+  description:
+    'Liste le contenu d’un dossier du Google Drive. Sans dossier : la racine, ou le dossier autorisé si l’accès est limité à un dossier. Au plus 100 éléments.',
+  input: z.object({ dossier_id: z.string().optional().describe('Id du dossier ; vide pour la racine (ou le dossier autorisé)') }),
   access: 'lecture',
   run: async ({ dossier_id }) => {
-    const q = `${quote(dossier_id || 'root')} in parents and trashed = false`;
+    if (dossier_id) await checkInside(dossier_id);
+    const q = `${quote(dossier_id || allowedFolder()?.id || 'root')} in parents and trashed = false`;
     const data = (await (await drive('/files', { q, pageSize: '100', orderBy: 'folder,name', fields: `files(${FILE_FIELDS})` })).json()) as {
       files: DriveFile[];
     };
@@ -172,10 +284,11 @@ const isText = (mime: string) => mime.startsWith('text/') || /json|xml|csv|markd
 export const driveLire = defineTool({
   name: 'drive_lire',
   description:
-    'Lit le contenu d’un fichier du Google Drive : Google Docs et Slides en texte, Google Sheets en CSV (première feuille), fichiers texte tels quels, PDF en entier (texte et images des pages, 5 Mo au plus). Les autres fichiers binaires (images, Word…) ne sont pas lus.',
+    'Lit le contenu d’un fichier du Google Drive : Google Docs et Slides en texte, Google Sheets en CSV (première feuille), fichiers texte tels quels, PDF en entier (texte et images des pages, 5 Mo au plus). Les autres fichiers binaires (images, Word…) ne sont pas lus. Si l’accès est limité à un dossier, seulement les fichiers qui s’y trouvent.',
   input: z.object({ id: z.string().describe('Id du fichier (donné par drive_chercher ou drive_lister)') }),
   access: 'lecture',
   run: async ({ id }) => {
+    await checkInside(id);
     const file = (await (await drive(`/files/${encodeURIComponent(id)}`, { fields: FILE_FIELDS })).json()) as DriveFile;
     if (file.mimeType === 'application/pdf') {
       const size = Number(file.size ?? 0);
@@ -215,13 +328,15 @@ export const driveCreerDocument = defineTool({
   input: z.object({
     titre: z.string(),
     contenu: z.string().describe('Texte du document'),
-    dossier_id: z.string().optional().describe('Dossier où le créer ; la racine par défaut'),
+    dossier_id: z.string().optional().describe('Dossier où le créer ; par défaut la racine, ou le dossier autorisé si l’accès est limité à un dossier'),
   }),
   access: 'validation',
   preview: ({ titre, contenu }) => `Créer le Google Doc « ${titre} » (${contenu.length} caractères)`,
   run: async ({ titre, contenu, dossier_id }) => {
+    if (dossier_id) await checkInside(dossier_id);
+    const parent = dossier_id || allowedFolder()?.id;
     const boundary = `hive${crypto.randomBytes(8).toString('hex')}`;
-    const metadata = { name: titre, mimeType: 'application/vnd.google-apps.document', ...(dossier_id ? { parents: [dossier_id] } : {}) };
+    const metadata = { name: titre, mimeType: 'application/vnd.google-apps.document', ...(parent ? { parents: [parent] } : {}) };
     const body =
       `--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
       `--${boundary}\r\ncontent-type: text/plain; charset=UTF-8\r\n\r\n${contenu}\r\n--${boundary}--`;

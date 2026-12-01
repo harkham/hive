@@ -259,6 +259,12 @@ service tiers.
 4. Colle l'ID et le secret dans Outils → Google Drive, puis clique sur « Connecter Google Drive ».
 
 Droits demandés : lire tout ton Drive, et créer des fichiers (Hive ne peut modifier que ceux qu'il a créés).
+
+**Limiter à un dossier** : dans Outils → Google Drive, colle le lien d'un dossier. Les outils ne voient plus que ce
+dossier et ses sous-dossiers : `drive_lister` part de lui, `drive_chercher` ne cherche que dedans, `drive_lire` refuse
+un fichier qui n'y est pas (en remontant ses dossiers parents), et `drive_creer_document` y crée ses documents. C'est
+Hive qui applique la limite, quoi que demande l'agent : l'autorisation Google, elle, couvre toujours tout le Drive. Le
+dossier est rangé dans le coffre (`google.folder_id`) ; « Retirer la limite » rend tout le Drive.
 Outils : `drive_chercher`, `drive_lister`, `drive_lire` (Docs, Sheets, fichiers texte, PDF) et `drive_creer_document`
 (avec ton accord).
 
