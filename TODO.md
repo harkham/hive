@@ -1,6 +1,6 @@
 # À faire
 
-État au 1er décembre 2026 : la plateforme tourne en local, avec un agent de démonstration (`carnet`), un coffre
+État au 1er décembre 2026 : la plateforme tourne en local et sur https://hive.fabienjegu.fr (privé), avec un agent de démonstration (`carnet`), un coffre
 pour les secrets, des outils extensibles (paquets intégrés + serveurs MCP, catalogue) et Google Drive.
 Tests : `npm test` (10 tests : faux Claude, vrai serveur MCP local, Google simulé, registre simulé) et
 `npm run typecheck` passent. Le catalogue permet de parcourir tout le registre officiel MCP, trié par popularité.
@@ -24,32 +24,21 @@ Tests : `npm test` (10 tests : faux Claude, vrai serveur MCP local, Google simul
 
 ## Déploiement sur nipoji (hive.fabienjegu.fr)
 
-Rien n'est écrit pour l'instant. À faire sur le modèle de `parcoursIA/deploy/` :
+Fait le 1er décembre 2026 : `deploy/deploy.sh` (voir `deploy/README.md`). Image construite sur nipoji, espace de noms
+`site`, volume `hive-data` (2 Gi), Secret `hive-env` avec `HIVE_VAULT_KEY` (générée sur le serveur), privé derrière
+le lobby (sans session : redirection vers la connexion, API comprise), certificat Let's Encrypt, NetworkPolicy
+(entrée Traefik, sortie DNS + HTTPS). Vérifié : sortie vers l'API Claude et vers le registre MCP.
 
-- [ ] `deploy/Dockerfile` : node:24-alpine ; `npm ci` + `npm run build` ; image finale avec `npm ci --omit=dev`,
-      `src/`, `agents/`, `web/dist/` ; `CMD ["node", "--disable-warning=ExperimentalWarning", "src/server.ts"]` ;
-      utilisateur non root.
-- [ ] `deploy/k8s.yaml` dans l'espace de noms `site` :
-  - Deployment avec `strategy: Recreate` (une seule base SQLite sur un volume RWO), `HOST=0.0.0.0`, `PORT=8080`,
-    `DATA_DIR=/data`, `HIVE_URL=https://hive.fabienjegu.fr`, et depuis le Secret `hive-env` : `HIVE_VAULT_KEY` (sinon la
-    clé du coffre est générée sur le volume : la sauvegarder avec). `ANTHROPIC_API_KEY` devient facultatif : la clé
-    peut être saisie dans Réglages une fois Hive déployé ;
-  - serveurs MCP lancés par Hive (`npx`) : l'image doit garder npm, et `HOME` doit être inscriptible (cache npx),
-    par exemple `HOME=/data/home` ;
-  - PVC `hive-data` (local-path, 1 Gi) ;
-  - NetworkPolicy : l'espace de noms interdit tout par défaut (`tout-interdire`, entrée ET sortie). Autoriser
-    l'entrée depuis Traefik sur 8080, la sortie DNS (kube-dns 53) et 443 vers Internet (même règle que `budget`),
-    puis plus tard le port 5006 vers `budget` pour l'agent dépenses (et l'entrée correspondante côté `budget`) ;
-  - Ingress `websecure` avec les middlewares `site-auth-lobby@kubernetescrd,site-security-headers@kubernetescrd`
-    et cert-manager ; Ingress HTTP avec `site-redirect-https@kubernetescrd`.
-- [ ] `deploy/deploy.sh` (tar → ssh nipoji → docker build → push localhost:5000 → kubectl apply).
-- [ ] Secret : `kubectl -n site create secret generic hive-env --from-literal=HIVE_VAULT_KEY=$(openssl rand -base64 32)`
+- [ ] Ouvrir https://hive.fabienjegu.fr connecté au lobby et vérifier l'interface, puis saisir la clé API dans Réglages.
+- [ ] Copier `HIVE_VAULT_KEY` dans un gestionnaire de mots de passe (commande dans `deploy/README.md`).
+- [ ] Sauvegarde de `/data/hive.db` vers le Drive, comme `budget-sauvegarde`. Pas `registre-mcp.db` : c'est un cache
+      (environ 70 Mo) reconstruit chaque nuit.
 - [ ] Google OAuth en production : ajouter `https://hive.fabienjegu.fr/api/oauth/google/callback` aux URI de redirection
       de l'ID client (le retour de Google passe par le lobby : il faut être connecté au lobby dans ce navigateur).
-- [ ] Vérifier s'il faut une entrée APPS dans `lobby/access.js` (comme pour parcours).
-- [ ] Sauvegarde de `/data/hive.db` et de `/data/vault.key` (si la clé n'est pas dans le Secret) vers le Drive, comme
-      `budget-sauvegarde`. Pas `registre-mcp.db` : c'est un cache (environ 70 Mo) reconstruit chaque nuit.
-- [ ] La NetworkPolicy de sortie 443 couvre le registre MCP, l'API npm et l'API GitHub (copie et popularité).
+- [ ] Agent dépenses : autoriser la sortie vers `budget` (port 5006) dans la NetworkPolicy de Hive, et l'entrée
+      correspondante dans celle de `budget`.
+- [ ] Facultatif : une ligne « Hive » dans l'espace privé du lobby (`APPS` dans `lobby/access.js`). Pas nécessaire pour
+      la protection, et Hive doit rester privé (il garde des secrets et peut lancer des programmes).
 
 ## Plateforme
 

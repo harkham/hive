@@ -1,0 +1,191 @@
+# Hive dans le cluster k3s de nipoji : https://hive.fabienjegu.fr/
+# Privé : derrière le login du lobby (middleware auth-lobby). Une adresse inconnue du lobby exige toujours une
+# session, et le cookie de session n'est pas transmis à Hive. Vit dans l'espace de noms « site » pour réutiliser ses
+# middlewares Traefik. Le certificat (hive-tls) est demandé à Let's Encrypt par cert-manager.
+# deploy/deploy.sh remplace IMAGE_TAG par la version qu'il vient de construire.
+# Secret à créer une fois (voir deploy/README.md) : hive-env avec HIVE_VAULT_KEY (et, si tu veux, ANTHROPIC_API_KEY).
+apiVersion: v1
+kind: Service
+metadata:
+  name: hive
+  namespace: site
+spec:
+  selector:
+    app: hive
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+# La base (hive.db), la clé du coffre si elle n'est pas dans le Secret, le cache du registre MCP, le cache de npx.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hive-data
+  namespace: site
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hive
+  namespace: site
+spec:
+  replicas: 1
+  # Une seule base SQLite sur un volume RWO : l'ancienne version s'arrête avant que la nouvelle démarre.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: hive
+  template:
+    metadata:
+      labels:
+        app: hive
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: hive
+          image: localhost:5000/hive:IMAGE_TAG
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: HOST, value: "0.0.0.0" }
+            - { name: PORT, value: "8080" }
+            - { name: DATA_DIR, value: /data }
+            - { name: HOME, value: /data/home }
+            - { name: HIVE_URL, value: https://hive.fabienjegu.fr }
+            - { name: FUSEAU, value: Europe/Paris }
+          envFrom:
+            - secretRef:
+                name: hive-env
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 20m
+              memory: 128Mi
+            limits:
+              # Les serveurs MCP lancés par Hive (npx) sont des processus Node en plus.
+              memory: 1Gi
+          # À l'arrêt, continuer à répondre quelques secondes : Traefik met un instant à apprendre que
+          # ce conteneur s'en va, et sans cette attente les requêtes en route recevraient une erreur 502.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: hive-data
+---
+# L'espace de noms interdit tout trafic par défaut (entrée et sortie).
+# Entrée : seul Traefik. Sortie : DNS, et HTTPS vers Internet (API Claude, registre MCP, npm, GitHub, Google).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hive
+  namespace: site
+spec:
+  podSelector:
+    matchLabels:
+      app: hive
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 8080
+          protocol: TCP
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+      ports:
+        - { port: 443, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hive
+  namespace: site
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: site-auth-lobby@kubernetescrd,site-security-headers@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [hive.fabienjegu.fr]
+      secretName: hive-tls
+  rules:
+    - host: hive.fabienjegu.fr
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: hive
+                port:
+                  number: 80
+---
+# HTTP : renvoyé vers le HTTPS.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hive-http
+  namespace: site
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: site-redirect-https@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: hive.fabienjegu.fr
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: hive
+                port:
+                  number: 80

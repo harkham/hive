@@ -242,8 +242,8 @@ Anthropic, le SDK MCP, Zod, croner, et React avec Vite pour l'interface.
 
 ## État du projet
 
-Hive tourne en local. Le déploiement sur un serveur personnel (Kubernetes, derrière une authentification) et les
-premiers vrais agents (budget, mails) sont à venir. Ce qui reste à faire ou à vérifier est listé dans
+Hive tourne sur un serveur personnel (k3s, derrière une authentification) : voir [deploy/README.md](deploy/README.md).
+Les premiers vrais agents (budget, mails) sont à venir. Ce qui reste à faire ou à vérifier est listé dans
 [TODO.md](TODO.md).
 
 Identité visuelle inspirée de [Sillage](https://marlburrow.github.io/sillage/).
