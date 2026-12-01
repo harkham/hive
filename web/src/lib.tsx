@@ -151,6 +151,7 @@ const ICONS = {
   download: 'M12 4v11 M7.5 10.5 12 15l4.5-4.5 M5 19.5h14',
   external: 'M14 4.5h5.5V10 M19.5 4.5 11 13 M17 13.5v5a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 4 18.5v-10A1.5 1.5 0 0 1 5.5 7h5',
   stop: 'M7 7h10v10H7z',
+  pin: 'M9 3.5h6 M10 3.5v5.5L7 12.5h10L14 9V3.5 M12 12.5v8',
 } as const;
 
 export function Icon({ name, size = 18 }: { name: keyof typeof ICONS; size?: number }) {

@@ -9,7 +9,7 @@
  *   Ou dans l'interface : chaque exécution montre la requête exacte envoyée à Claude et sa réponse.
  * - Tester sans risque : case « Simulation » dans l'interface, ou `npm run agent -- ID_AGENT --simulation "…"`.
  */
-import { defineAgent, textOf, type BetaMessageParam } from '../../src/sdk.ts';
+import { defineAgent, textOf, type BetaMessageParam, type BetaTextBlockParam } from '../../src/sdk.ts';
 import { carnetTools } from '../../src/tools/carnet.ts';
 
 const MAX_TOURS = 15;
@@ -26,8 +26,17 @@ export default defineAgent({
   },
 
   async run(ctx) {
-    // Le prompt système : le rôle (instructions.md) + le carnet (notes globales et notes de cet agent).
-    const system = `${ctx.instructions()}\n\nAujourd'hui : ${new Date().toLocaleDateString('fr-FR', { dateStyle: 'full' })}.\n\n${ctx.notes.forPrompt()}`;
+    // Le prompt système : le rôle (instructions.md) + le carnet (notes épinglées en entier, titres des autres).
+    // Il ne change pas pendant l'exécution, alors on le met en cache : le point de cache (cache_control) sur son
+    // dernier bloc couvre aussi la liste des outils, envoyée avant lui. Aux tours suivants, l'API relit les deux
+    // depuis le cache pour une fraction du prix (le cache dure 5 minutes, prolongé à chaque lecture).
+    const system: BetaTextBlockParam[] = [
+      {
+        type: 'text',
+        text: `${ctx.instructions()}\n\nAujourd'hui : ${new Date().toLocaleDateString('fr-FR', { dateStyle: 'full' })}.\n\n${ctx.notes.forPrompt()}`,
+        cache_control: { type: 'ephemeral' },
+      },
+    ];
     const messages: BetaMessageParam[] = [{ role: 'user', content: ctx.task }];
 
     for (let tour = 1; tour <= MAX_TOURS; tour++) {
@@ -37,6 +46,10 @@ export default defineAgent({
         system,
         tools: ctx.toolDefinitions(),
         messages,
+        // Cache automatique : un second point de cache suit la fin de l'historique, qui s'allonge à chaque tour.
+        // Le tour suivant relit donc tout ce qui précède depuis le cache. Les tokens lus depuis le cache sont
+        // affichés dans le journal de chaque tour.
+        cache_control: { type: 'ephemeral' },
         // Réflexion adaptative, avec un résumé lisible dans le journal (utile pour déboguer).
         thinking: { type: 'adaptive', display: 'summarized' },
         output_config: { effort: ctx.settings.effort },

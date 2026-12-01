@@ -2,7 +2,7 @@
 
 État au 1er décembre 2026 : la plateforme tourne en local et sur https://hive.fabienjegu.fr (privé), avec un agent de démonstration (`carnet`), un coffre
 pour les secrets, des outils extensibles (paquets intégrés + serveurs MCP, catalogue) et Google Drive.
-Tests : `npm test` (10 tests : faux Claude, vrai serveur MCP local, Google simulé, registre simulé) et
+Tests : `npm test` (15 tests : faux Claude, vrai serveur MCP local, Google simulé, registre simulé) et
 `npm run typecheck` passent. Le catalogue permet de parcourir tout le registre officiel MCP, trié par popularité.
 
 ## Pas encore vérifié
@@ -10,7 +10,9 @@ Tests : `npm test` (10 tests : faux Claude, vrai serveur MCP local, Google simul
 - [ ] **Aucun vrai appel à Claude pour l'instant** (pas de clé API sur le Mac au moment de l'écriture). Saisir la clé
       dans Réglages (le refus d'une fausse clé par l'API est vérifié), lancer `npm run agent -- carnet "Que sais-tu de moi ?"` et vérifier que l'API accepte les paramètres du harnais
       modèle : `thinking: { type: 'adaptive', display: 'summarized' }`, `output_config.effort`, et la bascule vers un
-      modèle de secours si Claude refuse (`betas: ['server-side-fallback-2026-07-01']` + `fallbacks: 'default'`).
+      modèle de secours si Claude refuse (`betas: ['server-side-fallback-2026-07-01']` + `fallbacks: 'default'`),
+      et le cache de prompt (`cache_control` sur le prompt système et au niveau de la requête) : au 2e tour, le
+      journal doit afficher « dont N depuis le cache ».
       Si un paramètre est refusé, corriger `agents/_modele/agent.ts` et `agents/carnet/agent.ts`.
 - [ ] Tester une demande « à valider » de bout en bout avec le vrai modèle (ex. « range le carnet » avec un doublon).
 - [ ] Interface vérifiée seulement sur des captures (Chrome sans interface, 500 px de large minimum) : regarder sur
@@ -64,7 +66,8 @@ le lobby (sans session : redirection vers la connexion, API comprise), certifica
 - [ ] **Purge du journal** : chaque tour enregistre la requête complète dans `run_events`, qui va grossir. Ajouter
       une durée de conservation.
 - [ ] Suivi en direct par SSE au lieu d'interroger le serveur chaque seconde (page d'une exécution).
-- [ ] Mise en cache du prompt (`cache_control`) dans le harnais modèle quand les prompts grossiront.
+- [ ] Carnet : si un jour il compte des centaines de notes, une recherche par le sens (embeddings Voyage + Qdrant,
+      comme le chat du lobby) à la place de la recherche par mot-clé de `carnet_chercher`.
 - [ ] Plafond de coût par agent ou par mois.
 - [ ] Créer un agent depuis l'interface (aujourd'hui : `npm run nouvel-agent`).
 - [ ] Un nouveau dossier d'agent n'est pris en compte qu'au redémarrage du serveur (automatique en local avec

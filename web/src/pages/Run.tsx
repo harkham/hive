@@ -159,6 +159,10 @@ function Timeline({ events, running }: { events: RunEvent[]; running: boolean })
   );
 }
 
+// Tout ce que Claude a lu : la partie hors cache, plus ce qui a été écrit dans le cache ou relu depuis le cache.
+const inputTokens = (usage?: Record<string, number | null>) =>
+  (usage?.input_tokens ?? 0) + (usage?.cache_creation_input_tokens ?? 0) + (usage?.cache_read_input_tokens ?? 0);
+
 function TurnHeader({ turn, events }: { turn: number; events: RunEvent[] }) {
   const response = events.find((e) => e.type === 'reponse_claude')?.data as Record<string, any> | undefined;
   const tools = events.filter((e) => e.type === 'appel_outil').length;
@@ -168,7 +172,8 @@ function TurnHeader({ turn, events }: { turn: number; events: RunEvent[] }) {
       {response && (
         <span className="turn-meta">
           <span>{(response.duration_ms / 1000).toFixed(1)} s</span>
-          <span>{tokens(response.usage?.input_tokens ?? 0)} lus</span>
+          <span>{tokens(inputTokens(response.usage))} lus</span>
+          {response.usage?.cache_read_input_tokens ? <span>dont {tokens(response.usage.cache_read_input_tokens)} depuis le cache</span> : null}
           <span>{tokens(response.usage?.output_tokens ?? 0)} écrits</span>
           {tools > 0 && <span>{tools} outil{tools > 1 ? 's' : ''}</span>}
         </span>
@@ -298,11 +303,21 @@ function RequestView({ params }: { params: Record<string, any> }) {
         <span>{(params.tools ?? []).length} outils</span>
         <span>max_tokens {params.max_tokens}</span>
         {params.output_config?.effort && <span>effort {params.output_config.effort}</span>}
+        {params.cache_control && <span>cache automatique</span>}
       </p>
       {first && <div className="block user-message">{first}</div>}
       <div className="folds">
         <Fold summary="Prompt système">
-          <pre className="plain">{typeof params.system === 'string' ? params.system : JSON.stringify(params.system, null, 2)}</pre>
+          {typeof params.system === 'string' ? (
+            <pre className="plain">{params.system}</pre>
+          ) : (
+            (params.system ?? []).map((block: Record<string, any>, i: number) => (
+              <div key={i}>
+                <pre className="plain">{block.type === 'text' ? block.text : JSON.stringify(block, null, 2)}</pre>
+                {block.cache_control && <p className="meta">Point de cache : tout ce qui précède (outils et prompt système) est mis en cache.</p>}
+              </div>
+            ))
+          )}
         </Fold>
         <Fold summary={`Historique complet (${messages.length})`}>
           {messages.map((m, i) => (

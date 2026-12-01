@@ -8,6 +8,7 @@ export type BetaMessageParam = Anthropic.Beta.Messages.BetaMessageParam;
 export type BetaContentBlock = Anthropic.Beta.Messages.BetaContentBlock;
 export type BetaTool = Anthropic.Beta.Messages.BetaTool;
 export type BetaToolResultBlockParam = Anthropic.Beta.Messages.BetaToolResultBlockParam;
+export type BetaTextBlockParam = Anthropic.Beta.Messages.BetaTextBlockParam;
 export type ClaudeParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -65,10 +66,15 @@ export interface AgentDef {
 
 export interface Note {
   id: number;
-  scope: string;
+  /** 'global' : lue par tous les agents. 'agents' : seulement par ceux de `agents`. */
+  scope: 'global' | 'agents';
+  /** Les agents qui la lisent quand scope vaut 'agents' (vide sinon). */
+  agents: string[];
   title: string;
   content: string;
   author: string;
+  /** Épinglée : l'agent la reçoit en entier dans son prompt. Sinon, seulement son titre. */
+  pinned: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -81,6 +87,8 @@ export interface NotesApi {
   create(input: { title: string; content: string; scope?: 'global' | 'agent' }): Note;
   update(id: number, patch: { title?: string; content?: string }): Note;
   remove(id: number): void;
+  /** Qui lit la note, vu par cet agent : « tous les agents », « toi seul », « toi et depenses ». */
+  where(note: Note): string;
   /** Le carnet mis en forme pour un prompt système. */
   forPrompt(): string;
 }

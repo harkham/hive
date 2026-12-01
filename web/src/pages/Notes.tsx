@@ -1,35 +1,67 @@
-// Le carnet : ta mémoire libre, lue par les agents à chaque exécution.
+// Le carnet : ta mémoire libre. Chaque note est lue par tous les agents ou seulement par ceux que tu choisis.
+// Les agents lisent en entier les notes épinglées, et seulement le titre des autres.
 import { useMemo, useState } from 'react';
-import { api, type Note } from '../api';
-import { ago, dateTime, ErrorBox, useData } from '../lib';
+import { api, type Note, type NoteInput } from '../api';
+import { ago, dateTime, ErrorBox, Icon, useData } from '../lib';
 
-type Draft = { id?: number; title: string; content: string; scope: string };
-const EMPTY: Draft = { title: '', content: '', scope: 'global' };
+type Draft = NoteInput & { id?: number };
+// Une nouvelle note est épinglée et lue par tous : ce que tu écris est en général une règle ou une préférence.
+const EMPTY: Draft = { title: '', content: '', scope: 'global', agents: [], pinned: true };
+
+// Même limite que src/core/notes.ts : au-delà, les épinglées les plus anciennes ne sont montrées que par leur titre.
+const PINNED_BUDGET = 20_000;
+// Ordre de grandeur pour du français : environ 3,5 caractères par token.
+const approxTokens = (chars: number) => Math.ceil(chars / 3.5).toLocaleString('fr-FR');
+
+const readBy = (note: Note, agentId: string) => note.scope === 'global' || note.agents.includes(agentId);
+const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
 export function NotesPage() {
   const { data: notes, error, reload } = useData(api.notes, []);
   const { data: agents } = useData(api.agents, []);
+  // 'toutes', 'epinglees', 'global' ou 'agent:<id>' (ce que lit cet agent)
   const [filter, setFilter] = useState('toutes');
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<Draft>();
   const [saveError, setSaveError] = useState<string>();
 
+  const names = useMemo(() => new Map((agents ?? []).map((a) => [a.id, a.name])), [agents]);
+  const agentName = (id: string) => names.get(id) ?? `${id} (introuvable)`;
+  const filterAgent = filter.startsWith('agent:') ? filter.slice('agent:'.length) : undefined;
+
   const visible = useMemo(
     () =>
       (notes ?? []).filter(
         (n) =>
-          (filter === 'toutes' || n.scope === filter) &&
+          (filter === 'toutes' ||
+            (filter === 'epinglees' && n.pinned) ||
+            (filter === 'global' && n.scope === 'global') ||
+            (filterAgent !== undefined && readBy(n, filterAgent))) &&
           (!query || `${n.title}\n${n.content}`.toLowerCase().includes(query.toLowerCase())),
       ),
-    [notes, filter, query],
+    [notes, filter, filterAgent, query],
   );
-  const scopes = ['global', ...(agents ?? []).map((a) => a.id)];
-  const scopeLabel = (scope: string) => (scope === 'global' ? 'Tous les agents' : `Agent ${scope}`);
+
+  // Ce que pèsent les épinglées : pour un agent quand le filtre en désigne un, sinon pour tout le carnet.
+  const base = filterAgent ? (notes ?? []).filter((n) => readBy(n, filterAgent)) : (notes ?? []);
+  const pinned = base.filter((n) => n.pinned);
+  const pinnedChars = pinned.reduce((sum, n) => sum + n.title.length + n.content.length, 0);
+  const others = base.length - pinned.length;
+
+  // Les agents qu'on peut cocher : ceux qui existent, plus ceux d'une note dont l'agent a été supprimé depuis.
+  const choices = [...new Set([...(agents ?? []).map((a) => a.id), ...(draft?.agents ?? [])])];
+  const missingAgents = draft?.scope === 'agents' && draft.agents.length === 0;
 
   async function save() {
     if (!draft) return;
     try {
-      const body = { title: draft.title, content: draft.content, scope: draft.scope };
+      const body: NoteInput = {
+        title: draft.title,
+        content: draft.content,
+        scope: draft.scope,
+        agents: draft.scope === 'agents' ? draft.agents : [],
+        pinned: draft.pinned,
+      };
       const saved = draft.id ? await api.updateNote(draft.id, body) : await api.createNote(body);
       setDraft(toDraft(saved));
       setSaveError(undefined);
@@ -46,15 +78,34 @@ export function NotesPage() {
     await reload();
   }
 
+  function toggleAgent(id: string, on: boolean) {
+    if (!draft) return;
+    setDraft({ ...draft, agents: on ? [...draft.agents, id] : draft.agents.filter((a) => a !== id) });
+  }
+
   return (
     <>
       <header className="page-head hex-field">
         <div>
           <h1>Carnet</h1>
           <p className="lead">
-            Ce que tes agents doivent savoir : tes préférences, tes règles, les infos pratiques. Ils le relisent à chaque exécution et peuvent
-            y ajouter ce qu’ils apprennent.
+            Ce que tes agents doivent savoir : tes préférences, tes règles, les infos pratiques. Chaque note est lue par tous les agents ou
+            seulement par ceux que tu choisis. Ils lisent en entier les notes épinglées et ouvrent les autres quand elles concernent leur tâche.
           </p>
+          {notes && notes.length > 0 && (
+            <p className="carnet-budget">
+              <Icon name="pin" size={15} />
+              <span>
+                {pinned.length === 0
+                  ? filterAgent
+                    ? `${agentName(filterAgent)} ne lit aucune note épinglée.`
+                    : 'Aucune note épinglée : les agents ne voient que des titres.'
+                  : `${filterAgent ? `${agentName(filterAgent)} lit ` : ''}${plural(pinned.length, 'épinglée')}, environ ${approxTokens(pinnedChars)} tokens relus à chaque exécution.`}
+                {others > 0 && ` ${plural(others, 'autre')} par le titre seulement.`}
+                {pinnedChars > PINNED_BUDGET && ' Au-delà de 20 000 caractères, les plus anciennes ne sont plus montrées que par leur titre.'}
+              </span>
+            </p>
+          )}
         </div>
         <button className="primary" onClick={() => setDraft({ ...EMPTY })}>
           Nouvelle note
@@ -66,11 +117,13 @@ export function NotesPage() {
         <div className="note-list">
           <div className="row">
             <input placeholder="Chercher…" value={query} onChange={(e) => setQuery(e.target.value)} />
-            <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filtrer les notes">
               <option value="toutes">Toutes</option>
-              {scopes.map((s) => (
-                <option key={s} value={s}>
-                  {scopeLabel(s)}
+              <option value="epinglees">Épinglées</option>
+              <option value="global">Pour tous les agents</option>
+              {(agents ?? []).map((a) => (
+                <option key={a.id} value={`agent:${a.id}`}>
+                  Lues par {a.name}
                 </option>
               ))}
             </select>
@@ -80,8 +133,16 @@ export function NotesPage() {
               <strong>{note.title}</strong>
               <span className="muted">{note.content.slice(0, 120) || '(vide)'}</span>
               <span className="note-meta">
-                <span className="badge muted">{note.scope === 'global' ? 'Tous les agents' : note.scope}</span>
-                {note.author !== 'moi' && <span className="badge claude">Écrite par {note.author}</span>}
+                {note.pinned && (
+                  <span className="badge honey" title="Lue en entier par les agents à chaque exécution">
+                    <Icon name="pin" size={12} />
+                    Épinglée
+                  </span>
+                )}
+                <span className="badge muted" title="Les agents qui lisent cette note">
+                  {note.scope === 'global' ? 'Tous les agents' : note.agents.map(agentName).join(', ')}
+                </span>
+                {note.author !== 'moi' && <span className="badge claude">Écrite par {agentName(note.author)}</span>}
                 <span title={dateTime(note.updated_at)}>{ago(note.updated_at)}</span>
               </span>
             </button>
@@ -106,19 +167,42 @@ export function NotesPage() {
               onChange={(e) => setDraft({ ...draft, content: e.target.value })}
               onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === 's' && (e.preventDefault(), save())}
             />
-            <label className="field">
-              <span>Visible par</span>
-              <select value={draft.scope} onChange={(e) => setDraft({ ...draft, scope: e.target.value })}>
-                {scopes.map((s) => (
-                  <option key={s} value={s}>
-                    {scopeLabel(s)}
-                  </option>
-                ))}
-              </select>
+            <fieldset className="visibility">
+              <legend>Lue par</legend>
+              <label className="check">
+                <input type="radio" name="scope" checked={draft.scope === 'global'} onChange={() => setDraft({ ...draft, scope: 'global' })} />
+                <span>Tous les agents, y compris ceux que tu créeras plus tard</span>
+              </label>
+              <label className="check">
+                <input type="radio" name="scope" checked={draft.scope === 'agents'} onChange={() => setDraft({ ...draft, scope: 'agents' })} />
+                <span>Seulement certains agents</span>
+              </label>
+              {draft.scope === 'agents' && (
+                <div className="agent-picks">
+                  {choices.map((id) => (
+                    <label key={id} className="check">
+                      <input type="checkbox" checked={draft.agents.includes(id)} onChange={(e) => toggleAgent(id, e.target.checked)} />
+                      <span>{agentName(id)}</span>
+                    </label>
+                  ))}
+                  {missingAgents && <small className="picks-warning">Coche au moins un agent.</small>}
+                </div>
+              )}
+            </fieldset>
+            <label className="check pin-check">
+              <input type="checkbox" checked={draft.pinned} onChange={(e) => setDraft({ ...draft, pinned: e.target.checked })} />
+              <span>
+                <strong>Épinglée</strong>
+                <small>
+                  {draft.pinned
+                    ? 'Ces agents la lisent en entier à chaque exécution.'
+                    : 'Ces agents n’en voient que le titre et l’ouvrent si elle concerne leur tâche.'}
+                </small>
+              </span>
             </label>
             <ErrorBox message={saveError} />
             <div className="row between">
-              <button className="primary" onClick={save} disabled={!draft.title.trim()}>
+              <button className="primary" onClick={save} disabled={!draft.title.trim() || missingAgents}>
                 Enregistrer
               </button>
               {draft.id && (
@@ -138,4 +222,11 @@ export function NotesPage() {
   );
 }
 
-const toDraft = (note: Note): Draft => ({ id: note.id, title: note.title, content: note.content, scope: note.scope });
+const toDraft = (note: Note): Draft => ({
+  id: note.id,
+  title: note.title,
+  content: note.content,
+  scope: note.scope,
+  agents: note.agents,
+  pinned: note.pinned,
+});

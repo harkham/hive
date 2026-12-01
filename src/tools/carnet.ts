@@ -1,12 +1,14 @@
 // Outils pour lire et écrire dans le carnet (la mémoire libre partagée avec toi).
 // Écrire une nouvelle note est libre ; modifier ou supprimer une note existante passe par ta validation.
-import { defineTool, z } from '../sdk.ts';
+import { defineTool, z, type ToolContext } from '../sdk.ts';
+import type { Note } from '../core/types.ts';
 
-const summary = (n: { id: number; title: string; scope: string; author: string; updated_at: string }) => ({
+const summary = (n: Note, ctx: ToolContext) => ({
   id: n.id,
   titre: n.title,
-  portee: n.scope === 'global' ? 'globale' : 'agent',
+  lue_par: ctx.notes.where(n),
   auteur: n.author === 'moi' ? 'utilisateur' : n.author,
+  epinglee: n.pinned,
   maj: n.updated_at.slice(0, 10),
 });
 
@@ -19,7 +21,7 @@ export const carnetChercher = defineTool({
   run: ({ texte }, ctx) => {
     const notes = ctx.notes.search(texte);
     if (notes.length === 0) return 'Aucune note trouvée.';
-    return notes.map((n) => ({ ...summary(n), extrait: n.content.slice(0, 300) }));
+    return notes.map((n) => ({ ...summary(n, ctx), extrait: n.content.slice(0, 300) }));
   },
 });
 
@@ -31,14 +33,14 @@ export const carnetLire = defineTool({
   run: ({ id }, ctx) => {
     const note = ctx.notes.get(id);
     if (!note) throw new Error(`Note n°${id} introuvable`);
-    return { ...summary(note), contenu: note.content };
+    return { ...summary(note, ctx), contenu: note.content };
   },
 });
 
 export const carnetEcrire = defineTool({
   name: 'carnet_ecrire',
   description:
-    'Ajoute une nouvelle note au carnet. Portée « agent » : visible par toi seul lors de tes prochaines exécutions. Portée « global » : visible par tous les agents. Écris des notes courtes, factuelles et datées si utile.',
+    'Ajoute une nouvelle note au carnet. Portée « agent » : visible par toi seul lors de tes prochaines exécutions. Portée « global » : visible par tous les agents. Aux prochaines exécutions, seul son titre apparaîtra dans le carnet (l’utilisateur peut l’épingler pour qu’elle soit lue en entier) : donne-lui un titre explicite. Écris des notes courtes, factuelles et datées si utile.',
   input: z.object({
     titre: z.string().describe('Titre court'),
     contenu: z.string().describe('Contenu en Markdown'),

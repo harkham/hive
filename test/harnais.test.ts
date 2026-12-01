@@ -13,7 +13,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hive-test-'));
 const { loadAgents } = await import('../src/core/registry.ts');
 const { startRun, acceptApproval } = await import('../src/core/runner.ts');
 const { listEvents } = await import('../src/core/journal.ts');
-const { createNote, getNote, listNotes } = await import('../src/core/notes.ts');
+const { createNote, getNote, listNotes, notesFor, updateNote } = await import('../src/core/notes.ts');
 const { listApprovals } = await import('../src/core/approvals.ts');
 
 type Block = Record<string, unknown>;
@@ -49,7 +49,8 @@ before(async () => {
 });
 
 test('le carnet est dans le prompt, les outils tournent, la suppression attend une validation', async () => {
-  const existing = createNote({ scope: 'global', title: 'Ville', content: 'J’habite à Nantes.', author: 'moi' });
+  const existing = createNote({ scope: 'global', title: 'Ville', content: 'J’habite à Nantes.', author: 'moi', pinned: true });
+  const unpinned = createNote({ scope: 'global', title: 'Recettes', content: 'Gratin dauphinois : pas de fromage.', author: 'moi' });
   const fake = fakeClaude([
     reply('tool_use', [
       { type: 'thinking', thinking: 'Je note la préférence.', signature: 'x' },
@@ -66,9 +67,15 @@ test('le carnet est dans le prompt, les outils tournent, la suppression attend u
   assert.equal(run.result, 'C’est noté. Une suppression attend ta validation.');
   assert.equal(run.input_tokens, 2000);
 
-  // Requête 1 : le carnet est dans le prompt système, les 5 outils sont déclarés.
+  // Requête 1 : le carnet est dans le prompt système (la note épinglée en entier, l'autre par son titre),
+  // les 5 outils sont déclarés, le prompt système et l'historique sont mis en cache.
   const first = fake.requests[0]!;
-  assert.match(String(first.system), /J’habite à Nantes/);
+  const system = first.system as Array<{ type: 'text'; text: string; cache_control?: unknown }>;
+  assert.match(system[0]!.text, /J’habite à Nantes/);
+  assert.match(system[0]!.text, new RegExp(`n°${unpinned.id} « Recettes »`));
+  assert.doesNotMatch(system[0]!.text, /Gratin/);
+  assert.deepEqual(system.at(-1)!.cache_control, { type: 'ephemeral' });
+  assert.deepEqual(first.cache_control, { type: 'ephemeral' });
   assert.equal(first.tools?.length, 5);
   // Requête 2 : la réponse de Claude (réflexion comprise) puis les deux tool_result dans un seul message.
   const second = fake.requests[1]!;
@@ -78,8 +85,8 @@ test('le carnet est dans le prompt, les outils tournent, la suppression attend u
   assert.match(results[0]!.content, /Note n°\d+ créée/);
   assert.match(results[1]!.content, /Demande n°\d+ enregistrée/);
 
-  // Effets : nouvelle note écrite par l'agent ; l'ancienne toujours là tant que la demande n'est pas acceptée.
-  assert.ok(listNotes().some((n) => n.title === 'Café' && n.author === 'carnet'));
+  // Effets : nouvelle note écrite par l'agent, non épinglée ; l'ancienne toujours là tant que la demande n'est pas acceptée.
+  assert.ok(listNotes().some((n) => n.title === 'Café' && n.author === 'carnet' && !n.pinned));
   assert.ok(getNote(existing.id));
   const [approval] = listApprovals('en_attente');
   assert.equal(approval?.tool, 'carnet_supprimer');
@@ -150,4 +157,55 @@ test('une erreur de l’API termine l’exécution en erreur avec le message', a
   const run = await done;
   assert.equal(run.status, 'erreur');
   assert.equal(run.error, 'boum');
+});
+
+test('le carnet dans le prompt : épinglées en entier, les autres par leur titre, une note trop longue aussi', () => {
+  const agent = 'test-epingles';
+  const rule = createNote({ scope: 'agents', agents: [agent], title: 'Règle', content: 'Toujours en euros.', author: 'moi', pinned: true });
+  const learned = notesFor(agent).create({ title: 'Appris', content: 'Le relevé arrive le 3.', scope: 'agent' });
+  const huge = createNote({ scope: 'agents', agents: [agent], title: 'Énorme', content: 'x'.repeat(25_000), author: 'moi', pinned: true });
+
+  const prompt = notesFor(agent).forPrompt();
+  assert.match(prompt, /<note id="\d+" titre="Règle"[^>]*>\nToujours en euros\.\n<\/note>/);
+  assert.match(prompt, new RegExp(`n°${learned.id} « Appris » \\(lue par toi seul, par l'agent ${agent}`));
+  assert.doesNotMatch(prompt, /Le relevé arrive/);
+  // Épinglée mais au-delà du budget : elle passe dans les titres au lieu de disparaître.
+  assert.match(prompt, new RegExp(`n°${huge.id} « Énorme » .*épinglée mais trop longue`));
+  assert.doesNotMatch(prompt, /xxxxxxxxxx/);
+
+  // Épingler depuis l'interface : la note passe en entier au prompt suivant.
+  updateNote(learned.id, { pinned: true });
+  assert.match(notesFor(agent).forPrompt(), /Le relevé arrive le 3\./);
+  assert.equal(getNote(rule.id)?.pinned, true);
+});
+
+test('une note lue par certains agents seulement : les autres ne la voient pas', () => {
+  const banque = createNote({
+    scope: 'agents',
+    agents: ['depenses', 'impots'],
+    title: 'Banque',
+    content: 'Compte courant chez Boursorama.',
+    author: 'moi',
+    pinned: true,
+  });
+  assert.deepEqual(banque.agents, ['depenses', 'impots']);
+
+  assert.match(notesFor('depenses').forPrompt(), /lue-par="toi et impots"[^>]*>\nCompte courant chez Boursorama/);
+  assert.match(notesFor('impots').forPrompt(), /Boursorama/);
+  // L'agent mails ne la reçoit pas, ne la trouve pas en cherchant et ne peut pas la lire par son id.
+  const mails = notesFor('mails');
+  assert.doesNotMatch(mails.forPrompt(), /Banque|Boursorama/);
+  assert.equal(mails.search('Boursorama').length, 0);
+  assert.equal(mails.get(banque.id), undefined);
+  assert.throws(() => mails.remove(banque.id), /introuvable/);
+
+  // Une note écrite par un agent pour lui seul.
+  const own = notesFor('mails').create({ title: 'Newsletter', content: 'À ignorer.', scope: 'agent' });
+  assert.deepEqual([own.scope, own.agents], ['agents', ['mails']]);
+
+  // Repasser une note à tous les agents vide la liste ; une liste vide pour « certains agents » est refusée.
+  assert.deepEqual(updateNote(banque.id, { scope: 'global' }).agents, []);
+  assert.match(notesFor('mails').forPrompt(), /Boursorama/);
+  assert.throws(() => updateNote(banque.id, { scope: 'agents', agents: [] }), /au moins un agent/);
+  assert.equal(getNote(banque.id)?.scope, 'global');
 });

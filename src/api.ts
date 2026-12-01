@@ -7,7 +7,7 @@ import { apiKeyStatus, deleteApiKey, saveApiKey, testActiveKey } from './core/an
 import { countPendingApprovals, listApprovals, type Approval } from './core/approvals.ts';
 import { MODELS } from './core/cost.ts';
 import { listEvents } from './core/journal.ts';
-import { createNote, deleteNote, listNotes, updateNote } from './core/notes.ts';
+import { createNote, deleteNote, getNote, listNotes, updateNote } from './core/notes.ts';
 import { agentFilePath, agentFiles, getAgent, getReadyAgent, listAgents, type LoadedAgent, type ReadyAgent } from './core/registry.ts';
 import { acceptApproval, cancelRun, isAgentRunning, rejectApproval, startRun } from './core/runner.ts';
 import { getRun, lastRun, listRuns, stats } from './core/runs.ts';
@@ -142,14 +142,46 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
   });
 
   // ---- Carnet
-  const NoteBody = z.object({ title: z.string().trim().min(1), content: z.string(), scope: z.string().default('global') });
+  // Une note que tu écris est épinglée par défaut : c'est en général une règle ou une préférence.
+  // Visible par tous les agents (« global ») ou seulement par ceux choisis (« agents »).
+  const NoteFields = {
+    title: z.string().trim().min(1),
+    content: z.string(),
+    scope: z.enum(['global', 'agents']),
+    agents: z.array(z.string().min(1)),
+    pinned: z.boolean(),
+  };
+  const NoteBody = z.object({
+    ...NoteFields,
+    scope: NoteFields.scope.default('global'),
+    agents: NoteFields.agents.default([]),
+    pinned: NoteFields.pinned.default(true),
+  });
+  // Pour une modification, pas de valeurs par défaut : un champ absent reste tel quel.
+  const NotePatch = z.object(NoteFields).partial();
+
+  /** Refuse un agent qui n'existe pas (faute de frappe), sauf s'il était déjà là (agent supprimé depuis). */
+  const checkAgents = (agents: string[] | undefined, already: string[] = []) => {
+    const known = new Set([...listAgents().map((a) => a.id), ...already]);
+    const unknown = (agents ?? []).filter((a) => !known.has(a));
+    if (unknown.length > 0) throw httpError(400, `Agent inconnu : ${unknown.join(', ')}`);
+  };
 
   app.get('/api/notes', async (req) => {
-    const { scope } = z.object({ scope: z.string().optional() }).parse(req.query);
-    return listNotes(scope);
+    const { agent } = z.object({ agent: z.string().optional() }).parse(req.query);
+    return listNotes(agent);
   });
-  app.post('/api/notes', async (req) => createNote({ ...NoteBody.parse(req.body), author: 'moi' }));
-  app.put('/api/notes/:id', async (req) => updateNote(Id.parse(req.params).id, NoteBody.partial().parse(req.body)));
+  app.post('/api/notes', async (req) => {
+    const body = NoteBody.parse(req.body);
+    checkAgents(body.agents);
+    return createNote({ ...body, author: 'moi' });
+  });
+  app.put('/api/notes/:id', async (req) => {
+    const { id } = Id.parse(req.params);
+    const patch = NotePatch.parse(req.body);
+    checkAgents(patch.agents, getNote(id)?.agents);
+    return updateNote(id, patch);
+  });
   app.delete('/api/notes/:id', async (req) => {
     deleteNote(Id.parse(req.params).id);
     return { ok: true };

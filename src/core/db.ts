@@ -121,6 +121,23 @@ const migrations: string[] = [
     PRIMARY KEY (agent_id, tool_key)
   );
   `,
+  `
+  -- Notes épinglées : lues en entier par les agents à chaque exécution ; des autres, ils ne voient que le titre.
+  -- Les notes déjà écrites par l'utilisateur restent lues en entier, comme avant.
+  ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+  UPDATE notes SET pinned = 1 WHERE author = 'moi';
+  `,
+  `
+  -- Une note peut être lue par plusieurs agents choisis. notes.scope vaut désormais 'global' (tous les agents)
+  -- ou 'agents' (seulement ceux listés ici). Les notes réservées à un agent gardent cet agent.
+  CREATE TABLE note_agents (
+    note_id  INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    agent_id TEXT NOT NULL,
+    PRIMARY KEY (note_id, agent_id)
+  );
+  INSERT INTO note_agents (note_id, agent_id) SELECT id, scope FROM notes WHERE scope <> 'global';
+  UPDATE notes SET scope = 'agents' WHERE scope <> 'global';
+  `,
 ];
 
 let database: DatabaseSync | undefined;

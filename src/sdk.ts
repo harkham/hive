@@ -9,6 +9,7 @@ export type {
   BetaContentBlock,
   BetaMessage,
   BetaMessageParam,
+  BetaTextBlockParam,
   BetaTool,
   BetaToolResultBlockParam,
   ClaudeParams,

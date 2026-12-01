@@ -13,7 +13,8 @@ appel à l'API jusqu'à la validation humaine des actions sensibles.
 - **Tout est visible** : chaque exécution garde la requête exacte envoyée à Claude, sa réponse, les outils appelés,
   les tokens et le coût.
 - **Rien de sensible sans ton accord** : les outils risqués mettent leur action en attente dans « À valider ».
-- **Une mémoire que tu écris** : le carnet, des notes libres que les agents relisent à chaque exécution.
+- **Une mémoire que tu écris** : le carnet, des notes libres. Les agents relisent en entier celles que tu épingles,
+  et ouvrent les autres quand elles concernent leur tâche.
 - **Des outils à brancher** : paquets intégrés (Google Drive…) et serveurs MCP, avec tout le registre officiel à
   parcourir, trié par popularité.
 - **Un coffre** : les secrets sont chiffrés, ni l'interface ni Claude ne voient jamais leur valeur.
@@ -96,7 +97,7 @@ Pour en créer un : `npm run nouvel-agent -- depenses "Dépenses" "Catégorise l
 | `claude(params)` | appel à l'API Claude, requête et réponse enregistrées dans le journal |
 | `toolDefinitions()` | les outils de l'agent, au format de l'API |
 | `runTools(content)` | exécute les appels d'outils de Claude, selon leur niveau d'accès |
-| `notes` | le carnet : notes globales et notes propres à l'agent |
+| `notes` | le carnet : les notes que lit l'agent (pour tous les agents, ou destinées à lui) |
 | `state` | petites valeurs gardées d'une exécution à l'autre (ex. dernier mail traité) |
 | `task`, `settings` | la tâche demandée, le modèle et l'effort choisis dans l'interface |
 | `log()`, `signal` | une note dans le journal, l'annulation par le bouton « Arrêter » |
@@ -114,9 +115,28 @@ adresse » : obsolète »), et ta décision s'ajoute au journal de l'exécution 
 
 ## Le carnet
 
-Ta mémoire libre : préférences, règles, informations pratiques. Chaque note est visible soit par tous les agents,
-soit par un seul. Le harnais modèle les place dans le prompt, et les outils `carnet_*` permettent aux agents de
-chercher et d'ajouter ce qu'ils apprennent (les notes écrites par un agent sont marquées comme telles).
+Ta mémoire libre : préférences, règles, informations pratiques. Chaque note est lue soit par tous les agents (y
+compris ceux créés plus tard), soit seulement par ceux que tu coches : ta banque concerne l'agent dépenses, pas
+l'agent mails. Un agent ne reçoit jamais une note qui ne lui est pas destinée, ni dans son prompt, ni en cherchant :
+c'est aussi une protection, car un agent qui lit du contenu extérieur (un mail piégé) ne peut pas divulguer ce qu'il
+n'a jamais vu. Le filtre « Lues par… » de la page Carnet montre exactement ce que lit un agent.
+
+Les outils `carnet_*` permettent aux agents de chercher, de lire et d'ajouter ce qu'ils apprennent, pour eux seuls ou
+pour tous (choisir d'autres agents reste ta décision). Les notes écrites par un agent sont marquées comme telles.
+
+Le harnais modèle met le carnet dans le prompt système, sans le laisser grossir avec lui :
+
+- **les notes épinglées** y sont en entier : tes règles s'appliquent à chaque exécution sans que l'agent ait à
+  penser à les chercher. Une note que tu écris est épinglée par défaut ; une note écrite par un agent ne l'est pas ;
+- **les autres** n'y figurent que par leur titre (les 100 plus récentes) : l'agent lit avec `carnet_lire` celles qui
+  concernent sa tâche ;
+- au-delà de 20 000 caractères d'épinglées (environ 5 000 tokens), les plus anciennes passent dans la liste des titres.
+  La page Carnet affiche ce que pèsent les épinglées.
+
+Ce prompt est envoyé à chaque tour de la boucle : le harnais le met en cache (`cache_control`), si bien qu'à partir du
+deuxième tour il est relu depuis le cache pour une fraction du prix. Le journal de chaque tour montre combien de
+tokens viennent du cache. Un agent qui préfère chercher plutôt que tout recevoir n'a qu'à retirer
+`ctx.notes.forPrompt()` de son `agent.ts`.
 
 ## Les outils supplémentaires
 

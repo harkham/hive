@@ -442,7 +442,9 @@ textarea:focus {
   gap: 8px;
   cursor: pointer;
 }
-input[type='checkbox'] {
+input[type='checkbox'],
+input[type='radio'] {
+  flex: none;
   width: 16px;
   height: 16px;
   margin: 0;
@@ -1309,6 +1311,64 @@ pre.plain {
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: var(--shadow);
+}
+.note-item .badge {
+  gap: 4px;
+}
+/* Ce que les notes épinglées pèsent dans le prompt des agents. */
+.carnet-budget {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  max-width: 72ch;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.carnet-budget svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--honey);
+}
+/* Qui lit la note : tous les agents, ou certains (cases à cocher en dessous). */
+.visibility {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.visibility legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 560;
+}
+.agent-picks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 2px 0 2px 24px;
+}
+.picks-warning {
+  flex-basis: 100%;
+  color: var(--honey);
+}
+.pin-check {
+  align-items: flex-start;
+}
+.pin-check input {
+  margin-top: 3px;
+}
+.pin-check > span {
+  display: grid;
+  gap: 2px;
+}
+.pin-check small {
+  color: var(--muted);
+  font-size: 12.5px;
 }
 .note-editor textarea {
   min-height: 300px;

@@ -64,13 +64,19 @@ export interface RunEvent {
 
 export interface Note {
   id: number;
-  scope: string;
+  /** 'global' : lue par tous les agents. 'agents' : seulement par ceux de `agents`. */
+  scope: 'global' | 'agents';
+  agents: string[];
   title: string;
   content: string;
   author: string;
+  /** Épinglée : les agents la lisent en entier à chaque exécution. Sinon, ils n'en voient que le titre. */
+  pinned: boolean;
   created_at: string;
   updated_at: string;
 }
+
+export type NoteInput = Pick<Note, 'title' | 'content' | 'scope' | 'agents' | 'pinned'>;
 
 export interface Approval {
   id: number;
@@ -123,8 +129,8 @@ export const api = {
   run: (id: number, after = 0) => request<{ run: Run; events: RunEvent[] }>('GET', `/api/runs/${id}?after=${after}`),
   cancelRun: (id: number) => request<{ cancelled: boolean }>('POST', `/api/runs/${id}/cancel`),
   notes: () => request<Note[]>('GET', '/api/notes'),
-  createNote: (note: { title: string; content: string; scope: string }) => request<Note>('POST', '/api/notes', note),
-  updateNote: (id: number, note: { title: string; content: string; scope: string }) => request<Note>('PUT', `/api/notes/${id}`, note),
+  createNote: (note: NoteInput) => request<Note>('POST', '/api/notes', note),
+  updateNote: (id: number, note: Partial<NoteInput>) => request<Note>('PUT', `/api/notes/${id}`, note),
   deleteNote: (id: number) => request<{ ok: boolean }>('DELETE', `/api/notes/${id}`),
   approvals: (status?: Approval['status']) => request<Approval[]>('GET', `/api/approvals${status ? `?status=${status}` : ''}`),
   accept: (id: number) => request<{ ok: boolean }>('POST', `/api/approvals/${id}/accept`),
