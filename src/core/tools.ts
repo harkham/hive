@@ -66,28 +66,54 @@ interface ExecuteOptions {
   toolContext: ToolContext;
 }
 
+/** Le début du nom des outils qui confient une tâche à un autre agent (agent_<id>, src/tools/agents.ts). */
+const DELEGATION_PREFIX = 'agent_';
+
 /**
- * Exécute, dans l'ordre, chaque bloc tool_use de la réponse et renvoie tous les tool_result
+ * Exécute chaque bloc tool_use de la réponse et renvoie tous les tool_result, dans l'ordre des blocs
  * (à renvoyer à Claude dans un seul message « user »). Une erreur d'outil ne casse pas l'exécution :
  * elle est renvoyée à Claude avec is_error, pour qu'il puisse corriger ou abandonner.
  */
 export async function executeToolCalls(content: BetaContentBlock[], options: ExecuteOptions): Promise<BetaToolResultBlockParam[]> {
-  const results: BetaToolResultBlockParam[] = [];
-  for (const block of content) {
-    // Seuls les outils à nous : les outils serveur (server_tool_use) ont déjà été exécutés par l'API.
-    if (block.type !== 'tool_use') continue;
+  // Seuls les outils à nous : les outils serveur (server_tool_use) ont déjà été exécutés par l'API.
+  const calls = content.filter((block): block is Extract<BetaContentBlock, { type: 'tool_use' }> => block.type === 'tool_use');
+
+  const execute = async (block: (typeof calls)[number]): Promise<BetaToolResultBlockParam> => {
     options.signal.throwIfAborted();
     recordEvent(options.runId, 'appel_outil', block.name, { id: block.id, input: block.input });
-
     const { text, blocks, isError } = await runOne(block.name, block.input, options);
     recordEvent(options.runId, 'resultat_outil', `${block.name}${isError ? ' (erreur)' : ''}`, {
       id: block.id,
       result: text,
       isError,
     });
-    results.push({ type: 'tool_result', tool_use_id: block.id, content: blocks ?? text, ...(isError ? { is_error: true } : {}) });
-  }
-  return results;
+    return { type: 'tool_result', tool_use_id: block.id, content: blocks ?? text, ...(isError ? { is_error: true } : {}) };
+  };
+
+  // Les tâches confiées à des agents différents partent en même temps (Claude ne les demande ensemble que si elles
+  // sont indépendantes). Le reste passe dans l'ordre, comme deux tâches au même agent : il lit puis écrit ses notes.
+  let inOrder: Promise<unknown> = Promise.resolve();
+  const perAgent = new Map<string, Promise<unknown>>();
+  const pending = calls.map((block) => {
+    const delegation = block.name.startsWith(DELEGATION_PREFIX);
+    const after = delegation ? (perAgent.get(block.name) ?? Promise.resolve()) : inOrder;
+    const result = after.then(
+      () => execute(block),
+      () => execute(block),
+    );
+    const done = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    if (delegation) perAgent.set(block.name, done);
+    else inOrder = done;
+    return result;
+  });
+  // Tout est attendu avant de rendre la main, même si l'un s'arrête (exécution arrêtée) : rien ne tourne encore derrière.
+  const outcomes = await Promise.allSettled(pending);
+  const failed = outcomes.find((outcome) => outcome.status === 'rejected');
+  if (failed) throw failed.reason;
+  return outcomes.map((outcome) => (outcome as PromiseFulfilledResult<BetaToolResultBlockParam>).value);
 }
 
 async function runOne(

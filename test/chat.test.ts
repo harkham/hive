@@ -449,3 +449,46 @@ test('conversation vocale : le message gardé reste ce qui a été dit, la requ�
     globalThis.fetch = realFetch;
   }
 });
+
+test('tâches confiées dans la même réponse : en même temps pour deux agents, l’une après l’autre pour le même', async () => {
+  const { createAgent } = await import('../src/core/registry.ts');
+  await createAgent({ id: 'coach', name: 'Coach', description: 'Analyse les courses.', harness: 'modele', instructions: 'Analyse.' });
+  const run = async (calls: Array<{ name: string; tache: string }>) => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const claudeCall = async (params: ClaudeParams) => {
+      const first = params.messages[0]!.content;
+      if (first === 'Fais tout ça') {
+        if (params.messages.length === 1) {
+          return reply('tool_use', calls.map((c, i) => ({ type: 'tool_use', id: `tu_${i}`, name: c.name, input: { tache: c.tache } })));
+        }
+        return reply('end_turn', [{ type: 'text', text: 'Fait.' }]);
+      }
+      // Une tâche confiée : elle prend un peu de temps, on compte celles qui tournent en même temps.
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      inFlight--;
+      return reply('end_turn', [{ type: 'text', text: `Fini : ${String(first)}` }]);
+    };
+    const parent = await startRun('hive', { trigger: 'manuel', task: 'Fais tout ça', claudeCall }).done;
+    assert.equal(parent.status, 'termine', parent.error ?? '');
+    return { maxInFlight, children: childRuns(parent.id).map((c) => [c.agent_id, c.task, c.status]) };
+  };
+
+  const two = await run([
+    { name: 'agent_carnet', tache: 'Tâche A' },
+    { name: 'agent_coach', tache: 'Tâche B' },
+  ]);
+  assert.equal(two.maxInFlight, 2, 'deux agents différents : en même temps');
+  assert.deepEqual(two.children.sort(), [
+    ['carnet', 'Tâche A', 'termine'],
+    ['coach', 'Tâche B', 'termine'],
+  ]);
+
+  const same = await run([
+    { name: 'agent_carnet', tache: 'Tâche C' },
+    { name: 'agent_carnet', tache: 'Tâche D' },
+  ]);
+  assert.equal(same.maxInFlight, 1, 'le même agent : l’une après l’autre');
+});
