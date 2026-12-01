@@ -58,7 +58,7 @@ await registerHooksApi(app);
 if (fs.existsSync(config.webDist)) {
   await app.register(fastifyStatic, { root: config.webDist });
   app.setNotFoundHandler((req, reply) =>
-    // /hooks/ : rien d'autre que l'adresse secrète d'un agent (ce chemin est ouvert sans connexion).
+    // /hooks/ : rien d'autre que POST /hooks/<agent> avec sa clé (ce chemin est ouvert sans connexion).
     req.url.startsWith('/api/') || req.url.startsWith('/hooks/')
       ? reply.status(404).send({ error: 'Route inconnue' })
       : reply.sendFile('index.html'),

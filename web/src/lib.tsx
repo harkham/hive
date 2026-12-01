@@ -73,7 +73,7 @@ export const TRIGGER_LABEL: Record<string, string> = {
   planifie: 'Planification',
   nouveaute: 'Nouveauté',
   enchainement: 'Après un agent',
-  webhook: 'Adresse secrète',
+  webhook: 'Appel externe',
   cli: 'Terminal',
   test: 'Test',
   chat: 'Chat',

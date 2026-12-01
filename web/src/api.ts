@@ -116,7 +116,7 @@ export interface Note {
 
 export type NoteInput = Pick<Note, 'title' | 'content' | 'scope' | 'agents' | 'pinned'>;
 
-/** L'adresse secrète d'un agent (webhook) : son jeton n'est jamais renvoyé après sa création. */
+/** La clé d'API d'un agent (webhook) : elle n'est jamais renvoyée après sa création. */
 export interface HookInfo {
   createdAt: string;
   lastUsedAt: string | null;

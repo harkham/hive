@@ -242,7 +242,7 @@ const TRIGGER_LABEL: Record<Trigger, string> = {
   planifie: 'lancé par la planification',
   nouveaute: 'lancé parce qu’il y a du nouveau',
   enchainement: 'lancé après un autre agent',
-  webhook: 'lancé par son adresse secrète',
+  webhook: 'lancé de l’extérieur (clé d’API)',
   cli: 'lancé en ligne de commande',
   test: 'test',
   chat: 'message du chat',

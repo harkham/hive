@@ -565,56 +565,63 @@ function BudgetRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => void
   );
 }
 
-/** L'adresse secrète : lancer l'agent depuis l'extérieur (un raccourci sur le téléphone, GitHub, un formulaire…). */
+/** Lancer l'agent de l'extérieur (un raccourci sur le téléphone, un formulaire, un autre service) : sa clé d'API. */
 function HookRow({ agent }: { agent: AgentDetail }) {
   const { data, reload } = useData(() => api.hook(agent.id), [agent.id]);
-  // L'adresse complète, montrée une seule fois, juste après sa création.
-  const [url, setUrl] = useState<string>();
-  const [copied, setCopied] = useState(false);
+  // La clé, montrée une seule fois, juste après sa création.
+  const [key, setKey] = useState<string>();
+  const [copied, setCopied] = useState<'adresse' | 'cle'>();
   const { busy, run, feedback } = useSaver(() => void reload());
   const hook = data?.hook ?? null;
+  const url = `${location.origin}/hooks/${agent.id}`;
   const create = () =>
     run(async () => {
-      const { token } = await api.createHook(agent.id);
-      setUrl(`${location.origin}/hooks/${agent.id}/${token}`);
-      setCopied(false);
-    }, 'Adresse créée.');
+      setKey((await api.createHook(agent.id)).token);
+      setCopied(undefined);
+    }, 'Clé créée.');
   const remove = () =>
     run(async () => {
       await api.deleteHook(agent.id);
-      setUrl(undefined);
-    }, 'Adresse désactivée.');
-  const copy = async () => {
+      setKey(undefined);
+    }, 'Clé désactivée.');
+  const copy = async (what: 'adresse' | 'cle', text: string) => {
     try {
-      await navigator.clipboard.writeText(url!);
-      setCopied(true);
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
     } catch {
-      // Presse-papiers refusé : l'adresse reste sélectionnable à la main.
+      // Presse-papiers refusé : le texte reste sélectionnable à la main.
     }
   };
   return (
     <SettingRow
       id="agent-adresse"
       state={hook ? 'ok' : 'neutre'}
-      name="Adresse secrète"
-      info={hook ? `Active, ${hook.lastUsedAt ? `utilisée ${ago(hook.lastUsedAt)}` : 'jamais utilisée'}` : 'Désactivée'}
+      name="Appel externe"
+      info={hook ? `Clé active, ${hook.lastUsedAt ? `utilisée ${ago(hook.lastUsedAt)}` : 'jamais utilisée'}` : 'Désactivé'}
     >
       <p className="muted small">
-        Une adresse qui lance l’agent depuis l’extérieur : un raccourci sur ton téléphone, GitHub, un formulaire… Il reçoit sa tâche
-        habituelle, et ce qui est envoyé à l’adresse (texte ou JSON) comme des données.
+        Lance l’agent de l’extérieur (un raccourci sur ton téléphone, un formulaire, un autre service) : une requête POST à son adresse,
+        avec sa clé dans l’en-tête <code>Authorization: Bearer</code>. Il reçoit sa tâche habituelle, et ce qui est envoyé (texte ou
+        JSON) comme des données ; la réponse donne le numéro de l’exécution.
       </p>
-      {url && (
+      {(hook || key) && (
+        <div className="row">
+          <input className="mono wide-input" readOnly value={url} onFocus={(e) => e.target.select()} aria-label="Adresse" />
+          <button onClick={() => copy('adresse', url)}>{copied === 'adresse' ? 'Copiée' : 'Copier l’adresse'}</button>
+        </div>
+      )}
+      {key && (
         <>
           <div className="row">
-            <input className="mono wide-input" readOnly value={url} onFocus={(e) => e.target.select()} aria-label="Adresse secrète" />
-            <button onClick={copy}>{copied ? 'Copiée' : 'Copier'}</button>
+            <input className="mono wide-input" readOnly value={key} onFocus={(e) => e.target.select()} aria-label="Clé d’API" />
+            <button onClick={() => copy('cle', key)}>{copied === 'cle' ? 'Copiée' : 'Copier la clé'}</button>
           </div>
-          <p className="muted small">Affichée une seule fois : garde-la comme un mot de passe. Envoie-lui une requête POST ; elle répond par le numéro de l’exécution.</p>
+          <p className="muted small">La clé n’est affichée qu’une fois : garde-la comme un mot de passe.</p>
         </>
       )}
       <div className="row">
         <button className={hook ? '' : 'primary'} onClick={create} disabled={busy}>
-          {hook ? 'Nouvelle adresse' : 'Créer l’adresse'}
+          {hook ? 'Nouvelle clé' : 'Créer une clé'}
         </button>
         {hook && (
           <button className="ghost" onClick={remove} disabled={busy}>
@@ -623,7 +630,7 @@ function HookRow({ agent }: { agent: AgentDetail }) {
         )}
         {feedback}
       </div>
-      {hook && !url && <p className="muted small">Une nouvelle adresse remplace l’ancienne, qui cesse de marcher.</p>}
+      {hook && !key && <p className="muted small">Une nouvelle clé remplace l’ancienne, qui cesse de marcher.</p>}
     </SettingRow>
   );
 }

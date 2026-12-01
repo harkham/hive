@@ -142,7 +142,7 @@ const TRIGGER: Record<string, string> = {
   planifie: 'Par la planification',
   nouveaute: 'Parce qu’il y avait du nouveau',
   enchainement: 'Après un autre agent',
-  webhook: 'Par son adresse secrète',
+  webhook: 'De l’extérieur, avec sa clé d’API',
   cli: 'En ligne de commande',
   test: 'Test',
   chat: 'Depuis le chat',
