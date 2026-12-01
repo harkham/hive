@@ -305,8 +305,34 @@ export interface ConversationDetail {
 }
 export const chatApi = {
   conversations: () => request<Conversation[]>('GET', '/api/conversations'),
-  conversation: (id: number) => request<ConversationDetail>('GET', `/api/conversations/${id}`),
+  // visible : la page est à l'écran (une réponse qui arrive n'a pas besoin de notification).
+  conversation: (id: number, visible = false) =>
+    request<ConversationDetail>('GET', `/api/conversations/${id}${visible ? '?visible=1' : ''}`),
   start: (message: string) => request<{ id: number; runId: number }>('POST', '/api/conversations', { message }),
   send: (id: number, message: string) => request<{ runId: number }>('POST', `/api/conversations/${id}/messages`, { message }),
   remove: (id: number) => request<{ ok: boolean }>('DELETE', `/api/conversations/${id}`),
+};
+
+// ---- Notifications
+export type PushTopic = 'validation' | 'chat' | 'erreur' | 'agent';
+export interface PushDevice {
+  id: string;
+  label: string;
+  topics: PushTopic[];
+  created_at: string;
+  last_success_at: string | null;
+  last_error: string | null;
+}
+export interface PushInfo {
+  publicKey: string;
+  topics: Array<{ id: PushTopic; label: string }>;
+  devices: PushDevice[];
+}
+export const pushApi = {
+  info: () => request<PushInfo>('GET', '/api/push'),
+  register: (subscription: PushSubscriptionJSON, label: string, topics?: PushTopic[]) =>
+    request<PushDevice>('POST', '/api/push/devices', { subscription, label, topics }),
+  setTopics: (id: string, topics: PushTopic[]) => request<{ ok: boolean }>('PUT', `/api/push/devices/${id}`, { topics }),
+  remove: (id: string) => request<{ ok: boolean }>('DELETE', `/api/push/devices/${id}`),
+  test: (id: string) => request<{ sent: number }>('POST', '/api/push/test', { id }),
 };

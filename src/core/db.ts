@@ -156,6 +156,21 @@ const migrations: string[] = [
   CREATE INDEX runs_conversation ON runs(conversation_id, id);
   CREATE INDEX runs_parent ON runs(parent_run_id);
   `,
+  `
+  -- Les appareils qui reçoivent les notifications (Web Push) : l'abonnement donné par le navigateur, et les sujets
+  -- choisis sur cet appareil (validation, chat, erreur, agent).
+  CREATE TABLE push_devices (
+    id              TEXT PRIMARY KEY,           -- empreinte de l'endpoint
+    endpoint        TEXT NOT NULL UNIQUE,
+    p256dh          TEXT NOT NULL,
+    auth            TEXT NOT NULL,
+    label           TEXT NOT NULL,
+    topics          TEXT NOT NULL,              -- JSON
+    created_at      TEXT NOT NULL,
+    last_success_at TEXT,
+    last_error      TEXT
+  );
+  `,
 ];
 
 let database: DatabaseSync | undefined;

@@ -21,7 +21,7 @@ export function ChatPage({ id, overview }: { id?: number; overview?: Overview })
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       try {
-        const next = await chatApi.conversation(id);
+        const next = await chatApi.conversation(id, document.visibilityState === 'visible');
         if (stopped) return;
         setDetail(next);
         setError(undefined);

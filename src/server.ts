@@ -5,6 +5,7 @@ import fastifyStatic from '@fastify/static';
 import { ZodError, z } from 'zod';
 import { registerApi } from './api.ts';
 import { registerChatApi } from './api-chat.ts';
+import { registerPushApi } from './api-push.ts';
 import { registerToolsApi } from './api-tools.ts';
 import { config } from './config.ts';
 import { db } from './core/db.ts';
@@ -12,12 +13,15 @@ import { closeAllClients } from './core/mcp.ts';
 import { startSync, syncIfStale } from './core/mcp-registry.ts';
 import { Cron } from 'croner';
 import { listAgents, loadAgents } from './core/registry.ts';
+import { startNotifications } from './core/notifications.ts';
 import { markInterruptedRuns } from './core/runs.ts';
 import { refreshSchedules } from './core/scheduler.ts';
 
 db();
 markInterruptedRuns();
 await loadAgents();
+// Prévenir ton téléphone : actions à valider, réponses du chat, erreurs des agents planifiés.
+startNotifications();
 refreshSchedules();
 // Index du registre MCP : au démarrage s'il a plus d'un jour, puis chaque nuit à 4 h.
 syncIfStale();
@@ -35,6 +39,7 @@ app.setErrorHandler((error, _req, reply) => {
 await registerApi(app);
 await registerToolsApi(app);
 await registerChatApi(app);
+await registerPushApi(app);
 
 // En production, le serveur sert aussi l'interface construite (npm run build). En local, c'est Vite (port 5173).
 if (fs.existsSync(config.webDist)) {

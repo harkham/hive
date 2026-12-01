@@ -14,6 +14,7 @@ appel à l'API jusqu'à la validation humaine des actions sensibles.
   les tokens et le coût.
 - **Rien de sensible sans ton accord** : les outils risqués mettent leur action en attente dans « À valider ».
 - **Un chat principal** : tu parles à Hive, qui répond avec le carnet et le web, et confie le reste au bon agent.
+- **Sur ton téléphone** : Hive s'installe comme une app et te notifie quand une action attend ta décision.
 - **Une mémoire que tu écris** : le carnet, des notes libres. Les agents relisent en entier celles que tu épingles,
   et ouvrent les autres quand elles concernent leur tâche.
 - **Des outils à brancher** : paquets intégrés (web, Google Drive…) et serveurs MCP, avec tout le registre officiel à
@@ -177,12 +178,34 @@ chat ajoute les sources à la fin de la réponse.
 
 Hive (le chat) a le web d'office ; pour un autre agent, active le paquet dans son onglet Outils.
 
+## Sur ton téléphone
+
+Hive est une app installable (PWA) : sur Android, Chrome propose « Installer » (ou menu ⋮, « Ajouter à l'écran
+d'accueil »), et Hive s'ouvre alors comme une app, directement sur le chat. Dans **Réglages**, « Activer sur cet
+appareil » abonne le téléphone aux notifications, sujet par sujet :
+
+- **Actions à valider** : une seule notification, mise à jour (« 3 actions attendent ta décision ») ; un toucher
+  ouvre « À valider ».
+- **Réponses de Hive**, seulement quand tu n'es pas dans la conversation (la page Chat signale qu'elle est à
+  l'écran ; une réponse arrivée sous tes yeux n'est pas notifiée).
+- **Erreurs des agents planifiés**, puisque personne n'était là pour les voir.
+- **Messages des agents** : l'outil `notifier` (paquet Notifications, à activer pour un agent) lui permet de te
+  prévenir lui-même.
+
+Comment ça marche : Web Push, le standard des navigateurs. Le téléphone s'abonne auprès du service de push de son
+navigateur (Google pour Chrome) ; Hive y envoie chaque notification chiffrée de bout en bout avec les clés de
+l'abonnement, signée par sa paire de clés VAPID (créée au premier usage, rangée dans le coffre). Google la
+transmet sans pouvoir la lire. Seule la sortie HTTPS du serveur sert ; le service worker (`web/public/sw.js`)
+affiche la notification et ouvre la bonne page. Les déclencheurs sont dans `src/core/notifications.ts` : ils
+écoutent le journal des exécutions plutôt que d'être semés dans le code.
+
 ## Les outils supplémentaires
 
 En plus des outils déclarés dans son `agent.ts`, un agent reçoit ceux que tu actives pour lui dans l'interface
 (onglet Outils de l'agent), avec un niveau d'accès par outil. Ils viennent de deux sources.
 
-**Les paquets intégrés** (`src/tools/packs.ts`) sont du code du dépôt : aujourd'hui `carnet`, `web` et `google-drive`.
+**Les paquets intégrés** (`src/tools/packs.ts`) sont du code du dépôt : aujourd'hui `carnet`, `web`, `notifications`
+et `google-drive`.
 
 **Les serveurs MCP** (Model Context Protocol) s'installent depuis la page Outils. Hive est le client MCP : leurs
 appels passent par `ctx.runTools`, donc par le journal, la simulation et la validation. Un outil MCP démarre
@@ -288,14 +311,15 @@ src/
     journal.ts        le journal des exécutions
     notes.ts, state.ts, approvals.ts, settings.ts, scheduler.ts
     conversations.ts  les conversations du chat
+    push.ts, notifications.ts  l'envoi des notifications et quand les envoyer
     vault.ts          le coffre
     mcp.ts            le client MCP
     catalog.ts        la sélection vérifiée
     mcp-registry.ts   l'index local du registre et la popularité
     toolsources.ts    les outils effectifs d'un agent
     db.ts             la base SQLite et ses migrations
-  api.ts, api-tools.ts, api-chat.ts, server.ts, cli.ts
-web/                  l'interface (React, Vite)
+  api.ts, api-tools.ts, api-chat.ts, api-push.ts, server.ts, cli.ts
+web/                  l'interface (React, Vite) ; public/ : manifeste, service worker et icônes de l'app
 test/                 les tests (faux Claude, vrai serveur MCP local, Google et registre simulés)
 ```
 

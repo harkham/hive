@@ -51,6 +51,14 @@ export const curated: CatalogEntry[] = [
     verified: true,
   },
   {
+    id: 'notifications',
+    name: 'Notifications',
+    description: 'Un agent te prévient lui-même sur ton téléphone. À activer d’abord dans Réglages, sur le téléphone.',
+    publisher: 'Hive',
+    kind: 'integre',
+    verified: true,
+  },
+  {
     id: 'google-drive',
     name: 'Google Drive',
     description: 'Chercher et lire tes fichiers Drive, créer des Google Docs. Sans intermédiaire : ton propre accès OAuth Google.',

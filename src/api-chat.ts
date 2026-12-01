@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { createConversation, deleteConversation, getConversation, listConversations } from './core/conversations.ts';
 import { listEvents } from './core/journal.ts';
+import { markConversationViewed } from './core/notifications.ts';
 import { getAgent } from './core/registry.ts';
 import { startRun } from './core/runner.ts';
 import { childRuns, conversationRuns, type Run } from './core/runs.ts';
@@ -87,6 +88,8 @@ export async function registerChatApi(app: FastifyInstance): Promise<void> {
     const { id } = Id.parse(req.params);
     const conversation = getConversation(id);
     if (!conversation) throw httpError(404, `Conversation n°${id} introuvable`);
+    // La page est à l'écran : pas besoin de notifier la réponse qui arrive.
+    if ((req.query as { visible?: string }).visible === '1') markConversationViewed(id);
     const messages = conversationRuns(id).map(messageView);
     return { conversation, agent: chatAgent(), messages, busy: messages.some((m) => m.status === 'en_cours') };
   });

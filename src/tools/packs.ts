@@ -4,6 +4,8 @@
 import type { AnyTool } from '../core/types.ts';
 import { carnetTools } from './carnet.ts';
 import { googleDriveTools, googleStatus } from './google-drive.ts';
+import { listDevices } from '../core/push.ts';
+import { notifierTools } from './notifier.ts';
 import { webTools } from './web.ts';
 
 export interface Pack {
@@ -29,6 +31,18 @@ export const packs: Pack[] = [
     description: 'Chercher sur le web et lire des pages. Exécuté par l’API Claude : 1 centime par recherche, plus les tokens lus.',
     tools: webTools,
     status: () => ({ ready: true, message: 'Exécuté par l’API Claude' }),
+  },
+  {
+    id: 'notifications',
+    name: 'Notifications',
+    description: 'Prévenir l’utilisateur sur son téléphone (outil notifier).',
+    tools: notifierTools,
+    status: () => {
+      const devices = listDevices().filter((d) => d.topics.includes('agent'));
+      return devices.length > 0
+        ? { ready: true, message: `${devices.length} appareil${devices.length > 1 ? 's' : ''}` }
+        : { ready: false, message: 'Active les notifications dans Réglages' };
+    },
   },
   {
     id: 'google-drive',

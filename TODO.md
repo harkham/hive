@@ -2,7 +2,7 @@
 
 État au 1er décembre 2026 : la plateforme tourne en local et sur https://hive.fabienjegu.fr (privé), avec un agent de démonstration (`carnet`), un coffre
 pour les secrets, des outils extensibles (paquets intégrés + serveurs MCP, catalogue) et Google Drive.
-Tests : `npm test` (18 tests : faux Claude, vrai serveur MCP local, Google simulé, registre simulé) et
+Tests : `npm test` (24 tests : faux Claude, vrai serveur MCP local, Google simulé, registre simulé) et
 `npm run typecheck` passent. Le catalogue permet de parcourir tout le registre officiel MCP, trié par popularité.
 
 ## Pas encore vérifié
@@ -60,8 +60,12 @@ le lobby (sans session : redirection vers la connexion, API comprise), certifica
 - [ ] Le contenu renvoyé par un outil (document Drive, page web) peut contenir des consignes piégées : garder les
       outils d'écriture « avec ton accord » sur les agents qui lisent du contenu extérieur.
 
-- [ ] **Notifications** : un outil `notifier` (ntfy, Telegram ou mail : à choisir) pour qu'un agent planifié
-      puisse te prévenir, et une alerte quand une action attend ta validation.
+- [ ] **Notifications sur un vrai téléphone Android** : installer l'app, activer, « Envoyer un test ». Vérifié
+      jusqu'ici avec Chrome sans interface : app installable selon Chrome, abonnement réel, envoi accepté par le
+      service de push de Google, affichage par le service worker (simulé : Chrome sans interface ne reçoit pas
+      les push). À voir aussi : la connexion au lobby à l'intérieur de l'app, et le retour après expiration.
+- [ ] Notifications : boutons « Accepter / Refuser » dans la notification d'une action à valider (Android le
+      permet). Pas fait pour l'instant : accepter d'un geste depuis l'écran verrouillé affaiblit la validation.
 - [ ] **Déclencheur webhook** : `POST /api/agents/:id/declencher` avec un jeton, pour les services du cluster
       (ex. Actual après une synchro). Attention : en production l'API est derrière le lobby, donc appel interne
       par le Service Kubernetes.
