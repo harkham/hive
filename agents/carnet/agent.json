@@ -1,0 +1,6 @@
+{
+  "name": "Carnet",
+  "description": "Gère le carnet de notes : répond à partir de ce qui y est noté, ajoute les informations qu'on lui donne et propose de le ranger (doublons, notes obsolètes).",
+  "harness": "modele",
+  "task": "Relis le carnet et propose du rangement : doublons à fusionner, notes obsolètes ou contradictoires. Ne supprime que ce qui est clairement inutile."
+}

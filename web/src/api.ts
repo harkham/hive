@@ -35,6 +35,9 @@ export interface AgentSummary {
   id: string;
   name: string;
   description: string;
+  /** Le harnais choisi (harnais/<id>/harnais.ts) et son nom. */
+  harness: string | null;
+  harnessName: string | null;
   error?: string;
   settings?: Settings;
   running?: boolean;
@@ -47,6 +50,13 @@ export interface ToolInfo {
   description: string;
   input_schema: unknown;
   access: 'lecture' | 'ecriture' | 'validation';
+}
+
+export interface Harness {
+  id: string;
+  name: string;
+  description: string;
+  error?: string;
 }
 
 export interface AgentDetail extends AgentSummary {
@@ -119,6 +129,11 @@ export const api = {
   overview: () => request<Overview>('GET', '/api/overview'),
   agents: () => request<AgentSummary[]>('GET', '/api/agents'),
   agent: (id: string) => request<AgentDetail>('GET', `/api/agents/${id}`),
+  harnesses: () => request<{ harnesses: Harness[]; roleTemplate: string }>('GET', '/api/harnais'),
+  createAgent: (agent: { id: string; name: string; description: string; harness: string; instructions: string }) =>
+    request<AgentSummary>('POST', '/api/agents', agent),
+  updateAgent: (id: string, patch: { name?: string; description?: string }) => request<AgentSummary>('PUT', `/api/agents/${id}`, patch),
+  deleteAgent: (id: string) => request<{ ok: boolean }>('DELETE', `/api/agents/${id}`),
   file: (id: string, name: string) =>
     request<{ name: string; content: string; editable: boolean }>('GET', `/api/agents/${id}/files/${encodeURIComponent(name)}`),
   saveFile: (id: string, name: string, content: string) =>

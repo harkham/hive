@@ -5,18 +5,17 @@
 // l'Historique avec son journal et rattachée à l'exécution qui l'a demandée. L'agent appelé garde ses propres
 // outils, son carnet et ses niveaux d'accès : ses actions « avec ton accord » arrivent dans « À valider », comme
 // d'habitude, et l'appelant ne reçoit que sa réponse finale.
-import { listAgents, type ReadyAgent } from '../core/registry.ts';
+import { delegationToolName, listAgents, type ReadyAgent } from '../core/registry.ts';
 import type { AnyTool } from '../core/types.ts';
 import { defineTool, z } from '../sdk.ts';
 
-/** Un outil par agent chargé (sauf ceux de `except`), nommé agent_<id>. */
-export function agentTools(options: { except?: string[] } = {}): AnyTool[] {
-  const except = new Set(options.except ?? []);
+/** Un outil par agent chargé, nommé agent_<id> (la plateforme retire celui de l'agent qui tourne). */
+export function agentTools(): AnyTool[] {
   return listAgents()
-    .filter((agent): agent is ReadyAgent => !!agent.def && !except.has(agent.id))
+    .filter((agent): agent is ReadyAgent => !!agent.def)
     .map((agent) =>
       defineTool({
-        name: `agent_${agent.id.replaceAll('-', '_')}`,
+        name: delegationToolName(agent.id),
         // Ce que lit Claude pour choisir à qui confier une tâche : la description de l'agent compte.
         description: [
           `Confie une tâche à l'agent « ${agent.def.name} » et renvoie sa réponse finale.`,

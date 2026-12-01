@@ -10,7 +10,7 @@ TAG="$(git rev-parse --short HEAD)-$(date +%Y%m%d-%H%M%S)"
 
 # COPYFILE_DISABLE et --no-xattrs : sans eux, le tar de macOS ajoute ses métadonnées (fichiers « ._* », attributs).
 COPYFILE_DISABLE=1 tar czf - --no-xattrs --exclude=node_modules --exclude=.DS_Store --exclude=web/dist \
-  package.json package-lock.json tsconfig.json src agents web deploy \
+  package.json package-lock.json tsconfig.json src harnais agents web deploy \
   | ssh "$HOST" 'rm -rf ~/hive-build && mkdir ~/hive-build && tar xzf - -C ~/hive-build'
 
 ssh "$HOST" "set -e; export KUBECONFIG=~/.kube/config; cd ~/hive-build

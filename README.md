@@ -9,7 +9,8 @@ c'est un fichier TypeScript du dépôt, que tu lis, modifies et suis pas à pas 
 C'est d'abord un projet d'apprentissage : comprendre ce qui se passe dans un agent en le construisant, du premier
 appel à l'API jusqu'à la validation humaine des actions sensibles.
 
-- **Un agent, c'est un dossier** : `agent.ts` (outils et boucle) et `instructions.md` (son rôle).
+- **Un harnais, c'est du code ; un agent, des données** : la boucle qui parle à Claude est un fichier du dépôt
+  (`harnais/<id>/harnais.ts`), et chaque agent, créé depuis le site, choisit la sienne avec son nom et son rôle.
 - **Tout est visible** : chaque exécution garde la requête exacte envoyée à Claude, sa réponse, les outils appelés,
   les tokens et le coût.
 - **Rien de sensible sans ton accord** : les outils risqués mettent leur action en attente dans « À valider ».
@@ -36,14 +37,14 @@ L'interface s'ouvre sur http://localhost:5173 (l'API tourne sur le port 3000). C
 **Réglages** : elle est vérifiée par un appel gratuit, puis chiffrée dans le coffre. Tu peux aussi la mettre dans
 `.env` (`ANTHROPIC_API_KEY`, voir `.env.example`) ; celle des Réglages passe avant. Un agent de démonstration, **Carnet**,
 est livré : il range ta mémoire et répond à partir de ce que tu y as noté. Et **Hive**, l'agent du chat, t'attend
-dans la page Chat.
+dans la page Chat. Pour en ajouter : bouton **Nouvel agent** sur la page Agents.
 
 ## Comment ça marche
 
 ```
    déclencheur                  harnais                         Claude
  ┌─────────────┐      ┌──────────────────────────┐      ┌─────────────────┐
- │ bouton      │      │ agents/<id>/agent.ts     │      │                 │
+ │ bouton      │      │ harnais/<id>/harnais.ts  │      │                 │
  │ planning    │ ───▶ │ prépare le prompt, envoie│ ───▶ │ répond, ou      │
  │ terminal    │      │ la requête, exécute les  │ ◀─── │ demande des     │
  └─────────────┘      │ outils, recommence       │      │ outils          │
@@ -58,22 +59,35 @@ dans la page Chat.
 
 Tout ce qui se passe est écrit dans le journal de l'exécution, tour par tour.
 
-### Un agent, c'est un dossier
+### Un harnais, c'est du code ; un agent, des données
 
 ```
-agents/carnet/
-  agent.ts          ses outils et sa boucle run(ctx) : c'est ton code, modifie-le
-  instructions.md   son rôle, relu à chaque exécution (pas besoin de redémarrer)
+Dépôt (code, versionné)              data/agents (données, sur le serveur)
+ harnais/modele/harnais.ts   ◀────  carnet/   agent.json {"harness": "modele"}
+   la boucle standard                         instructions.md
+ harnais/chat/harnais.ts     ◀────  hive/     agent.json {"harness": "chat"}
+   la boucle du chat                          instructions.md
+                             ◀────  <les agents créés sur le site>
 ```
+
+- **Un harnais** (`harnais/<id>/harnais.ts`) : la boucle `run(ctx)` et les outils de base. C'est ton code, dans le
+  dépôt : tu le lis, le modifies (en local) et le suis au débogueur. Il est partagé par tous les agents qui l'ont
+  choisi : le modifier change leur comportement à tous.
+- **Un agent** (`data/agents/<id>/`) : `agent.json` (nom, description, harnais choisi) et `instructions.md` (son rôle,
+  relu à chaque exécution). Il se crée depuis le site (**Nouvel agent**), est utilisable tout de suite, sans
+  redémarrage ni déploiement, et son nom, sa description et son rôle se modifient sur sa page, aussi en production.
+  Ses outils, son modèle et sa planification se règlent dans ses onglets, comme avant.
+- **Au premier démarrage** (`data/agents` absent), les agents livrés avec Hive (`agents/` du dépôt : Hive et Carnet)
+  y sont copiés. Ensuite, ce sont des agents comme les autres (un agent supprimé ne revient pas).
 
 Le cœur d'un harnais, en version simplifiée (le modèle complet gère aussi la réflexion, les refus et les pauses) :
 
 ```ts
-export default defineAgent({
-  name: 'Carnet',
-  description: 'Gère le carnet de notes…',
+export default defineHarness({
+  name: 'Modèle',
+  description: 'La boucle standard…',
   tools: [...carnetTools],
-  defaults: { model: 'claude-opus-5-5', effort: 'medium', task: 'Relis le carnet et propose du rangement.' },
+  defaults: { model: 'claude-opus-5-5', effort: 'medium', task: 'Fais ton travail habituel.' },
 
   async run(ctx) {
     const system = `${ctx.instructions()}\n\n${ctx.notes.forPrompt()}`;
@@ -90,8 +104,9 @@ export default defineAgent({
 });
 ```
 
-Pour en créer un : `npm run nouvel-agent -- depenses "Dépenses" "Catégorise les transactions du budget"`. Le modèle
-(`agents/_modele`) est copié en entier : ton nouvel agent a sa propre boucle, que tu adaptes librement.
+Pour une boucle sur mesure : `npm run nouveau-harnais -- depenses "Dépenses"` copie le modèle dans
+`harnais/depenses/`, que tu adaptes librement ; choisis-le ensuite en créant l'agent sur le site. Un nouveau harnais,
+c'est du code : il arrive en production par un déploiement.
 
 ### Ce que la plateforme fournit au harnais
 
@@ -117,7 +132,7 @@ Pour en créer un : `npm run nouvel-agent -- depenses "Dépenses" "Catégorise l
 Une demande en attente s'affiche avec une phrase lisible quand l'outil la fournit (« Supprimer la note n°3 « Ancienne
 adresse » : obsolète »), et ta décision s'ajoute au journal de l'exécution qui l'a faite.
 
-Le niveau de chaque outil se règle dans l'onglet Outils de l'agent, y compris pour ceux déclarés dans son `agent.ts` :
+Le niveau de chaque outil se règle dans l'onglet Outils de l'agent, y compris pour ceux déclarés dans son harnais :
 le code donne le niveau de départ, qui reste affiché quand tu l'as changé. Un outil qui écrit, passé en `lecture`, écrit
 aussi en simulation. Deux exceptions : `web_search` et `web_fetch`
 sont exécutés par l'API Claude elle-même, Hive ne peut ni les simuler ni les retenir ; et une tâche confiée à un autre
@@ -146,17 +161,18 @@ Le harnais modèle met le carnet dans le prompt système, sans le laisser grossi
 
 Ce prompt est envoyé à chaque tour de la boucle : le harnais le met en cache (`cache_control`), si bien qu'à partir du
 deuxième tour il est relu depuis le cache pour une fraction du prix. Le journal de chaque tour montre combien de
-tokens viennent du cache. Un agent qui préfère chercher plutôt que tout recevoir n'a qu'à retirer
-`ctx.notes.forPrompt()` de son `agent.ts`.
+tokens viennent du cache. Un harnais qui préfère faire chercher plutôt que tout donner n'a qu'à retirer
+`ctx.notes.forPrompt()` de sa boucle.
 
 ## Le chat
 
-La page Chat parle à **Hive** (`agents/hive/`), un agent comme les autres : son harnais est lisible et modifiable.
+La page Chat parle à **Hive**, un agent comme les autres, avec le harnais « chat » (`harnais/chat/harnais.ts`) :
+son harnais est lisible et modifiable, son rôle se modifie sur sa page.
 
 - **Il répond lui-même** quand il le peut, avec le carnet et le web.
 - **Il confie le reste** à tes agents. Chaque agent est un outil pour lui (`agent_depenses`…, fournis par
-  `agentTools()` dans `src/tools/agents.ts`), décrit par la description de son `agent.ts` : c'est elle qui lui
-  permet de choisir. Il peut en solliciter plusieurs, puis faire la synthèse.
+  `agentTools()` dans `src/tools/agents.ts`), décrit par sa description (`agent.json`) : c'est elle qui lui
+  permet de choisir. Un agent créé sur le site apparaît tout de suite ; un agent ne se confie pas de tâche à lui-même. Il peut en solliciter plusieurs, puis faire la synthèse.
 - **Tout est tracé** : chaque message est une exécution de Hive, et chaque tâche confiée une exécution de l'agent
   concerné, rattachée à la première et visible dans l'Historique. Pendant qu'il travaille, le chat montre ce qu'il
   fait (« Cherche sur le web… », « Confie une tâche à Dépenses »).
@@ -208,7 +224,7 @@ affiche la notification et ouvre la bonne page. Les déclencheurs sont dans `src
 
 ## Les outils supplémentaires
 
-En plus des outils déclarés dans son `agent.ts`, un agent reçoit ceux que tu actives pour lui dans l'interface
+En plus des outils déclarés dans son harnais, un agent reçoit ceux que tu actives pour lui dans l'interface
 (onglet Outils de l'agent), avec un niveau d'accès par outil. Ils viennent de deux sources.
 
 **Les paquets intégrés** (`src/tools/packs.ts`) sont du code du dépôt : aujourd'hui `carnet`, `web`, `notifications`
@@ -281,8 +297,8 @@ journal n'en garde que la taille, pas le contenu.
   (`--detail` pour tout voir, `--simulation` pour ne rien écrire).
 - **Pas à pas** : `npm run agent:debug -- carnet "…"` attend un débogueur sur le port 9229 (WebStorm : Run → Attach to
   Node.js/Chrome). Node 24 exécute le TypeScript directement : les points d'arrêt se posent dans les fichiers `.ts`.
-- **Modifier depuis l'interface** : onglet Harnais → Modifier, seulement en local (`npm run dev`). En production, le
-  code vient du dépôt.
+- **Modifier depuis l'interface** : onglet Harnais → Modifier. Le rôle (`instructions.md`) se modifie partout, c'est
+  une donnée ; le code du harnais seulement en local (`npm run dev`) : en production, il vient du dépôt.
 
 ## Commandes
 
@@ -291,7 +307,7 @@ journal n'en garde que la taille, pas le contenu.
 | `npm run dev` | API (redémarre quand le code change) et interface |
 | `npm run agent -- <id> [--simulation] [--detail] "tâche"` | lancer un agent dans le terminal |
 | `npm run agent:debug -- <id> "tâche"` | la même chose, en attendant le débogueur |
-| `npm run nouvel-agent -- <id> "Nom" ["description"]` | créer un agent à partir du modèle |
+| `npm run nouveau-harnais -- <id> "Nom"` | créer un harnais sur mesure à partir du modèle (les agents se créent sur le site) |
 | `npm test` | les tests, avec un faux Claude : rien n'est facturé |
 | `npm run typecheck` | vérifier les types (serveur et interface) |
 | `npm run build` | construire l'interface (`web/dist`), servie par l'API en production |
@@ -308,18 +324,19 @@ journal n'en garde que la taille, pas le contenu.
 | `DATA_DIR` | dossier des données | `./data` |
 | `FUSEAU` | fuseau horaire de la planification | `Europe/Paris` |
 
-Dans `data/` : `hive.db` (tes données, à sauvegarder), `vault.key` (à sauvegarder si elle n'est pas dans
-`HIVE_VAULT_KEY`) et `registre-mcp.db` (le cache du registre, reconstruit chaque nuit, inutile à sauvegarder).
+Dans `data/` : `hive.db` et `agents/` (tes données et tes agents, à sauvegarder), `vault.key` (à sauvegarder si elle
+n'est pas dans `HIVE_VAULT_KEY`) et `registre-mcp.db` (le cache du registre, reconstruit chaque nuit, inutile à
+sauvegarder).
 
 ## Organisation du code
 
 ```
-agents/
-  _modele/            le modèle copié par « npm run nouvel-agent »
-  carnet/             l'agent de démonstration
-  hive/               l'agent du chat principal
+harnais/
+  modele/             la boucle standard (et le rôle proposé à un nouvel agent)
+  chat/               la boucle du chat principal
+agents/               les agents livrés (Hive, Carnet), copiés dans data/agents au premier démarrage
 src/
-  sdk.ts              ce qu'un agent importe : defineAgent, defineTool, defineServerTool, textOf, z
+  sdk.ts              ce qu'un harnais importe : defineHarness, defineTool, defineServerTool, textOf, z
   tools/              les paquets d'outils intégrés (carnet, web, google-drive) et leur liste (packs.ts),
                       et les autres agents comme outils (agents.ts)
   core/
@@ -333,6 +350,7 @@ src/
     mcp.ts            le client MCP
     catalog.ts        la sélection vérifiée
     mcp-registry.ts   l'index local du registre et la popularité
+    registry.ts       les harnais et les agents : chargement, création, modification, suppression
     toolsources.ts    les outils effectifs d'un agent
     db.ts             la base SQLite et ses migrations
   api.ts, api-tools.ts, api-chat.ts, api-push.ts, server.ts, cli.ts

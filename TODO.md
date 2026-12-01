@@ -13,13 +13,13 @@ Tests : `npm test` (25 tests : faux Claude, vrai serveur MCP local, Google simul
       modèle de secours si Claude refuse (`betas: ['server-side-fallback-2026-07-01']` + `fallbacks: 'default'`),
       et le cache de prompt (`cache_control` sur le prompt système et au niveau de la requête) : au 2e tour, le
       journal doit afficher « dont N depuis le cache ».
-      Si un paramètre est refusé, corriger `agents/_modele/agent.ts` et `agents/carnet/agent.ts`.
+      Si un paramètre est refusé, corriger `harnais/modele/harnais.ts`.
 - [ ] Tester une demande « à valider » de bout en bout avec le vrai modèle (ex. « range le carnet » avec un doublon).
 - [ ] **Chat et web avec le vrai modèle** (testés avec un faux Claude seulement) : une question d'actualité (recherche
       web, sources en fin de réponse), une question pour l'agent Carnet (tâche confiée, visible dans l'Historique),
       puis un deuxième message dans la même conversation (historique renvoyé, cache relu). Vérifier aussi qu'une
       réponse avec `pause_turn` (longue recherche) se termine bien.
-- [ ] **Chat : réflexions écartées plutôt qu'une erreur 400** (`agents/hive/agent.ts`). Le prompt système et les outils
+- [ ] **Chat : réflexions écartées plutôt qu'une erreur 400** (`harnais/chat/harnais.ts`). Le prompt système et les outils
       changent d'un message à l'autre (date, carnet, agents), ce qui invalide les réflexions précédentes ; le chat
       envoie `thinking.block_binding.prefix_mismatch_behavior: 'drop_block'` (beta
       `thinking-binding-controls-2026-08-01`). Faire écrire une note au premier message, puis vérifier que le deuxième
@@ -43,7 +43,8 @@ le lobby (sans session : redirection vers la connexion, API comprise), certifica
 
 - [ ] Ouvrir https://hive.fabienjegu.fr connecté au lobby et vérifier l'interface, puis saisir la clé API dans Réglages.
 - [ ] Copier `HIVE_VAULT_KEY` dans un gestionnaire de mots de passe (commande dans `deploy/README.md`).
-- [ ] Sauvegarde de `/data/hive.db` vers le Drive, comme `budget-sauvegarde`. Pas `registre-mcp.db` : c'est un cache
+- [ ] Sauvegarde de `/data/hive.db` et `/data/agents/` (les agents créés depuis le site) vers le Drive, comme
+      `budget-sauvegarde`. Pas `registre-mcp.db` : c'est un cache
       (environ 70 Mo) reconstruit chaque nuit.
 - [ ] Google OAuth en production : ajouter `https://hive.fabienjegu.fr/api/oauth/google/callback` aux URI de redirection
       de l'ID client (le retour de Google passe par le lobby : il faut être connecté au lobby dans ce navigateur).
@@ -88,12 +89,11 @@ le lobby (sans session : redirection vers la connexion, API comprise), certifica
 - [ ] Carnet : si un jour il compte des centaines de notes, une recherche par le sens (embeddings Voyage + Qdrant,
       comme le chat du lobby) à la place de la recherche par mot-clé de `carnet_chercher`.
 - [ ] Plafond de coût par agent ou par mois.
-- [ ] Créer un agent depuis l'interface (aujourd'hui : `npm run nouvel-agent`).
-- [ ] Un nouveau dossier d'agent n'est pris en compte qu'au redémarrage du serveur (automatique en local avec
-      `npm run dev`, redéploiement en production).
+- [ ] Convertir un agent créé sur le site en harnais sur mesure en une commande (aujourd'hui : `npm run nouveau-harnais`,
+      puis recréer l'agent avec ce harnais et recopier son rôle).
 
-Choix assumés (pas des oublis) : modifier le code depuis l'interface seulement en local (en production le code vient
-du dépôt) ; pas d'authentification dans l'application (en production, c'est le lobby qui protège).
+Choix assumés (pas des oublis) : modifier le code des harnais depuis l'interface seulement en local (en production le
+code vient du dépôt ; les agents, eux, sont des données modifiables partout) ; pas d'authentification dans l'application (en production, c'est le lobby qui protège).
 
 ## Agents à construire
 

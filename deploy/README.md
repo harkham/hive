@@ -31,4 +31,5 @@ ssh nipoji 'KUBECONFIG=~/.kube/config kubectl -n site logs deploy/hive --tail=50
 ssh nipoji 'KUBECONFIG=~/.kube/config kubectl -n site rollout restart deploy/hive'    # redémarrer
 ```
 
-Les données sont sur le volume `hive-data` (`/data`) : `hive.db` est à sauvegarder, `registre-mcp.db` est un cache.
+Les données sont sur le volume `hive-data` (`/data`) : `hive.db` et `agents/` (les agents, créés depuis le site) sont à
+sauvegarder, `registre-mcp.db` est un cache.

@@ -15,6 +15,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 # Node 24 exécute le TypeScript directement : pas de compilation, le code servi est celui du dépôt.
 COPY src src
+COPY harnais harnais
 COPY agents agents
 COPY --from=build /src/web/dist web/dist
 USER node

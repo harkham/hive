@@ -2,6 +2,7 @@ import { api } from './api';
 import { Icon, Logo, useData, useRoute, useTheme } from './lib';
 import { AgentPage } from './pages/Agent';
 import { AgentsPage } from './pages/Agents';
+import { NewAgentPage } from './pages/NewAgent';
 import { ApprovalsPage } from './pages/Approvals';
 import { ChatPage } from './pages/Chat';
 import { HistoryPage } from './pages/History';
@@ -18,7 +19,7 @@ export function App() {
 
   const nav = [
     { href: '#/chat', label: 'Chat', icon: 'chat', active: section === 'chat' },
-    { href: '#/', label: 'Agents', icon: 'agents', active: !section || section === 'agents' },
+    { href: '#/', label: 'Agents', icon: 'agents', active: !section || section === 'agents' || section === 'nouvel-agent' },
     { href: '#/validations', label: 'À valider', icon: 'approve', active: section === 'validations', count: overview?.pendingApprovals },
     { href: '#/carnet', label: 'Carnet', icon: 'notes', active: section === 'carnet' },
     { href: '#/outils', label: 'Outils', icon: 'tools', active: section === 'outils' },
@@ -28,6 +29,7 @@ export function App() {
 
   let page;
   if (section === 'agents' && param) page = <AgentPage id={param} tab={sub} overview={overview} />;
+  else if (section === 'nouvel-agent') page = <NewAgentPage />;
   else if (section === 'runs' && param) page = <RunPage id={Number(param)} />;
   else if (section === 'validations') page = <ApprovalsPage onChange={reload} />;
   else if (section === 'carnet') page = <NotesPage />;

@@ -8,13 +8,13 @@
   },
   "scripts": {
     "dev": "concurrently -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
-    "dev:api": "HIVE_EDITION_CODE=1 node --disable-warning=ExperimentalWarning --watch-path=src --watch-path=agents src/server.ts",
+    "dev:api": "HIVE_EDITION_CODE=1 node --disable-warning=ExperimentalWarning --watch-path=src --watch-path=harnais src/server.ts",
     "dev:web": "vite --config web/vite.config.ts",
     "build": "vite build --config web/vite.config.ts",
     "start": "node --disable-warning=ExperimentalWarning src/server.ts",
     "agent": "node --disable-warning=ExperimentalWarning src/cli.ts",
     "agent:debug": "node --disable-warning=ExperimentalWarning --inspect-brk src/cli.ts",
-    "nouvel-agent": "node --disable-warning=ExperimentalWarning scripts/nouvel-agent.ts",
+    "nouveau-harnais": "node --disable-warning=ExperimentalWarning scripts/nouveau-harnais.ts",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p web",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\""
   },

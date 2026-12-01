@@ -1,5 +1,5 @@
-// Tout ce dont un agent (agents/<id>/agent.ts) ou un outil (src/tools/*.ts) a besoin, au même endroit.
-import type { AgentDef, AnyTool, BetaMessage, BetaToolUnion, ToolDef } from './core/types.ts';
+// Tout ce dont un harnais (harnais/<id>/harnais.ts) ou un outil (src/tools/*.ts) a besoin, au même endroit.
+import type { AnyTool, BetaMessage, BetaToolUnion, HarnessDef, ToolDef } from './core/types.ts';
 import { z } from 'zod';
 
 export { z } from 'zod';
@@ -7,6 +7,7 @@ export { ToolContent } from './core/tools.ts';
 export type {
   AgentContext,
   AgentDef,
+  HarnessDef,
   BetaContentBlock,
   BetaMessage,
   BetaMessageParam,
@@ -21,7 +22,7 @@ export type {
   ToolDef,
 } from './core/types.ts';
 
-export const defineAgent = (def: AgentDef): AgentDef => def;
+export const defineHarness = (def: HarnessDef): HarnessDef => def;
 
 export const defineTool = <S extends z.ZodObject>(def: ToolDef<S>): ToolDef<S> => def;
 

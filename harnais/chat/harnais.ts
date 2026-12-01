@@ -1,29 +1,31 @@
 /**
- * Harnais de « Hive », le chat principal.
+ * Harnais « chat » : celui de Hive, l'agent de la page Chat.
  *
- * Ce fichier t'appartient : run() ci-dessous est toute la logique de l'agent, sans rien de caché.
+ * Ce fichier t'appartient : run() ci-dessous est toute la logique, sans rien de caché. Le nom, la description et le
+ * rôle viennent de l'agent qui l'utilise (data/agents/hive/).
  *
  * Il discute avec toi depuis la page Chat : chaque message que tu envoies est une exécution, qui reçoit
  * l'historique de la conversation (ctx.conversation). Il répond lui-même quand il le peut (carnet, web) et confie
  * le reste à tes autres agents : chacun est un outil (agent_depenses…), et chaque tâche confiée est une exécution
  * de cet agent, visible dans l'Historique.
  *
- * - instructions.md : son rôle, relu à chaque message.
+ * - instructions.md (dans le dossier de l'agent) : son rôle, relu à chaque message.
  * - Lancé hors du chat (onglet Lancer, terminal), il répond à la tâche sans historique.
  */
-import { defineAgent, textOf, type BetaMessage, type BetaMessageParam, type BetaTextBlockParam } from '../../src/sdk.ts';
+import { defineHarness, textOf, type BetaMessage, type BetaMessageParam, type BetaTextBlockParam } from '../../src/sdk.ts';
 import { agentTools } from '../../src/tools/agents.ts';
 import { carnetTools } from '../../src/tools/carnet.ts';
 import { webTools } from '../../src/tools/web.ts';
 
 const MAX_TOURS = 20;
 
-export default defineAgent({
-  name: 'Hive',
+export default defineHarness({
+  name: 'Chat',
   description:
-    'Ton assistant principal, dans la page Chat : répond à tes questions avec le carnet et le web, et confie les tâches à tes autres agents.',
+    'Une conversation : garde l’historique du chat, répond avec le carnet et le web, et confie des tâches aux autres agents.',
   // Une fonction plutôt qu'une liste : les autres agents sont relus à chaque message, un nouvel agent apparaît tout seul.
-  tools: () => [...carnetTools, ...webTools, ...agentTools({ except: ['hive'] })],
+  // (La plateforme retire l'outil qui confierait une tâche à l'agent lui-même.)
+  tools: () => [...carnetTools, ...webTools, ...agentTools()],
   defaults: {
     model: 'claude-opus-5-5',
     effort: 'medium',

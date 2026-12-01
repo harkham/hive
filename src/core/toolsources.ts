@@ -1,5 +1,5 @@
 // Les sources d'outils (paquets intégrés + serveurs MCP) et les outils effectifs d'un agent :
-// ceux déclarés dans son agent.ts, plus ceux activés pour lui dans l'interface (table agent_tools).
+// ceux déclarés dans son harnais, plus ceux activés pour lui dans l'interface (table agent_tools).
 import { z } from 'zod';
 import { getPack, packs } from '../tools/packs.ts';
 import { db } from './db.ts';

@@ -1,4 +1,4 @@
-// Routes HTTP du chat : les conversations avec l'agent principal (agents/hive). Chaque message envoyé lance une
+// Routes HTTP du chat : les conversations avec l'agent principal (hive, harnais « chat »). Chaque message envoyé lance une
 // exécution de cet agent ; l'interface interroge la conversation pendant qu'il travaille pour afficher ce qu'il fait.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -78,7 +78,7 @@ function messageView(run: Run) {
 export async function registerChatApi(app: FastifyInstance): Promise<void> {
   const chatAgent = () => {
     const agent = getAgent(CHAT_AGENT);
-    if (!agent?.def) throw httpError(404, `L'agent du chat (agents/${CHAT_AGENT}) est introuvable ou en erreur.`);
+    if (!agent?.def) throw httpError(404, `L'agent du chat (data/agents/${CHAT_AGENT}) est introuvable ou en erreur.`);
     return { id: agent.id, name: agent.def.name };
   };
 

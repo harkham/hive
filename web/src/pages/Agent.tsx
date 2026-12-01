@@ -46,13 +46,19 @@ export function AgentPage({ id, tab: tabParam, overview }: { id: string; tab?: s
           </a>
           <h1>{agent.name}</h1>
           <p className="lead">{agent.description}</p>
+          {agent.harnessName && (
+            <p className="muted small">
+              Harnais : <strong>{agent.harnessName}</strong> (<code>harnais/{agent.harness}/harnais.ts</code>)
+            </p>
+          )}
         </div>
       </header>
 
       {agent.error && (
         <div className="error-box">
-          <strong>Cet agent ne se charge pas.</strong> Corrige <code>agents/{agent.id}/agent.ts</code> :
+          <strong>Cet agent ne se charge pas.</strong> Vérifie <code>data/agents/{agent.id}/agent.json</code> et son harnais :
           <pre>{agent.error}</pre>
+          <DeleteAgent agent={agent} />
         </div>
       )}
 
@@ -66,7 +72,12 @@ export function AgentPage({ id, tab: tabParam, overview }: { id: string; tab?: s
 
       {tab === 'lancer' && !agent.error && <LaunchTab agent={agent} />}
       {(tab === 'code' || agent.error) && <CodeTab agent={agent} />}
-      {tab === 'reglages' && !agent.error && <SettingsTab agent={agent} models={overview?.models ?? []} onSaved={reload} />}
+      {tab === 'reglages' && !agent.error && (
+        <>
+          <SettingsTab agent={agent} models={overview?.models ?? []} onSaved={reload} />
+          <IdentityPanel agent={agent} onSaved={reload} />
+        </>
+      )}
       {tab === 'outils' && !agent.error && <ToolsTab agent={agent} />}
       {tab === 'etat' && !agent.error && <StateTab agent={agent} />}
     </>
@@ -174,7 +185,7 @@ export function RunsTable({ runs, showAgent }: { runs: import('../api').Run[]; s
 }
 
 function CodeTab({ agent }: { agent: AgentDetail }) {
-  const [file, setFile] = useState(agent.files[0] ?? 'agent.ts');
+  const [file, setFile] = useState(agent.files[0] ?? 'instructions.md');
   const { data, error, reload } = useData(() => api.file(agent.id, file), [agent.id, file]);
   const [draft, setDraft] = useState<string>();
   const [message, setMessage] = useState<string>();
@@ -218,6 +229,11 @@ function CodeTab({ agent }: { agent: AgentDetail }) {
       </div>
       {message && <p className="notice">{message}</p>}
       <ErrorBox message={error} />
+      <p className="muted small">
+        {file === 'harnais.ts'
+          ? `La boucle de l’agent, partagée par tous les agents qui ont choisi le harnais « ${agent.harnessName} » : la modifier change leur comportement à tous.`
+          : 'Son rôle, relu à chaque exécution : une modification compte dès la suivante.'}
+      </p>
       {draft !== undefined ? (
         <textarea className="editor" value={draft} onChange={(e) => setDraft(e.target.value)} spellCheck={false} />
       ) : (
@@ -229,8 +245,9 @@ function CodeTab({ agent }: { agent: AgentDetail }) {
 npm run agent:debug -- ${agent.id} "une tâche"         # attend le débogueur (port 9229)`}</pre>
         <p className="muted">
           Dans WebStorm : Run → Attach to Node.js/Chrome (port 9229), ou une configuration Node.js qui lance <code>src/cli.ts</code>{' '}
-          avec les arguments <code>{agent.id} "une tâche"</code>. Pose un point d’arrêt dans <code>agents/{agent.id}/agent.ts</code>.
-          {!data?.editable && ' Ici, le code est en lecture seule : il vient du dépôt, modifie-le sur ton Mac puis redéploie.'}
+          avec les arguments <code>{agent.id} "une tâche"</code>. Pose un point d’arrêt dans{' '}
+          <code>harnais/{agent.harness}/harnais.ts</code>.
+          {file === 'harnais.ts' && !data?.editable && ' Ici, le code est en lecture seule : il vient du dépôt, modifie-le sur ton Mac puis redéploie.'}
         </p>
       </Fold>
     </section>
@@ -340,6 +357,89 @@ function SettingsTab({ agent, models, onSaved }: { agent: AgentDetail; models: s
   );
 }
 
+/** Nom et description (ce que lit Hive pour lui confier une tâche), et la suppression de l'agent. */
+function IdentityPanel({ agent, onSaved }: { agent: AgentDetail; onSaved: () => void }) {
+  const [name, setName] = useState(agent.name);
+  const [description, setDescription] = useState(agent.description);
+  const [message, setMessage] = useState<string>();
+
+  async function save() {
+    try {
+      await api.updateAgent(agent.id, { name, description });
+      setMessage('Enregistré.');
+      onSaved();
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  return (
+    <section className="panel form">
+      <h2>Identité</h2>
+      <label className="field">
+        <span>Nom</span>
+        <input value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label className="field">
+        <span>Description</span>
+        <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+        <small>Ce que lit Hive pour décider de lui confier une tâche.</small>
+      </label>
+      <div className="row">
+        <button className="primary" onClick={save} disabled={!name.trim() || !description.trim()}>
+          Enregistrer
+        </button>
+        {message && <span className="muted">{message}</span>}
+      </div>
+      <DeleteAgent agent={agent} />
+    </section>
+  );
+}
+
+/** Supprimer l'agent, après confirmation dans la page. Hive, l'agent du chat, ne se supprime pas. */
+function DeleteAgent({ agent }: { agent: AgentDetail }) {
+  const [confirm, setConfirm] = useState(false);
+  const [error, setError] = useState<string>();
+  if (agent.id === 'hive') return null;
+
+  async function remove() {
+    try {
+      await api.deleteAgent(agent.id);
+      go('/');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  return (
+    <div className="field">
+      {confirm ? (
+        <>
+          <span>
+            Supprimer <strong>{agent.name}</strong> ? Son dossier, ses réglages, ses outils, son état et le ciblage des notes qui lui étaient
+            destinées sont effacés. Ses exécutions restent dans l’Historique.
+          </span>
+          <div className="row">
+            <button className="danger" onClick={remove}>
+              Confirmer la suppression
+            </button>
+            <button className="ghost" onClick={() => setConfirm(false)}>
+              Annuler
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="row">
+          <button className="ghost" onClick={() => setConfirm(true)}>
+            Supprimer cet agent
+          </button>
+        </div>
+      )}
+      <ErrorBox message={error} />
+    </div>
+  );
+}
+
 function ToolsTab({ agent }: { agent: AgentDetail }) {
   const { data, error, reload } = useData(() => toolsApi.agentTools(agent.id), [agent.id]);
   const [chosen, setChosen] = useState<Record<string, Access>>();
@@ -386,7 +486,7 @@ function ToolsTab({ agent }: { agent: AgentDetail }) {
     <section>
       <h2 className="section-title first">Dans le harnais</h2>
       <p className="muted intro">
-        Déclarés dans <code>agents/{agent.id}/agent.ts</code> : toujours disponibles. Leur niveau d’accès vient du code, et tu peux le
+        Déclarés dans son harnais (<code>harnais/{agent.harness}/harnais.ts</code>) : toujours disponibles. Leur niveau d’accès vient du code, et tu peux le
         changer ici.
       </p>
       <div className="panel source-tools">

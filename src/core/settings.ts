@@ -1,5 +1,5 @@
 // Réglages modifiables depuis l'interface. Tant qu'un agent n'a jamais été réglé, ses valeurs par défaut
-// (defaults dans agent.ts) s'appliquent ; ensuite la base fait foi.
+// (defaults du harnais, et la tâche de agent.json) s'appliquent ; ensuite la base fait foi.
 import { db, now } from './db.ts';
 import type { ReadyAgent } from './registry.ts';
 import type { AgentSettings, Effort } from './types.ts';

@@ -1,27 +1,30 @@
 /**
- * Harnais de l'agent « NOM_AGENT ».
+ * Harnais « modèle » : la boucle standard d'un agent.
  *
- * Ce fichier t'appartient : run() ci-dessous est toute la logique de l'agent, sans rien de caché.
+ * Ce fichier t'appartient : run() ci-dessous est toute la logique, sans rien de caché.
  * La plateforme fournit seulement le contexte `ctx` (appel à Claude enregistré, outils, carnet, état, journal).
+ * Il est partagé : chaque agent qui l'a choisi (Carnet, ceux créés sur le site) tourne avec lui, avec son propre nom,
+ * sa description et son rôle (data/agents/<id>/). Le modifier change le comportement de tous ces agents.
+ * Pour une boucle sur mesure : `npm run nouveau-harnais -- <id> "<Nom>"` en fait une copie, à choisir pour un agent.
  *
- * - instructions.md : le rôle de l'agent, relu à chaque exécution (pas besoin de redémarrer).
- * - Déboguer : `npm run agent:debug -- ID_AGENT "tâche"`, puis attache le débogueur et pose un point d'arrêt ici.
+ * - instructions.md (dans le dossier de l'agent) : son rôle, relu à chaque exécution (pas besoin de redémarrer).
+ * - Déboguer : `npm run agent:debug -- carnet "tâche"`, puis attache le débogueur et pose un point d'arrêt ici.
  *   Ou dans l'interface : chaque exécution montre la requête exacte envoyée à Claude et sa réponse.
- * - Tester sans risque : case « Simulation » dans l'interface, ou `npm run agent -- ID_AGENT --simulation "…"`.
+ * - Tester sans risque : case « Simulation » dans l'interface, ou `npm run agent -- carnet --simulation "…"`.
  */
-import { defineAgent, textOf, type BetaMessageParam, type BetaTextBlockParam } from '../../src/sdk.ts';
+import { defineHarness, textOf, type BetaMessageParam, type BetaTextBlockParam } from '../../src/sdk.ts';
 import { carnetTools } from '../../src/tools/carnet.ts';
 
 const MAX_TOURS = 15;
 
-export default defineAgent({
-  name: 'NOM_AGENT',
-  description: 'DESCRIPTION_AGENT',
+export default defineHarness({
+  name: 'Modèle',
+  description: 'La boucle standard : le rôle et le carnet dans le prompt, les outils de l’agent, jusqu’à 15 tours.',
   tools: [...carnetTools],
   defaults: {
     model: 'claude-opus-5-5',
     effort: 'medium',
-    task: 'TÂCHE_PAR_DÉFAUT',
+    task: 'Fais ton travail habituel.',
     schedule: null, // ex. '0 8 * * *' : tous les jours à 8 h (à activer dans Réglages)
   },
 

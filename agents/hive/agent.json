@@ -1,0 +1,6 @@
+{
+  "name": "Hive",
+  "description": "Ton assistant principal, dans la page Chat : répond à tes questions avec le carnet et le web, et confie les tâches à tes autres agents.",
+  "harness": "chat",
+  "task": "Présente-toi en quelques lignes : ce que tu sais faire et les agents à qui tu peux confier des tâches."
+}

@@ -8,7 +8,24 @@ import { countPendingApprovals, listApprovals, type Approval } from './core/appr
 import { MODELS } from './core/cost.ts';
 import { listEvents } from './core/journal.ts';
 import { createNote, deleteNote, getNote, listNotes, updateNote } from './core/notes.ts';
-import { agentFilePath, agentFiles, declaredTools, getAgent, getReadyAgent, listAgents, type LoadedAgent, type ReadyAgent } from './core/registry.ts';
+import { CHAT_AGENT } from './api-chat.ts';
+import {
+  agentFilePath,
+  agentFiles,
+  createAgent,
+  declaredTools,
+  deleteAgent,
+  getAgent,
+  getReadyAgent,
+  harnessName,
+  isCode,
+  listAgents,
+  listHarnesses,
+  roleTemplate,
+  updateAgent,
+  type LoadedAgent,
+  type ReadyAgent,
+} from './core/registry.ts';
 import { acceptApproval, cancelRun, isAgentRunning, rejectApproval, startRun } from './core/runner.ts';
 import { getRun, lastRun, listRuns, stats } from './core/runs.ts';
 import { nextRunOf, previewSchedule, refreshSchedules } from './core/scheduler.ts';
@@ -20,11 +37,13 @@ const Id = z.object({ id: z.coerce.number().int() });
 const AgentParam = z.object({ id: z.string() });
 
 function summary(agent: LoadedAgent) {
-  if (!agent.def) return { id: agent.id, name: agent.id, description: '', error: agent.error ?? 'Erreur inconnue' };
+  const harness = { harness: agent.harness, harnessName: harnessName(agent.harness) };
+  if (!agent.def) return { id: agent.id, name: agent.id, description: '', ...harness, error: agent.error ?? 'Erreur inconnue' };
   return {
     id: agent.id,
     name: agent.def.name,
     description: agent.def.description,
+    ...harness,
     settings: getSettings(agent as ReadyAgent),
     running: isAgentRunning(agent.id),
     lastRun: lastRun(agent.id) ?? null,
@@ -56,8 +75,40 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     return { ok: true };
   });
 
-  // ---- Agents
+  // ---- Agents : des données (data/agents/<id>/), créées, modifiées et supprimées ici, sans redémarrage.
   app.get('/api/agents', async () => listAgents().map(summary));
+
+  app.get('/api/harnais', async () => ({ harnesses: listHarnesses(), roleTemplate: roleTemplate() }));
+
+  app.post('/api/agents', async (req) => {
+    const input = z
+      .object({
+        id: z.string().trim(),
+        name: z.string().trim().min(1),
+        description: z.string().trim().min(1),
+        harness: z.string(),
+        instructions: z.string().trim().min(1),
+      })
+      .parse(req.body);
+    const agent = await createAgent(input);
+    refreshSchedules();
+    return summary(agent);
+  });
+
+  app.put('/api/agents/:id', async (req) => {
+    const { id } = AgentParam.parse(req.params);
+    const patch = z.object({ name: z.string().trim().min(1), description: z.string().trim().min(1) }).partial().parse(req.body);
+    return summary(await updateAgent(id, patch));
+  });
+
+  app.delete('/api/agents/:id', async (req) => {
+    const { id } = AgentParam.parse(req.params);
+    if (id === CHAT_AGENT) throw badRequest('Hive est l’agent de la page Chat : il ne peut pas être supprimé.');
+    if (isAgentRunning(id)) throw badRequest('Cet agent est en train de travailler : arrête-le ou attends la fin.');
+    await deleteAgent(id);
+    refreshSchedules();
+    return { ok: true };
+  });
 
   app.get('/api/agents/:id', async (req) => {
     const { id } = AgentParam.parse(req.params);
@@ -75,18 +126,19 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     const { id, name } = z.object({ id: z.string(), name: z.string() }).parse(req.params);
     const agent = getAgent(id);
     if (!agent) throw notFound(`Agent inconnu : ${id}`);
-    return { name, content: fs.readFileSync(agentFilePath(agent, name), 'utf8'), editable: config.sourceEditing };
+    return { name, content: fs.readFileSync(agentFilePath(agent, name), 'utf8'), editable: !isCode(name) || config.sourceEditing };
   });
 
   app.put('/api/agents/:id/files/:name', async (req) => {
-    if (!config.sourceEditing) throw forbidden('Modification du code désactivée ici : modifie le fichier dans le dépôt puis redéploie.');
     const { id, name } = z.object({ id: z.string(), name: z.string() }).parse(req.params);
+    // Le rôle de l'agent est une donnée : modifiable partout. Le code du harnais vient du dépôt : seulement en local.
+    if (isCode(name) && !config.sourceEditing) throw forbidden('Modification du code désactivée ici : modifie le harnais dans le dépôt puis redéploie.');
     const { content } = z.object({ content: z.string() }).parse(req.body);
     const agent = getAgent(id);
     if (!agent) throw notFound(`Agent inconnu : ${id}`);
     fs.writeFileSync(agentFilePath(agent, name), content);
-    // En local, node --watch redémarre le serveur quand un .ts change ; instructions.md est relu à chaque exécution.
-    return { ok: true, restart: name.endsWith('.ts') };
+    // En local, node --watch redémarre le serveur quand un harnais change ; instructions.md est relu à chaque exécution.
+    return { ok: true, restart: isCode(name) };
   });
 
   app.put('/api/agents/:id/settings', async (req) => {

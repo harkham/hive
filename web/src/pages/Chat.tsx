@@ -1,4 +1,4 @@
-// Le chat principal : tu parles à Hive (agents/hive), qui répond avec le carnet et le web et confie le reste à tes
+// Le chat principal : tu parles à Hive (agent « hive », harnais « chat »), qui répond avec le carnet et le web et confie le reste à tes
 // agents. Chaque message est une exécution (lien « Journal ») ; les tâches confiées apparaissent sous la réponse.
 import { useEffect, useRef, useState } from 'react';
 import { api, chatApi, type ChatMessage, type ConversationDetail, type Overview } from '../api';

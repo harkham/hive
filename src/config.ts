@@ -10,12 +10,19 @@ const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const envFile = path.join(rootDir, '.env');
 if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 
+const dataDir = path.resolve(rootDir, process.env.DATA_DIR ?? 'data');
+
 export const config = {
   rootDir,
   port: Number(process.env.PORT ?? 3000),
   host: process.env.HOST ?? '127.0.0.1',
-  dataDir: path.resolve(rootDir, process.env.DATA_DIR ?? 'data'),
-  agentsDir: path.join(rootDir, 'agents'),
+  dataDir,
+  // Les harnais : le code des agents, dans le dépôt.
+  harnessDir: path.join(rootDir, 'harnais'),
+  // Les agents : des données (agent.json, instructions.md), créés et modifiés depuis l'interface.
+  agentsDir: path.join(dataDir, 'agents'),
+  // Les agents livrés avec Hive (Hive, Carnet), copiés dans agentsDir au premier démarrage.
+  seedAgentsDir: path.join(rootDir, 'agents'),
   webDist: path.join(rootDir, 'web', 'dist'),
   timezone: process.env.FUSEAU ?? 'Europe/Paris',
   // Adresse publique de l'interface : sert de base aux redirections OAuth (Google Drive).

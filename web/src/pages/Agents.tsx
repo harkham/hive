@@ -23,6 +23,9 @@ export function AgentsPage({ overview }: { overview?: Overview }) {
           <h1>Agents</h1>
           <p className="lead">Ils tournent sur ton serveur, chacun avec son rôle, ses outils et ce que tu leur as appris dans le carnet.</p>
         </div>
+        <a className="button primary" href="#/nouvel-agent">
+          Nouvel agent
+        </a>
       </header>
       <ErrorBox message={error} />
 
@@ -93,8 +96,11 @@ export function AgentsPage({ overview }: { overview?: Overview }) {
       {agents?.length === 0 && (
         <div className="empty-state hex-field">
           <h2>Aucun agent pour l’instant</h2>
-          <p>Crée le premier depuis le dossier du projet :</p>
-          <pre className="code">npm run nouvel-agent -- mon-agent "Mon agent"</pre>
+          <p>
+            <a className="button primary" href="#/nouvel-agent">
+              Créer le premier
+            </a>
+          </p>
         </div>
       )}
     </>

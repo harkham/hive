@@ -1,5 +1,6 @@
-// Les contrats entre la plateforme et les agents. Un agent = un dossier agents/<id>/ avec un agent.ts qui
-// exporte defineAgent({...}). Sa méthode run(ctx) est le harnais : la boucle qui parle à Claude.
+// Les contrats entre la plateforme, les harnais et les agents. Un harnais = harnais/<id>/harnais.ts dans le dépôt, qui
+// exporte defineHarness({...}) : sa méthode run(ctx) est la boucle qui parle à Claude. Un agent = un dossier de
+// données data/agents/<id>/ (agent.json, instructions.md) qui choisit son harnais.
 import type Anthropic from '@anthropic-ai/sdk';
 import type { z } from 'zod';
 
@@ -73,7 +74,8 @@ export interface AgentSettings {
   task: string;
 }
 
-export interface AgentDef {
+/** Un harnais : sa boucle (run) et ses outils de base. Son nom et sa description sont montrés quand on le choisit. */
+export interface HarnessDef {
   name: string;
   description: string;
   /**
@@ -83,9 +85,15 @@ export interface AgentDef {
   tools: AnyTool[] | (() => AnyTool[]);
   /** Valeurs de départ ; l'interface (Réglages) peut les remplacer. */
   defaults: { model: string; effort: Effort; task: string; schedule?: string | null };
-  /** Le harnais. Ce qu'il renvoie devient le résultat de l'exécution. */
+  /** La boucle. Ce qu'elle renvoie devient le résultat de l'exécution. */
   run(ctx: AgentContext): Promise<string | void>;
 }
+
+/**
+ * Un agent prêt à tourner : son harnais, avec le nom, la description (ce que lit Hive pour lui confier une tâche) et la
+ * tâche par défaut de l'agent (agent.json).
+ */
+export type AgentDef = HarnessDef;
 
 export interface Note {
   id: number;
