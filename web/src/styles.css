@@ -2056,35 +2056,77 @@ a.button.primary:hover {
 .chat-meta a.badge {
   text-decoration: none;
 }
+.chat-bar,
+.chat-list-foot,
+.chat-recent {
+  display: none; /* téléphone seulement : sur ordinateur, la liste des conversations est à gauche */
+}
+/* Une nouvelle conversation : une invitation, les conversations à reprendre, les agents repliés. */
 .chat-welcome {
-  padding: 4px 0 28px;
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 8px 0 28px;
 }
 .chat-welcome h2 {
-  margin: 14px 0 6px;
+  margin: 8px 0 0;
+  font-size: 1.45rem;
+  letter-spacing: -0.02em;
 }
 .chat-welcome p {
-  max-width: 62ch;
+  max-width: 52ch;
+  margin: 0;
   color: var(--muted);
 }
+.chat-recent h3 {
+  margin: 0 0 2px;
+  color: var(--faint);
+  font-size: 13px;
+  font-weight: 600;
+}
+.chat-recent a {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+}
+.chat-recent a span {
+  overflow: hidden;
+  font-weight: 560;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chat-recent a small {
+  flex: none;
+  color: var(--faint);
+  font-size: 12px;
+}
 .chat-agents {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.chat-agents summary {
+  color: var(--faint);
+  cursor: pointer;
+}
+.chat-agents ul {
   display: grid;
-  gap: 8px;
-  margin: 14px 0 0;
+  gap: 6px;
+  max-width: 62ch;
+  margin: 10px 0 0;
   padding: 0;
   list-style: none;
 }
-.chat-agents li {
-  display: grid;
-  gap: 2px;
-  max-width: 62ch;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-}
-.chat-agents span {
-  color: var(--muted);
-  font-size: 13.5px;
+.chat-agents strong {
+  color: var(--ink);
+  font-weight: 620;
 }
 /* La zone de saisie reste en bas de l'écran pendant qu'on lit. */
 .chat-composer {
@@ -2246,28 +2288,131 @@ a.button.primary:hover {
   font-size: 12.5px;
 }
 
+@media (pointer: coarse) {
+  .chat-composer-hint {
+    display: none; /* « Entrée pour envoyer » ne veut rien dire au doigt */
+  }
+}
+/* Téléphone : un vrai chat. Pas d'en-tête de page, une barre fine (conversations, titre, nouvelle), la conversation,
+   et la saisie en bas, sous le pouce. À l'ouverture de l'app, tout est visible d'un coup d'œil. */
 @media (max-width: 860px) {
-  .chat {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+  .sidebar {
+    scrollbar-width: none;
   }
-  .chat-list {
-    position: static;
-    display: flex;
-    gap: 6px;
-    max-height: none;
-    overflow-x: auto;
-  }
-  .chat-list a {
-    flex: none;
-    max-width: 210px;
-    border: 1px solid var(--line);
-  }
-  .chat-list-when {
+  .sidebar::-webkit-scrollbar {
     display: none;
   }
+  /* La page du chat remplit exactement l'écran sous la navigation : la saisie reste en bas, sans défilement de trop. */
+  .layout:has(.chat-page) {
+    min-height: 100dvh;
+  }
+  .main:has(> .chat-page) {
+    display: flex;
+    flex-direction: column;
+    padding: 0 16px;
+  }
+  .chat-page {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+  .chat-page-head,
+  .chat-thread-head {
+    display: none;
+  }
+  .chat-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 -8px;
+    padding: 8px 0 4px;
+  }
+  .chat-bar button,
+  .chat-bar a.button {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+  .chat-bar-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-stretch: 110%;
+    font-weight: 640;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .chat {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .chat-list {
+    display: none;
+  }
+  .chat.list-open .chat-list {
+    position: static;
+    display: grid;
+    max-height: 60vh;
+    margin-bottom: 12px;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+  .chat.list-open .chat-list a {
+    padding: 10px 12px;
+  }
+  .chat-list-foot {
+    display: block;
+    margin-top: 6px;
+    padding: 8px 6px 2px;
+    border-top: 1px solid var(--line);
+  }
+  .chat-thread {
+    flex: 1;
+    min-height: 0;
+  }
+  .chat-welcome {
+    justify-items: center;
+    padding: 9vh 0 24px;
+    text-align: center;
+  }
+  .chat-welcome p {
+    max-width: 34ch;
+  }
+  .chat-recent {
+    display: grid;
+    gap: 8px;
+    width: 100%;
+    margin-top: 18px;
+    text-align: left;
+  }
+  .chat-agents {
+    width: 100%;
+    margin-top: 10px;
+  }
+  .chat-agents ul {
+    text-align: left;
+  }
+  .chat-messages {
+    gap: 34px;
+    padding-top: 10px;
+  }
   .chat-you {
-    max-width: 90%;
+    max-width: 85%;
+  }
+  .chat-composer {
+    padding: 14px 0 calc(10px + env(safe-area-inset-bottom));
+  }
+  .chat-composer-box textarea {
+    font-size: 16px;
+  }
+  .chat-composer-hint {
+    display: none;
   }
 }
 
