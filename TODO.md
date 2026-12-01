@@ -36,9 +36,10 @@ Tests : `npm test` (63 tests : faux Claude, vrai serveur MCP local, Google, regi
       `runalyze__get_activities` à 40 s d'écart ont donné exactement le même résultat (la comparaison du résultat
       entier convient), mais aucune vérification planifiée n'a encore tourné sur Runalyze.
 - [ ] **Conversation vocale sur un vrai téléphone** : testée avec un micro et une voix imités (boucle écoute → envoi →
-      lecture → écoute, Interrompre, Terminer, arrêt après trois silences). À vérifier dans Chrome Android : la
-      permission du micro, la voix française, la lecture d'une réponse qui arrive plusieurs secondes après l'appui,
-      et l'écran qui reste allumé.
+      lecture → écoute, Interrompre, Terminer, arrêt après trois silences). Piper vérifié pour de vrai sur nipoji
+      (0,5 s pour une phrase avec Siwis) et dans le navigateur (son reçu et joué, repli sur la voix de l'appareil s'il
+      ne répond pas). À vérifier dans Chrome Android : la permission du micro, la lecture d'une réponse Piper qui
+      arrive plusieurs secondes après l'appui, et l'écran qui reste allumé.
 - [ ] **Sauvegarde : une vraie restauration** : l'envoi, la rotation et le déchiffrement sont testés (Google simulé),
       et un envoi réel dans le dossier choisi a été vérifié. Restaurer une fois une sauvegarde sur une copie de Hive
       (en local) pour valider la marche à suivre du README.

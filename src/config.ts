@@ -30,4 +30,6 @@ export const config = {
   // Modifier le code des agents depuis l'interface : seulement en local (npm run dev).
   // Sur le serveur, le code vient du dépôt et une modification faite dans le conteneur serait perdue au redéploiement.
   sourceEditing: process.env.HIVE_EDITION_CODE === '1',
+  // Piper, la voix neuronale de la conversation vocale (deploy/piper) ; sans elle, les voix de l'appareil.
+  piperUrl: process.env.PIPER_URL?.replace(/\/$/, '') || null,
 };

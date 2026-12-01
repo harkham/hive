@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { backupApi, pushApi, settingsApi, type PushTopic } from '../api';
 import { ago, dateTime, ErrorBox, useData } from '../lib';
 import { currentSubscription, deviceIdOf, deviceLabel, pushSupported, subscribe, useInstall } from '../push';
-import { useFrenchVoices, useVoicePrefs, VoiceFields, voiceSummary } from '../voice';
+import { useFrenchVoices, usePiperVoices, useVoicePrefs, VoiceFields, voiceSummary } from '../voice';
 
 /** La clé active, en une ligne. */
 const KEY_INFO = {
@@ -206,11 +206,12 @@ function BackupRow() {
 /** La voix de la conversation vocale (pour cet appareil). */
 function VoiceRow() {
   const voices = useFrenchVoices();
+  const piper = usePiperVoices();
   const [prefs, update] = useVoicePrefs();
-  if (typeof window.speechSynthesis === 'undefined') return null;
+  if (typeof window.speechSynthesis === 'undefined' && piper.length === 0) return null;
   return (
-    <SettingRow id="reglage-voix" state="neutre" name="Voix" info={voiceSummary(prefs, voices)}>
-      <VoiceFields prefs={prefs} voices={voices} onChange={update} />
+    <SettingRow id="reglage-voix" state="neutre" name="Voix" info={voiceSummary(prefs, voices, piper)}>
+      <VoiceFields prefs={prefs} voices={voices} piper={piper} onChange={update} />
     </SettingRow>
   );
 }

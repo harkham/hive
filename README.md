@@ -243,11 +243,14 @@ son harnais est lisible et modifiable, son rôle se modifie sur sa page.
   reconnaissance (Google) ; le bouton n'apparaît pas dans les navigateurs qui n'ont pas la dictée (Firefox).
 - **En conversation vocale** (bouton à côté du micro) : tu parles, ta phrase part toute seule à la pause, Hive répond
   en quelques phrases parlées (consigne ajoutée à ton message, `VOICE_NOTE` dans `src/api-chat.ts`), sa réponse est
-  lue par la voix française du navigateur, puis il t'écoute de nouveau. Contrairement à la dictée, rien n'attend
-  « Envoyer » : ce qui a été entendu s'affiche tout de suite, et part tel quel. Un toucher sur l'alvéole coupe la
-  lecture ; trois silences de suite, « Terminer » ou l'app en arrière-plan arrêtent tout. La voix (parmi celles de
-  l'appareil) et la vitesse se choisissent dans Réglages, pour chaque appareil. Gratuit (Web Speech API du
-  navigateur, `web/src/voice.tsx`), mais aussi lent qu'une réponse écrite de Hive.
+  lue à voix haute, puis il t'écoute de nouveau. Contrairement à la dictée, rien n'attend « Envoyer » : ce qui a été
+  entendu s'affiche tout de suite, et part tel quel. Un toucher sur l'alvéole coupe la lecture ; trois silences de
+  suite, « Terminer » ou l'app en arrière-plan arrêtent tout. Gratuit, mais aussi lent qu'une réponse écrite de Hive.
+- **La voix qui lit** : par défaut **Piper**, une voix neuronale qui tourne sur ton serveur (`deploy/piper`, voix
+  françaises Siwis et Tom) : Hive lui relaie chaque phrase (`src/api-voice.ts`, `PIPER_URL`) et le navigateur joue le
+  son, la phrase suivante se préparant pendant la lecture. Rien ne part ailleurs. Sans Piper (en local, ou s'il ne
+  répond pas), la voix française de l'appareil prend le relais (synthèse du navigateur). La voix et la vitesse se
+  choisissent dans Réglages, pour chaque appareil (`web/src/voice.tsx`).
 - **Des fichiers joints** : glisse-les sur la page ou choisis-les avec le trombone (images JPEG, PNG, GIF, WebP,
   PDF, fichiers texte : txt, md, csv, json… ; 10 fichiers et 20 Mo au plus par message). Ils sont envoyés une fois à
   l'API Files d'Anthropic, et le message les cite par leur `file_id` (`ctx.attachments` dans le harnais) : la

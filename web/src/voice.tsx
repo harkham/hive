@@ -34,9 +34,13 @@ export const DICTATION_ERRORS: Record<string, string> = {
 /** La conversation vocale a besoin d'entendre (reconnaissance) et de parler (synthèse). */
 export const voiceSupported = !!SpeechRecognitionApi && typeof window.speechSynthesis !== 'undefined';
 
-// ---- La voix qui lit : choisie parmi celles de l'appareil, avec sa vitesse (Réglages), gardée dans ce navigateur.
+// ---- La voix qui lit : Piper (la voix neuronale du serveur) ou une voix de l'appareil, avec sa vitesse (Réglages),
+// gardée dans ce navigateur.
 export interface VoicePrefs {
-  /** voiceURI d'une voix de l'appareil ; null : la voix française par défaut du système. */
+  /**
+   * « piper:<voix> » pour une voix du serveur, le voiceURI d'une voix de l'appareil, ou null : la voix par défaut (Siwis,
+   * du serveur, s'il répond ; sinon la voix française de l'appareil).
+   */
   voiceURI: string | null;
   /** 1 : vitesse normale. */
   rate: number;
@@ -74,6 +78,150 @@ export function useFrenchVoices(): SpeechSynthesisVoice[] {
     return () => window.speechSynthesis.removeEventListener('voiceschanged', update);
   }, []);
   return voices;
+}
+
+export interface PiperVoice {
+  id: string;
+  nom: string;
+}
+let piperList: Promise<PiperVoice[]> | undefined;
+/** Les voix de Piper sur le serveur (demandées une fois) ; aucune si le serveur n'en a pas ou ne répond pas. */
+export function piperVoices(): Promise<PiperVoice[]> {
+  piperList ??= fetch('/api/voix')
+    .then((r) => (r.ok ? (r.json() as Promise<{ voix: PiperVoice[] }>) : { voix: [] }))
+    .then((data) => data.voix)
+    .catch(() => []);
+  return piperList;
+}
+
+export function usePiperVoices(): PiperVoice[] {
+  const [voices, setVoices] = useState<PiperVoice[]>([]);
+  useEffect(() => {
+    void piperVoices().then(setVoices);
+  }, []);
+  return voices;
+}
+
+/** Coupe ce qui est en train d'être dit, quelle que soit la voix. */
+let stopCurrent: (() => void) | null = null;
+export function cancelSpeech(): void {
+  const stop = stopCurrent;
+  stopCurrent = null;
+  stop?.();
+  if (typeof window.speechSynthesis !== 'undefined') window.speechSynthesis.cancel();
+}
+
+/**
+ * Dit un texte, phrase par phrase, avec la voix choisie : Piper si c'est elle (ou par défaut s'il répond), sinon la voix de
+ * l'appareil. Se termine à la fin de la lecture, ou quand on la coupe (cancelSpeech).
+ */
+export async function say(text: string, prefs: VoicePrefs = loadVoicePrefs()): Promise<void> {
+  cancelSpeech();
+  const parts = sentences(text);
+  if (parts.length === 0) return;
+  const piper = await piperVoices();
+  const chosen = prefs.voiceURI?.startsWith('piper:') ? prefs.voiceURI.slice('piper:'.length) : prefs.voiceURI === null ? piper[0]?.id : undefined;
+  if (chosen && piper.some((v) => v.id === chosen)) {
+    try {
+      return await sayWithPiper(parts, chosen, prefs.rate);
+    } catch {
+      // Le serveur n'a pas répondu pour la première phrase : la voix de l'appareil prend le relais.
+    }
+  }
+  return sayWithDevice(parts, prefs);
+}
+
+/** Piper : chaque phrase est demandée au serveur pendant que la précédente se lit. */
+function sayWithPiper(parts: string[], voice: string, rate: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const controller = new AbortController();
+    const urls: string[] = [];
+    let audio: HTMLAudioElement | undefined;
+    let wake: (() => void) | undefined;
+    let stopped = false;
+    const finish = () => {
+      stopped = true;
+      controller.abort();
+      audio?.pause();
+      wake?.();
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      resolve();
+    };
+    stopCurrent = finish;
+    const fetchPart = (i: number) =>
+      fetch('/api/voix/parler', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ texte: parts[i], voix: voice, vitesse: rate }),
+        signal: controller.signal,
+      })
+        .then((r) => {
+          if (!r.ok) throw new Error(`Voix du serveur : ${r.status}`);
+          return r.blob();
+        })
+        .then((blob) => {
+          const url = URL.createObjectURL(blob);
+          urls.push(url);
+          return url;
+        });
+    void (async () => {
+      let next = fetchPart(0);
+      for (let i = 0; i < parts.length; i++) {
+        let url: string;
+        try {
+          url = await next;
+        } catch (error) {
+          if (stopped) return;
+          if (stopCurrent === finish) stopCurrent = null;
+          if (i === 0) return reject(error);
+          return finish();
+        }
+        if (stopped) return;
+        if (i + 1 < parts.length) {
+          next = fetchPart(i + 1);
+          next.catch(() => {}); // une erreur est traitée au tour suivant
+        }
+        audio = new Audio(url);
+        const played = await new Promise<boolean>((done) => {
+          wake = () => done(true);
+          audio!.onended = () => done(true);
+          audio!.onerror = () => done(true);
+          audio!.play().then(
+            () => {},
+            () => done(false),
+          );
+        });
+        // Lecture refusée par le navigateur dès la première phrase : la voix de l'appareil prendra le relais.
+        if (!played && i === 0 && !stopped) {
+          if (stopCurrent === finish) stopCurrent = null;
+          controller.abort();
+          return reject(new Error('Lecture refusée par le navigateur'));
+        }
+        if (stopped) return;
+      }
+      if (stopCurrent === finish) stopCurrent = null;
+      finish();
+    })();
+  });
+}
+
+/** La voix de l'appareil (synthèse du navigateur). */
+function sayWithDevice(parts: string[], prefs: VoicePrefs): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof window.speechSynthesis === 'undefined') return resolve();
+    const synth = window.speechSynthesis;
+    stopCurrent = resolve;
+    parts.forEach((part, i) => {
+      const u = utterance(part, prefs);
+      u.onend = () => i === parts.length - 1 && resolve();
+      u.onerror = () => {
+        // Coupée (Interrompre, Terminer) ou en échec : on arrête tout, pour ne pas écouter pendant qu'elle parle encore.
+        synth.cancel();
+        resolve();
+      };
+      synth.speak(u);
+    });
+  });
 }
 
 /** Une phrase à lire, avec la voix et la vitesse choisies (la voix française par défaut si celle choisie a disparu). */
@@ -133,7 +281,7 @@ export function useVoiceConversation({ send, messages }: { send: (text: string) 
     awaited.current = null;
     recognizer.current?.abort();
     recognizer.current = undefined;
-    window.speechSynthesis?.cancel();
+    cancelSpeech();
     lock.current?.release().catch(() => {});
     lock.current = undefined;
     setState(null);
@@ -142,27 +290,11 @@ export function useVoiceConversation({ send, messages }: { send: (text: string) 
     setError(message);
   }
 
-  /** Lit un texte phrase par phrase, en français. Se termine à la fin de la lecture, ou quand on la coupe. */
-  function speak(text: string): Promise<void> {
-    return new Promise((resolve) => {
-      const parts = sentences(text);
-      if (!active.current || parts.length === 0) return resolve();
-      setState('parle');
-      const synth = window.speechSynthesis;
-      synth.cancel();
-      // Relu à chaque réponse : un réglage changé s'applique à la suivante.
-      const prefs = loadVoicePrefs();
-      parts.forEach((part, i) => {
-        const u = utterance(part, prefs);
-        u.onend = () => i === parts.length - 1 && resolve();
-        u.onerror = () => {
-          // Coupée (Interrompre, Terminer) ou en échec : on arrête tout, pour ne pas écouter pendant qu'elle parle encore.
-          synth.cancel();
-          resolve();
-        };
-        synth.speak(u);
-      });
-    });
+  /** Lit un texte avec la voix choisie (réglages relus à chaque réponse). Se termine à la fin, ou quand on la coupe. */
+  async function speak(text: string): Promise<void> {
+    if (!active.current) return;
+    setState('parle');
+    await say(text);
   }
 
   function listen() {
@@ -265,7 +397,7 @@ export function useVoiceConversation({ send, messages }: { send: (text: string) 
     error,
     start,
     stop,
-    interrupt: () => window.speechSynthesis.cancel(),
+    interrupt: cancelSpeech,
   };
 }
 
@@ -320,30 +452,52 @@ export function useVoicePrefs(): [VoicePrefs, (patch: Partial<VoicePrefs>) => vo
 }
 
 /** En une ligne, pour les Réglages : « Google français (en ligne), vitesse ×1,2 ». */
-export function voiceSummary(prefs: VoicePrefs, voices: SpeechSynthesisVoice[]): string {
+export function voiceSummary(prefs: VoicePrefs, voices: SpeechSynthesisVoice[], piper: PiperVoice[] = []): string {
+  const piperVoice = piper.find((v) => `piper:${v.id}` === prefs.voiceURI) ?? (prefs.voiceURI === null ? piper[0] : undefined);
   const voice = voices.find((v) => v.voiceURI === prefs.voiceURI);
-  return `${voice ? `${voice.name}${voice.localService ? '' : ' (en ligne)'}` : 'Voix française par défaut'}, vitesse ${rateLabel(prefs.rate)}`;
+  const name = piperVoice ? `${piperVoice.nom} (sur ton serveur)` : voice ? `${voice.name}${voice.localService ? '' : ' (en ligne)'}` : 'Voix française de l’appareil';
+  return `${name}, vitesse ${rateLabel(prefs.rate)}`;
 }
 
-/** La voix (parmi celles de l'appareil) et la vitesse de lecture, avec un essai. */
-export function VoiceFields({ prefs, voices, onChange }: { prefs: VoicePrefs; voices: SpeechSynthesisVoice[]; onChange: (patch: Partial<VoicePrefs>) => void }) {
-  const tryIt = () => {
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(utterance('Bonjour, je suis Hive. Voici ma voix, à cette vitesse.', prefs));
-  };
+/** La voix (celles de Piper sur le serveur, puis celles de l'appareil) et la vitesse de lecture, avec un essai. */
+export function VoiceFields({
+  prefs,
+  voices,
+  piper = [],
+  onChange,
+}: {
+  prefs: VoicePrefs;
+  voices: SpeechSynthesisVoice[];
+  piper?: PiperVoice[];
+  onChange: (patch: Partial<VoicePrefs>) => void;
+}) {
+  const tryIt = () => void say('Bonjour, je suis Hive. Voici ma voix, à cette vitesse.', prefs);
   return (
     <>
       <div className="row voice-fields">
         <label className="field">
           <span>Voix</span>
           <select value={prefs.voiceURI ?? ''} onChange={(e) => onChange({ voiceURI: e.target.value || null })}>
-            <option value="">Voix française par défaut</option>
-            {voices.map((v) => (
-              <option key={v.voiceURI} value={v.voiceURI}>
-                {v.name}
-                {v.localService ? '' : ' (en ligne)'}
-              </option>
-            ))}
+            <option value="">{piper[0] ? `Par défaut (${piper[0].nom}, sur ton serveur)` : 'Voix française de l’appareil'}</option>
+            {piper.length > 0 && (
+              <optgroup label="Voix de Hive, sur ton serveur (Piper)">
+                {piper.map((v) => (
+                  <option key={v.id} value={`piper:${v.id}`}>
+                    {v.nom}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {voices.length > 0 && (
+              <optgroup label="Voix de cet appareil">
+                {voices.map((v) => (
+                  <option key={v.voiceURI} value={v.voiceURI}>
+                    {v.name}
+                    {v.localService ? '' : ' (en ligne)'}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </label>
         <label className="field">
@@ -353,8 +507,8 @@ export function VoiceFields({ prefs, voices, onChange }: { prefs: VoicePrefs; vo
         <button onClick={tryIt}>Écouter</button>
       </div>
       <p className="muted small">
-        Pour cet appareil. Les voix « en ligne » sont souvent les plus naturelles ; sur Android, d’autres s’installent gratuitement dans les
-        réglages du téléphone, à « Synthèse vocale » (moteur Google, français), puis recharge cette page.
+        Pour cet appareil. Les voix de ton serveur (Piper) sont neuronales et restent chez toi ; celles de l’appareil passent souvent par
+        Google (« en ligne »). Sur Android, d’autres voix de l’appareil s’installent dans les réglages du téléphone, à « Synthèse vocale ».
       </p>
     </>
   );

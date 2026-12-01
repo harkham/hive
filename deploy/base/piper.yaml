@@ -1,0 +1,68 @@
+# Piper, la voix neuronale de la conversation vocale (deploy/piper/Dockerfile) : Hive lui envoie le texte à dire et renvoie
+# le son au navigateur. Il n'accepte que Hive, et ne peut rien envoyer nulle part (aucune sortie réseau).
+# deploy/deploy.sh remplace PIPER_TAG par la version de son image.
+apiVersion: v1
+kind: Service
+metadata:
+  name: piper
+spec:
+  selector:
+    app: piper
+  ports:
+    - port: 5000
+      targetPort: 5000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: piper
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: piper
+  template:
+    metadata:
+      labels:
+        app: piper
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+      containers:
+        - name: piper
+          image: localhost:5000/hive-piper:PIPER_TAG
+          ports:
+            - containerPort: 5000
+          readinessProbe:
+            httpGet:
+              path: /voices
+              port: 5000
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 20m
+              memory: 96Mi
+            limits:
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: piper
+spec:
+  podSelector:
+    matchLabels:
+      app: piper
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: hive
+      ports:
+        - port: 5000
+          protocol: TCP
+  egress: []

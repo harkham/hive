@@ -59,6 +59,8 @@ spec:
             - { name: HOME, value: /data/home }
             - { name: HIVE_URL, value: https://hive.exemple.fr }
             - { name: FUSEAU, value: Europe/Paris }
+            # La voix neuronale de la conversation vocale (piper.yaml).
+            - { name: PIPER_URL, value: "http://piper:5000" }
           envFrom:
             - secretRef:
                 name: hive-env
@@ -96,8 +98,9 @@ spec:
           persistentVolumeClaim:
             claimName: hive-data
 ---
-# Entrée : seul Traefik (celui de k3s, dans kube-system). Sortie : DNS, et HTTPS vers Internet (API Claude, registre MCP,
-# npm, GitHub, Google). D'autres accès (un service du cluster pour un serveur MCP…) s'ajoutent dans ta configuration.
+# Entrée : seul Traefik (celui de k3s, dans kube-system). Sortie : DNS, HTTPS vers Internet (API Claude, registre MCP,
+# npm, GitHub, Google) et Piper (la voix). D'autres accès (un service du cluster pour un serveur MCP…) s'ajoutent dans
+# ta configuration.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -135,6 +138,12 @@ spec:
             except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
       ports:
         - { port: 443, protocol: TCP }
+    - to:
+        - podSelector:
+            matchLabels:
+              app: piper
+      ports:
+        - { port: 5000, protocol: TCP }
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
