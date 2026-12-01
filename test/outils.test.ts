@@ -20,7 +20,7 @@ const { startRun, acceptApproval, rejectApproval } = await import('../src/core/r
 const { listApprovals } = await import('../src/core/approvals.ts');
 const { getNote, listNotes } = await import('../src/core/notes.ts');
 const { listEvents } = await import('../src/core/journal.ts');
-const { driveChercher, driveLire, driveLister, driveCreerDocument, setGoogleFolder, clearGoogleFolder, googleStatus } = await import(
+const { driveChercher, driveLire, driveLister, driveCreerDocument, driveTableurAjouter, setGoogleFolder, clearGoogleFolder, googleStatus } = await import(
   '../src/tools/google-drive.ts'
 );
 
@@ -342,5 +342,68 @@ test('Google Drive limité à un dossier : sous-dossiers compris, le reste refus
   } finally {
     globalThis.fetch = realFetch;
     clearGoogleFolder();
+  }
+});
+
+test('Google Sheets : tableur créé au premier appel avec ses colonnes, lignes ajoutées ensuite, valeurs jamais lues comme formules', async () => {
+  setSecret('google.client_id', 'id-client');
+  setSecret('google.client_secret', 'secret-client');
+  setSecret('google.refresh_token', 'refresh');
+  let sheet: { id: string; name: string; parents: string[] } | null = null;
+  const appended: Array<{ params: URLSearchParams; values: unknown[][] }> = [];
+  let formatted = 0;
+  let disabled = false;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+    if (url.hostname === 'oauth2.googleapis.com') return json({ access_token: 'acces', expires_in: 3600 });
+    if (url.hostname === 'sheets.googleapis.com') {
+      if (disabled) return json({ error: { message: 'Google Sheets API has not been used in project 1 before or it is disabled.' } }, 403);
+      if (url.pathname.endsWith(':append')) {
+        appended.push({ params: url.searchParams, values: (JSON.parse(String(init?.body)) as { values: unknown[][] }).values });
+        return json({ updates: {} });
+      }
+      if (url.pathname.endsWith(':batchUpdate')) formatted++;
+      return json({});
+    }
+    if (url.pathname === '/drive/v3/files' && init?.method === 'POST') {
+      const meta = JSON.parse(String(init.body)) as { name: string; mimeType: string; parents: string[] };
+      assert.equal(meta.mimeType, 'application/vnd.google-apps.spreadsheet');
+      sheet = { id: 'tableur-1', name: meta.name, parents: meta.parents };
+      return json({ id: sheet.id, name: sheet.name, mimeType: meta.mimeType, webViewLink: 'https://docs.google.com/spreadsheets/d/tableur-1' });
+    }
+    if (url.pathname === '/drive/v3/files') {
+      const q = url.searchParams.get('q')!;
+      const found = sheet && q.includes(`name = '${sheet.name}'`) && q.includes(`'${sheet.parents[0]}' in parents`);
+      return json({ files: found ? [{ id: sheet!.id, name: sheet!.name, webViewLink: 'https://docs.google.com/spreadsheets/d/tableur-1' }] : [] });
+    }
+    return json({ error: { message: 'inattendu' } }, 404);
+  }) as typeof fetch;
+  const ctx = {} as ToolContext;
+  const colonnes = ['Date', 'Intitulé', 'Lien', 'Statut'];
+  try {
+    const first = (await driveTableurAjouter.run(
+      { titre: 'Offres d’emploi', colonnes, lignes: [['2026-12-01', 'Développeur web', 'https://exemple.fr/1', '']] },
+      ctx,
+    )) as { cree: boolean; ajoutees: number; lien: string };
+    assert.deepEqual({ cree: first.cree, ajoutees: first.ajoutees }, { cree: true, ajoutees: 1 });
+    assert.deepEqual(sheet!.parents, ['root']);
+    assert.deepEqual(appended[0]!.values, [colonnes, ['2026-12-01', 'Développeur web', 'https://exemple.fr/1', '']]);
+    assert.equal(appended[0]!.params.get('valueInputOption'), 'RAW');
+    assert.equal(formatted, 1, 'colonnes en gras et figées à la création');
+
+    // Le même tableur, retrouvé par son titre : seulement les nouvelles lignes ; une « formule » venue du web reste du texte.
+    const second = (await driveTableurAjouter.run({ titre: 'Offres d’emploi', colonnes, lignes: [['2026-12-08', '=IMPORTXML("https://pirate.example")', null]] }, ctx)) as { cree: boolean };
+    assert.equal(second.cree, false);
+    assert.deepEqual(appended[1]!.values, [['2026-12-08', '=IMPORTXML("https://pirate.example")', '']]);
+    assert.equal(appended[1]!.params.get('valueInputOption'), 'RAW');
+    assert.equal(formatted, 1);
+
+    await assert.rejects(async () => driveTableurAjouter.run({ titre: 'Offres d’emploi', colonnes, lignes: [['a', 'b', 'c', 'd', 'e']] }, ctx), /5 valeurs pour 4 colonnes/);
+    disabled = true;
+    await assert.rejects(async () => driveTableurAjouter.run({ titre: 'Offres d’emploi', colonnes, lignes: [['x']] }, ctx), /L’API Google Sheets n’est pas activée/);
+  } finally {
+    globalThis.fetch = realFetch;
   }
 });

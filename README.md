@@ -403,14 +403,20 @@ Pour restaurer :
 Hive parle directement à l'API Google, avec ton propre identifiant OAuth : tes fichiers ne passent par aucun
 service tiers.
 
-1. Dans la console Google Cloud, active l'API Google Drive pour un projet.
+1. Dans la console Google Cloud, active l'API Google Drive pour un projet (et l'API Google Sheets pour les tableurs).
 2. Configure l'écran de consentement OAuth (type « Externe ») et ajoute ton adresse comme utilisateur test.
 3. Crée un ID client OAuth de type « Application Web », avec l'URI de redirection affichée dans Hive
    (`HIVE_URL` + `/api/oauth/google/callback`).
 4. Colle l'ID et le secret dans Outils → Google Drive, puis clique sur « Connecter Google Drive ».
 
 Droits demandés : lire tout ton Drive, et créer des fichiers (Hive ne peut modifier que ceux qu'il a créés).
-Outils : `drive_chercher`, `drive_lister`, `drive_lire` (Docs, Sheets, fichiers texte, PDF) et `drive_creer_document`.
+Outils : `drive_chercher`, `drive_lister`, `drive_lire` (Docs, Sheets, fichiers texte, PDF), `drive_creer_document` et
+`drive_tableur_ajouter`.
+
+- **Les tableurs** : `drive_tableur_ajouter` complète un Google Sheets retrouvé par son titre dans le dossier, créé au
+  premier appel avec ses colonnes (en gras et figées). Les valeurs sont écrites telles quelles (`RAW`) : un texte venu
+  du web qui commence par « = » reste du texte, jamais une formule. Il faut l'API Google Sheets activée dans le projet.
+  L'agent Offres y range chaque semaine les offres retenues (tableur « Offres d'emploi »).
 
 - **Les PDF** (5 Mo au plus) sont envoyés tels quels à Claude, qui en lit le texte et les images des pages. Dans le
   chat, un PDF reste dans la conversation et repart à chaque message (relu depuis le cache si tu réponds en moins de

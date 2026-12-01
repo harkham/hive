@@ -357,4 +357,71 @@ export const driveCreerDocument = defineTool({
   },
 });
 
-export const googleDriveTools = [driveChercher, driveLister, driveLire, driveCreerDocument];
+// ---- Les tableurs (API Google Sheets, à activer dans le projet Google Cloud comme l'API Drive)
+const SPREADSHEET = 'application/vnd.google-apps.spreadsheet';
+const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
+
+async function sheets(path: string, init: RequestInit, params: Record<string, string> = {}): Promise<Response> {
+  try {
+    return await drive(`${SHEETS}${path}`, params, { ...init, headers: { 'content-type': 'application/json', ...init.headers } });
+  } catch (error) {
+    if (/Sheets API has not been used|SERVICE_DISABLED|API is disabled/i.test(String(error))) {
+      throw new Error('L’API Google Sheets n’est pas activée dans ton projet Google Cloud : active-la (console Google Cloud, « API et services »), puis réessaie.');
+    }
+    throw error;
+  }
+}
+
+export const driveTableurAjouter = defineTool({
+  name: 'drive_tableur_ajouter',
+  description:
+    'Ajoute des lignes à la fin d’un tableur Google Sheets du Drive de l’utilisateur (un suivi : offres, dépenses, courses…). Le tableur est retrouvé par son titre dans le dossier, et créé au premier appel avec la ligne des colonnes. Chaque ligne donne une valeur par colonne, dans le même ordre ; les valeurs sont gardées telles quelles (jamais lues comme des formules). Renvoie le lien du tableur.',
+  input: z.object({
+    titre: z.string().min(1).describe('Titre du tableur : le même à chaque appel pour compléter le même'),
+    colonnes: z.array(z.string()).min(1).describe('Les intitulés des colonnes, écrits à la création du tableur'),
+    lignes: z.array(z.array(z.union([z.string(), z.number(), z.null()]))).min(1).max(500).describe('Les lignes à ajouter, une valeur par colonne'),
+    dossier_id: z.string().optional().describe('Dossier du tableur ; par défaut la racine, ou le dossier autorisé si l’accès est limité à un dossier'),
+  }),
+  access: 'ecriture',
+  preview: ({ titre, lignes }) => `Ajouter ${lignes.length} ligne${lignes.length > 1 ? 's' : ''} au tableur « ${titre} »`,
+  run: async ({ titre, colonnes, lignes, dossier_id }) => {
+    if (dossier_id) await checkInside(dossier_id);
+    const parent = dossier_id || allowedFolder()?.id || 'root';
+    const tooLong = lignes.findIndex((ligne) => ligne.length > colonnes.length);
+    if (tooLong >= 0) throw new Error(`La ligne ${tooLong + 1} a ${lignes[tooLong]!.length} valeurs pour ${colonnes.length} colonnes.`);
+
+    // Le tableur : retrouvé par son titre dans le dossier, sinon créé (vide) dans ce dossier.
+    const q = `name = ${quote(titre)} and mimeType = '${SPREADSHEET}' and ${quote(parent)} in parents and trashed = false`;
+    const { files } = (await (await drive('/files', { q, fields: `files(${FILE_FIELDS})`, pageSize: '1' })).json()) as { files: DriveFile[] };
+    let sheet = files[0];
+    const created = !sheet;
+    if (!sheet) {
+      sheet = (await (
+        await drive('/files', { fields: FILE_FIELDS }, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json; charset=UTF-8' },
+          body: JSON.stringify({ name: titre, mimeType: SPREADSHEET, parents: [parent] }),
+        })
+      ).json()) as DriveFile;
+    }
+
+    // RAW : une valeur venue du web (« =IMPORTXML(…) ») reste du texte, jamais une formule.
+    const rows = (created ? [colonnes, ...lignes] : lignes).map((ligne) => ligne.map((value) => value ?? ''));
+    await sheets(`/${sheet.id}/values/A1:append`, { method: 'POST', body: JSON.stringify({ values: rows }) }, { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
+    if (created) {
+      // La ligne des colonnes en gras, et figée quand on fait défiler.
+      await sheets(`/${sheet.id}:batchUpdate`, {
+        method: 'POST',
+        body: JSON.stringify({
+          requests: [
+            { updateSheetProperties: { properties: { sheetId: 0, gridProperties: { frozenRowCount: 1 } }, fields: 'gridProperties.frozenRowCount' } },
+            { repeatCell: { range: { sheetId: 0, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true } } }, fields: 'userEnteredFormat.textFormat.bold' } },
+          ],
+        }),
+      });
+    }
+    return { ajoutees: lignes.length, cree: created, tableur: titre, lien: sheet.webViewLink };
+  },
+});
+
+export const googleDriveTools = [driveChercher, driveLister, driveLire, driveCreerDocument, driveTableurAjouter];
