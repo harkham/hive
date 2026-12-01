@@ -9,6 +9,22 @@ export interface Settings {
   model: string;
   effort: Effort;
   task: string;
+  /** Seulement s'il y a du nouveau : l'outil que Hive appelle à chaque échéance, et ses paramètres. */
+  watch: { tool: string; input: Record<string, unknown> } | null;
+}
+
+/** La dernière vérification de l'outil surveillé (voir src/core/watch.ts). */
+export interface WatchState {
+  seen: string | null;
+  checkedAt: string;
+  outcome: 'reference' | 'rien' | 'lance' | 'occupe' | 'erreur';
+  message?: string;
+  runId?: number;
+}
+export interface WatchInfo {
+  state: WatchState | null;
+  /** Les outils en lecture activés pour l'agent, que Hive peut appeler tout seul. */
+  tools: Array<{ name: string; description: string; params: Array<{ name: string; description: string }> }>;
 }
 
 export interface Run {
@@ -139,6 +155,8 @@ export const api = {
   saveFile: (id: string, name: string, content: string) =>
     request<{ ok: boolean; restart: boolean }>('PUT', `/api/agents/${id}/files/${encodeURIComponent(name)}`, { content }),
   saveSettings: (id: string, settings: Partial<Settings>) => request<Settings>('PUT', `/api/agents/${id}/settings`, settings),
+  watch: (id: string) => request<WatchInfo>('GET', `/api/agents/${id}/watch`),
+  checkWatch: (id: string) => request<WatchState>('POST', `/api/agents/${id}/watch/check`),
   previewSchedule: (expression: string) =>
     request<{ next: string[] } | { error: string }>('GET', `/api/schedule/preview?expression=${encodeURIComponent(expression)}`),
   startRun: (id: string, task: string, dryRun: boolean) => request<{ runId: number }>('POST', `/api/agents/${id}/runs`, { task, dryRun }),

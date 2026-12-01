@@ -123,6 +123,12 @@ flowchart RL
   relu à chaque exécution). Il se crée depuis le site (**Nouvel agent**), est utilisable tout de suite, sans
   redémarrage ni déploiement, et son nom, sa description et son rôle se modifient sur sa page, aussi en production.
   Ses outils, son modèle et sa planification se règlent dans ses onglets.
+- **Lancé à heure fixe, ou seulement s'il y a du nouveau** : avec l'option « Seulement s'il y a du nouveau »
+  (onglet Réglages), Hive appelle lui-même, à chaque échéance de l'horaire, un outil en lecture de l'agent (ex.
+  `runalyze__get_activities` avec `{"limit": 1}`), sans Claude, donc sans coût. Il garde l'empreinte du résultat et
+  ne lance l'agent que si elle a changé, en lui donnant le nouveau résultat. Le premier résultat sert de référence ;
+  une vérification en échec ne lance rien et s'affiche dans les réglages ; du nouveau pendant que l'agent travaille
+  est repris à l'échéance suivante (`src/core/watch.ts`).
 - **Au premier démarrage** (`data/agents` absent), les agents livrés avec Hive (`agents/` du dépôt : Hive et Carnet)
   y sont copiés. Ensuite, ce sont des agents comme les autres (un agent supprimé ne revient pas).
 
@@ -241,6 +247,9 @@ son harnais est lisible et modifiable, son rôle se modifie sur sa page.
   conversation ne garde que cette référence, les messages suivants peuvent encore s'y rapporter. Un fichier envoyé
   ne peut pas être retéléchargé ; il est supprimé chez Anthropic avec la conversation. Hive les lit lui-même : une
   tâche confiée à un autre agent ne reçoit que le texte de la tâche, pas les fichiers.
+- **Discuter d'un rapport** : sur la page d'une exécution terminée (le rapport des dépenses reçu en notification…),
+  « Discuter » ouvre une conversation avec Hive, qui a le rapport sous les yeux (joint au message comme un document,
+  `ctx.conversation.about` dans le harnais) et peut redemander des précisions à l'agent qui l'a écrit.
 
 Les réponses sont affichées en Markdown par un petit moteur maison qui ne produit jamais de HTML brut : une réponse
 peut recopier du contenu venu du web, et rien ne doit pouvoir s'exécuter dans l'interface.
@@ -272,7 +281,7 @@ appareil » abonne le téléphone aux notifications, sujet par sujet :
   ouvre « À valider ».
 - **Réponses de Hive**, seulement quand tu n'es pas dans la conversation (la page Chat signale qu'elle est à
   l'écran ; une réponse arrivée sous tes yeux n'est pas notifiée).
-- **Erreurs des agents planifiés**, puisque personne n'était là pour les voir.
+- **Erreurs des agents lancés tout seuls** (planification, nouveauté), puisque personne n'était là pour les voir.
 - **Messages des agents** : l'outil `notifier` (paquet Notifications, à activer pour un agent) lui permet de te
   prévenir lui-même.
 

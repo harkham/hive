@@ -140,6 +140,7 @@ export function RunPage({ id }: { id: number }) {
 const TRIGGER: Record<string, string> = {
   manuel: 'Depuis l’interface',
   planifie: 'Par la planification',
+  nouveaute: 'Parce qu’il y avait du nouveau',
   cli: 'En ligne de commande',
   test: 'Test',
   chat: 'Depuis le chat',

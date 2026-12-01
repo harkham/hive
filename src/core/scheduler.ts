@@ -5,6 +5,7 @@ import { config } from '../config.ts';
 import { listAgents, type ReadyAgent } from './registry.ts';
 import { isAgentRunning, startRun } from './runner.ts';
 import { getSettings } from './settings.ts';
+import { checkWatch } from './watch.ts';
 
 const jobs = new Map<string, Cron>();
 
@@ -20,7 +21,9 @@ export function refreshSchedules(): void {
         // Pas deux exécutions planifiées du même agent en même temps.
         if (isAgentRunning(agent.id)) return;
         try {
-          startRun(agent.id, { trigger: 'planifie' });
+          // Seulement s'il y a du nouveau : Hive appelle l'outil surveillé, et ne lance l'agent que si le résultat a changé.
+          if (settings.watch) void checkWatch(agent.id).catch((error) => console.error(`[nouveauté] ${agent.id} : ${error instanceof Error ? error.message : error}`));
+          else startRun(agent.id, { trigger: 'planifie' });
         } catch (error) {
           console.error(`[planification] ${agent.id} : ${error instanceof Error ? error.message : error}`);
         }

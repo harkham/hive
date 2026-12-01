@@ -2,7 +2,7 @@
 
 État au 1er décembre 2026 : la plateforme tourne en local et sur https://hive.fabienjegu.fr (privé), avec un agent de démonstration (`carnet`), un coffre
 pour les secrets, des outils extensibles (paquets intégrés + serveurs MCP, catalogue) et Google Drive.
-Tests : `npm test` (31 tests : faux Claude, vrai serveur MCP local, Google, registre et API Files simulés) et
+Tests : `npm test` (56 tests : faux Claude, vrai serveur MCP local, Google, registre et API Files simulés) et
 `npm run typecheck` passent. Le catalogue permet de parcourir tout le registre officiel MCP, trié par popularité.
 
 ## Pas encore vérifié
@@ -29,6 +29,12 @@ Tests : `npm test` (31 tests : faux Claude, vrai serveur MCP local, Google, regi
       blocs `document`/`image` par `file_id`, suppression avec la conversation). Joindre une photo de téléphone, un PDF
       et un .csv, vérifier la réponse, puis un deuxième message qui s'y rapporte (fichiers relus depuis l'historique),
       et la suppression de la conversation (les fichiers disparaissent de la liste de l'API Files).
+- [ ] **« Discuter » avec le vrai modèle** : testé avec un faux Claude (rapport joint comme document texte au premier
+      message, encore joint si ce message échoue, pas répété ensuite). Ouvrir un rapport des Dépenses, « Discuter »,
+      poser une question, puis une deuxième.
+- [ ] **« Seulement s'il y a du nouveau » avec un vrai serveur MCP** : testé avec un outil du carnet. Deux appels réels à
+      `runalyze__get_activities` à 40 s d'écart ont donné exactement le même résultat (la comparaison du résultat
+      entier convient), mais aucune vérification planifiée n'a encore tourné sur Runalyze.
 - [ ] Interface vérifiée seulement sur des captures (Chrome sans interface, 500 px de large minimum) : regarder sur
       un vrai téléphone.
 - [ ] Tarifs de `src/core/cost.ts` : estimation à recouper avec la facture sur platform.claude.com.

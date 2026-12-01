@@ -191,6 +191,12 @@ const migrations: string[] = [
   -- message tant que la conversation n'a pas d'historique.
   ALTER TABLE conversations ADD COLUMN about_run_id INTEGER REFERENCES runs(id) ON DELETE SET NULL;
   `,
+  `
+  -- Lancer seulement s'il y a du nouveau : l'outil en lecture que Hive appelle lui-même à chaque échéance de la
+  -- planification ({ tool, input }), et la dernière vérification (empreinte du résultat vu, ce qu'elle a fait).
+  ALTER TABLE agent_settings ADD COLUMN watch TEXT;
+  ALTER TABLE agent_settings ADD COLUMN watch_state TEXT;
+  `,
 ];
 
 let database: DatabaseSync | undefined;

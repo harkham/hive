@@ -71,6 +71,7 @@ export const usd = (n: number) => (n === 0 ? '0 $' : n < 0.01 ? `${(n * 100).toF
 export const TRIGGER_LABEL: Record<string, string> = {
   manuel: 'Interface',
   planifie: 'Planification',
+  nouveaute: 'Nouveauté',
   cli: 'Terminal',
   test: 'Test',
   chat: 'Chat',

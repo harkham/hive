@@ -31,6 +31,11 @@ export interface StartOptions {
   trigger: Trigger;
   /** Si vide : la tâche par défaut de l'agent (réglages). */
   task?: string;
+  /**
+   * Ajouté à la tâche que reçoit le harnais, sans devenir la tâche de l'exécution (affichée partout) : par exemple le
+   * résultat d'outil qui a déclenché un lancement sur nouveauté. Gardé dans le journal (événement de début).
+   */
+  extra?: string;
   /** Simulation : les outils d'écriture et à valider ne sont pas exécutés. */
   dryRun?: boolean;
   claudeCall?: ClaudeCall;
@@ -108,7 +113,7 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
     ...toolContext,
     agent: { id: agentId, name: agent.def.name, dir: agent.dir },
     run: { id: runId, trigger: options.trigger, dryRun },
-    task,
+    task: options.extra ? `${task}\n\n${options.extra}` : task,
     settings,
     signal: controller.signal,
     instructions: () => readIfExists(path.join(agent.dir, 'instructions.md')),
@@ -140,6 +145,7 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
   const done = (async (): Promise<Run> => {
     recordEvent(runId, 'debut', `${agent.def.name} : ${TRIGGER_LABEL[options.trigger]}${dryRun ? ' (simulation)' : ''}`, {
       task,
+      ...(options.extra ? { extra: options.extra } : {}),
       settings,
       dryRun,
       ...(attachments.length > 0 ? { attachments: attachments.map((a) => a.name) } : {}),
@@ -224,6 +230,7 @@ export function rejectApproval(id: number): void {
 const TRIGGER_LABEL: Record<Trigger, string> = {
   manuel: 'lancé depuis l’interface',
   planifie: 'lancé par la planification',
+  nouveaute: 'lancé parce qu’il y a du nouveau',
   cli: 'lancé en ligne de commande',
   test: 'test',
   chat: 'message du chat',

@@ -1,6 +1,16 @@
 // Page d'un agent : le lancer, voir ses exécutions, régler sa planification, lire et modifier son harnais.
 import { useEffect, useState, type ReactNode } from 'react';
-import { api, toolsApi, type Access, type AgentDetail, type Overview, type Settings, type SourceTool, type ToolSource } from '../api';
+import {
+  api,
+  toolsApi,
+  type Access,
+  type AgentDetail,
+  type Overview,
+  type Settings,
+  type SourceTool,
+  type ToolSource,
+  type WatchState,
+} from '../api';
 import {
   AccessBadge,
   ago,
@@ -265,6 +275,10 @@ const PRESETS: Array<[string, string]> = [
 
 function SettingsTab({ agent, models, onSaved }: { agent: AgentDetail; models: string[]; onSaved: () => void }) {
   const [form, setForm] = useState<Settings>(agent.settings!);
+  // Les réglages enregistrés : « Vérifier maintenant » utilise ceux-là, pas ce qui est en cours de saisie.
+  const [saved, setSaved] = useState<Settings>(agent.settings!);
+  // Les paramètres de l'outil surveillé, tels que tu les tapes (du JSON, pas toujours valide pendant la saisie).
+  const [watchInput, setWatchInput] = useState(JSON.stringify(agent.settings!.watch?.input ?? {}));
   const [preview, setPreview] = useState<{ next: string[] } | { error: string }>();
   const [message, setMessage] = useState<string>();
   const set = (patch: Partial<Settings>) => setForm((f) => ({ ...f, ...patch }));
@@ -277,7 +291,18 @@ function SettingsTab({ agent, models, onSaved }: { agent: AgentDetail; models: s
 
   async function save() {
     try {
-      setForm(await api.saveSettings(agent.id, form));
+      let watch = form.watch;
+      if (watch) {
+        try {
+          watch = { ...watch, input: JSON.parse(watchInput || '{}') };
+        } catch {
+          return setMessage('Les paramètres de l’outil surveillé ne sont pas du JSON valide.');
+        }
+      }
+      const next = await api.saveSettings(agent.id, { ...form, watch });
+      setForm(next);
+      setSaved(next);
+      setWatchInput(JSON.stringify(next.watch?.input ?? {}));
       setMessage('Réglages enregistrés.');
       onSaved();
     } catch (e) {
@@ -323,6 +348,14 @@ function SettingsTab({ agent, models, onSaved }: { agent: AgentDetail; models: s
         )}
         {preview && 'error' in preview && <small className="bad-text">{preview.error}</small>}
       </div>
+      <WatchSettings
+        agentId={agent.id}
+        watch={form.watch}
+        input={watchInput}
+        unsaved={JSON.stringify(form.watch?.tool ?? null) !== JSON.stringify(saved.watch?.tool ?? null) || (!!saved.watch && watchInput !== JSON.stringify(saved.watch.input))}
+        onChange={(watch) => set({ watch })}
+        onInput={setWatchInput}
+      />
       <label className="field">
         <span>Tâche habituelle (exécutions planifiées, ou champ laissé vide)</span>
         <textarea rows={3} value={form.task} onChange={(e) => set({ task: e.target.value })} />
@@ -354,6 +387,135 @@ function SettingsTab({ agent, models, onSaved }: { agent: AgentDetail; models: s
         {message && <span className="muted">{message}</span>}
       </div>
     </section>
+  );
+}
+
+const WATCH_OUTCOME: Record<WatchState['outcome'], string> = {
+  reference: 'premier résultat gardé comme référence : l’agent sera lancé au prochain changement',
+  rien: 'rien de nouveau',
+  lance: 'du nouveau, l’agent a été lancé',
+  occupe: 'du nouveau, mais l’agent travaillait déjà : réessayé à la prochaine échéance',
+  erreur: 'l’outil a échoué',
+};
+
+/**
+ * Seulement s'il y a du nouveau : à chaque échéance, Hive appelle lui-même un outil en lecture de l'agent (sans Claude,
+ * donc sans coût) et ne lance l'agent que si le résultat a changé depuis la vérification précédente.
+ */
+function WatchSettings({
+  agentId,
+  watch,
+  input,
+  unsaved,
+  onChange,
+  onInput,
+}: {
+  agentId: string;
+  watch: Settings['watch'];
+  input: string;
+  unsaved: boolean;
+  onChange: (watch: Settings['watch']) => void;
+  onInput: (input: string) => void;
+}) {
+  const { data, reload } = useData(() => api.watch(agentId), [agentId]);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string>();
+  const tools = data?.tools ?? [];
+  const tool = tools.find((t) => t.name === watch?.tool);
+  const state = data?.state;
+  let inputError: string | undefined;
+  try {
+    JSON.parse(input || '{}');
+  } catch {
+    inputError = 'Pas du JSON valide.';
+  }
+
+  async function check() {
+    setChecking(true);
+    setError(undefined);
+    try {
+      await api.checkWatch(agentId);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setChecking(false);
+    reload();
+  }
+
+  return (
+    <div className="field">
+      <label className="switch">
+        <input
+          type="checkbox"
+          checked={!!watch}
+          disabled={!watch && tools.length === 0}
+          onChange={(e) => onChange(e.target.checked ? { tool: tools[0]!.name, input: {} } : null)}
+        />
+        <span className="switch-track" aria-hidden />
+        <span>
+          Seulement s’il y a du nouveau
+          <small>
+            {tools.length === 0 && !watch
+              ? 'Active d’abord un outil en lecture dans l’onglet Outils (ex. Runalyze) : Hive l’appellera à chaque échéance.'
+              : 'À chaque échéance, Hive appelle un outil lui-même (sans Claude, donc sans coût) et ne lance l’agent que si le résultat a changé.'}
+          </small>
+        </span>
+      </label>
+      {watch && (
+        <div className="setup watch">
+          <label className="field">
+            <span>Outil à surveiller</span>
+            <select value={watch.tool} onChange={(e) => onChange({ ...watch, tool: e.target.value })}>
+              {!tool && <option value={watch.tool}>{watch.tool} (plus disponible)</option>}
+              {tools.map((t) => (
+                <option key={t.name} value={t.name}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+            {tool && <small className="muted">{tool.description}</small>}
+          </label>
+          <label className="field">
+            <span>Paramètres (JSON)</span>
+            <input className="mono" value={input} placeholder="{}" onChange={(e) => onInput(e.target.value)} />
+            {inputError ? (
+              <small className="bad-text">{inputError}</small>
+            ) : (
+              tool &&
+              tool.params.length > 0 && (
+                <small className="muted">
+                  Possibles : {tool.params.map((p) => p.name).join(', ')}. Préfère des paramètres qui renvoient les derniers éléments (ex.{' '}
+                  <code>{'{"limit": 1}'}</code>), sans dates fixes.
+                </small>
+              )
+            )}
+          </label>
+          <div className="watch-state">
+            <span>
+              {state ? (
+                <>
+                  Dernière vérification {ago(state.checkedAt)} : {WATCH_OUTCOME[state.outcome]}
+                  {state.outcome === 'lance' && state.runId && (
+                    <>
+                      {' '}
+                      (<a href={`#/runs/${state.runId}`}>exécution n°{state.runId}</a>)
+                    </>
+                  )}
+                  {state.outcome === 'erreur' && state.message && <span className="bad-text"> : {state.message}</span>}.
+                </>
+              ) : (
+                'Pas encore vérifié.'
+              )}
+            </span>
+            <button onClick={check} disabled={checking || unsaved} title={unsaved ? 'Enregistre d’abord les réglages' : undefined}>
+              {checking ? 'Vérification…' : 'Vérifier maintenant'}
+            </button>
+          </div>
+          {unsaved && <small className="muted">Enregistre les réglages pour vérifier avec cet outil.</small>}
+          <ErrorBox message={error} />
+        </div>
+      )}
+    </div>
   );
 }
 

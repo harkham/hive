@@ -1696,6 +1696,18 @@ a.button.primary:hover {
   border-radius: 10px;
   background: var(--sunken);
 }
+/* Seulement s'il y a du nouveau : l'outil surveillé, ses paramètres et la dernière vérification. */
+.setup.watch {
+  margin-top: 10px;
+}
+.watch-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  font-size: 13.5px;
+}
 .steps {
   display: grid;
   gap: 8px;

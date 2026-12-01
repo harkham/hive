@@ -32,6 +32,7 @@ import { nextRunOf, previewSchedule, refreshSchedules } from './core/scheduler.t
 import { getSettings, saveSettings } from './core/settings.ts';
 import { listState } from './core/state.ts';
 import { toToolDefinition } from './core/tools.ts';
+import { checkWatch, getWatchState, validateWatch, watchableTools } from './core/watch.ts';
 
 const Id = z.object({ id: z.coerce.number().int() });
 const AgentParam = z.object({ id: z.string() });
@@ -150,6 +151,7 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
         model: z.string(),
         effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']),
         task: z.string(),
+        watch: z.object({ tool: z.string(), input: z.record(z.string(), z.unknown()) }).nullable(),
       })
       .partial()
       .parse(req.body);
@@ -157,10 +159,31 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
       const check = previewSchedule(patch.schedule);
       if ('error' in check) throw badRequest(`Planification invalide : ${check.error}`);
     }
-    const settings = saveSettings(getReadyAgent(id), patch);
+    const agent = getReadyAgent(id);
+    if (patch.watch) validateWatch(agent, patch.watch);
+    const settings = saveSettings(agent, patch);
     refreshSchedules();
     return settings;
   });
+
+  // Seulement s'il y a du nouveau : les outils que Hive peut appeler tout seul pour cet agent, et la dernière vérification.
+  app.get('/api/agents/:id/watch', async (req) => {
+    const agent = getReadyAgent(AgentParam.parse(req.params).id);
+    return {
+      state: getWatchState(agent.id),
+      tools: watchableTools(agent).map((tool) => {
+        const { input_schema } = toToolDefinition(tool) as { input_schema?: { properties?: Record<string, { description?: string }> } };
+        return {
+          name: tool.name,
+          description: tool.description,
+          params: Object.entries(input_schema?.properties ?? {}).map(([name, p]) => ({ name, description: p.description ?? '' })),
+        };
+      }),
+    };
+  });
+
+  // « Vérifier maintenant » : la même vérification qu'à une échéance (elle lance l'agent s'il y a du nouveau).
+  app.post('/api/agents/:id/watch/check', async (req) => checkWatch(AgentParam.parse(req.params).id));
 
   app.get('/api/schedule/preview', async (req) => {
     const { expression } = z.object({ expression: z.string() }).parse(req.query);

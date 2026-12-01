@@ -16,7 +16,7 @@ export type BetaToolUnion = Anthropic.Beta.Messages.BetaToolUnion;
 export type ClaudeParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-export type Trigger = 'manuel' | 'planifie' | 'cli' | 'test' | 'chat' | 'agent';
+export type Trigger = 'manuel' | 'planifie' | 'nouveaute' | 'cli' | 'test' | 'chat' | 'agent';
 
 /**
  * Niveau d'accès d'un outil, appliqué par ctx.runTools :
@@ -73,6 +73,14 @@ export interface AgentSettings {
   model: string;
   effort: Effort;
   task: string;
+  /** Seulement s'il y a du nouveau : l'outil que Hive appelle à chaque échéance (null : lancé à chaque échéance). */
+  watch: WatchConfig | null;
+}
+
+/** Un outil en lecture de l'agent et ses paramètres : Hive l'appelle lui-même, et lance l'agent si le résultat change. */
+export interface WatchConfig {
+  tool: string;
+  input: Record<string, unknown>;
 }
 
 /** Un harnais : sa boucle (run) et ses outils de base. Son nom et sa description sont montrés quand on le choisit. */
