@@ -49,8 +49,9 @@ function mcpSourceTools(server: McpServer): SourceTool[] {
     name: mcpToolName(server.id, tool.name),
     description: tool.description ?? tool.title ?? '',
     inputSchema: tool.inputSchema,
-    // Un outil MCP démarre toujours « avec ton accord » : ses annotations (lecture seule…) sont déclarées par le serveur lui-même.
-    defaultAccess: 'validation',
+    // Activer un outil, c'est l'autoriser : il s'exécute sans demander (« avec ton accord » reste un choix, outil par
+    // outil). Un outil que le serveur dit en lecture seule tourne aussi en simulation ; les autres, seulement pour de vrai.
+    defaultAccess: tool.annotations?.readOnlyHint ? 'lecture' : 'ecriture',
     choices: ['lecture', 'ecriture', 'validation'],
     readOnlyHint: tool.annotations?.readOnlyHint,
   }));

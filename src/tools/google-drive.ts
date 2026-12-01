@@ -330,7 +330,7 @@ export const driveCreerDocument = defineTool({
     contenu: z.string().describe('Texte du document'),
     dossier_id: z.string().optional().describe('Dossier où le créer ; par défaut la racine, ou le dossier autorisé si l’accès est limité à un dossier'),
   }),
-  access: 'validation',
+  access: 'ecriture',
   preview: ({ titre, contenu }) => `Créer le Google Doc « ${titre} » (${contenu.length} caractères)`,
   run: async ({ titre, contenu, dossier_id }) => {
     if (dossier_id) await checkInside(dossier_id);

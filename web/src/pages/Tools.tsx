@@ -626,8 +626,8 @@ function InstallPanel({ entry, onCancel, onInstalled }: { entry?: CatalogEntry; 
       </div>
       {entry && !entry.verified && (
         <p className="warning-box">
-          Publié par <strong>{entry.publisher}</strong>, sans vérification de Hive. Ses outils démarreront « avec ton accord », mais ce que tu
-          lui confies (jetons, données) passe par lui.
+          Publié par <strong>{entry.publisher}</strong>, sans vérification de Hive. Ses outils s’exécuteront dès que tu les actives pour un
+          agent (tu peux les mettre « avec ton accord »), et ce que tu lui confies (jetons, données) passe par lui.
         </p>
       )}
       {transport === 'stdio' && (

@@ -62,8 +62,9 @@ le lobby (sans session : redirection vers la connexion, API comprise), certifica
 - [ ] Les entrées en double (même paquet npm publié par plusieurs éditeurs) sont signalées, pas regroupées.
 - [ ] Beaucoup d'outils activés gonflent chaque requête : utiliser la recherche d'outils de l'API (`defer_loading`)
       au-delà d'une vingtaine.
-- [ ] Le contenu renvoyé par un outil (document Drive, page web) peut contenir des consignes piégées : garder les
-      outils d'écriture « avec ton accord » sur les agents qui lisent du contenu extérieur.
+- [ ] Le contenu renvoyé par un outil (document Drive, page web) peut contenir des consignes piégées. Par défaut, un
+      outil activé s'exécute (choix assumé) : sur les agents qui lisent du contenu extérieur, mettre « avec ton
+      accord » les outils qui modifient ou envoient quelque chose.
 
 - [ ] **Notifications sur un vrai téléphone Android** : installer l'app, activer, « Envoyer un test ». Vérifié
       jusqu'ici avec Chrome sans interface : app installable selon Chrome, abonnement réel, envoi accepté par le

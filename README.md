@@ -35,7 +35,8 @@ appel à l'API jusqu'à la validation humaine des actions sensibles.
   (`harnais/<id>/harnais.ts`), et chaque agent, créé depuis le site, choisit la sienne avec son nom et son rôle.
 - **Tout est visible** : chaque exécution garde la requête exacte envoyée à Claude, sa réponse, les outils appelés,
   les tokens et le coût.
-- **Rien de sensible sans ton accord** : les outils risqués mettent leur action en attente dans « À valider ».
+- **Autonome, et c'est toi qui choisis** : un outil que tu actives pour un agent s'exécute sans rien demander. Pour
+  un outil précis, tu peux exiger ton accord : son action attend alors dans « À valider ».
 - **Un chat principal** : tu parles à Hive, au clavier ou à la voix, qui répond avec le carnet et le web, et confie le
   reste au bon agent.
 - **Sur ton téléphone** : Hive s'installe comme une app et te notifie quand une action attend ta décision.
@@ -175,6 +176,10 @@ export default defineHarness({
 | `ecriture` | exécuté | pas exécuté : Claude reçoit « [simulation] » |
 | `validation` | mis en attente dans « À valider », exécuté si tu acceptes | pas exécuté |
 
+**Activer un outil, c'est l'autoriser** : par défaut, il s'exécute (`lecture` ou `ecriture` selon ce qu'il fait),
+sans rien te demander. « Avec ton accord » (`validation`) est un choix, outil par outil, dans l'onglet Outils de
+l'agent.
+
 Une demande en attente s'affiche avec une phrase lisible quand l'outil la fournit (« Supprimer la note n°3 « Ancienne
 adresse » : obsolète »), et ta décision s'ajoute au journal de l'exécution qui l'a faite.
 
@@ -246,7 +251,8 @@ chat ajoute les sources à la fin de la réponse.
 - **Selon le modèle** : Opus, Sonnet et Fable utilisent les versions à filtrage dynamique (Claude trie les
   résultats avant de les lire) ; Haiku, les versions de base.
 - **Prudence** : `web_fetch` ne lit que des adresses déjà présentes dans la conversation, et une page peut contenir
-  des consignes piégées. Un agent qui lit le web garde ses actions sensibles « avec ton accord ».
+  des consignes piégées : sur un agent qui lit le web, mets « avec ton accord » les outils qui modifient ou envoient
+  quelque chose.
 
 Hive (le chat) a le web d'office ; pour un autre agent, active le paquet dans son onglet Outils.
 
@@ -287,8 +293,9 @@ viennent de deux sortes de sources.
 et `google-drive`.
 
 **Les serveurs MCP** (Model Context Protocol) s'installent depuis la page Outils. Hive est le client MCP : leurs
-appels passent par `ctx.runTools`, donc par le journal, la simulation et la validation. Un outil MCP démarre
-toujours « avec ton accord », car ses annotations (« lecture seule »…) sont déclarées par le serveur lui-même.
+appels passent par `ctx.runTools`, donc par le journal, la simulation et la validation. Un outil MCP activé
+s'exécute : en `lecture` si le serveur le dit en lecture seule (il tourne alors aussi en simulation), en `ecriture`
+sinon. Ces annotations sont déclarées par le serveur lui-même.
 Deux types de serveurs : distant (une adresse, et un jeton si besoin) ou programme lancé par Hive
 (`npx -y paquet@version`).
 
@@ -335,8 +342,7 @@ service tiers.
 4. Colle l'ID et le secret dans Outils → Google Drive, puis clique sur « Connecter Google Drive ».
 
 Droits demandés : lire tout ton Drive, et créer des fichiers (Hive ne peut modifier que ceux qu'il a créés).
-Outils : `drive_chercher`, `drive_lister`, `drive_lire` (Docs, Sheets, fichiers texte, PDF) et `drive_creer_document`
-(avec ton accord).
+Outils : `drive_chercher`, `drive_lister`, `drive_lire` (Docs, Sheets, fichiers texte, PDF) et `drive_creer_document`.
 
 - **Les PDF** (5 Mo au plus) sont envoyés tels quels à Claude, qui en lit le texte et les images des pages. Dans le
   chat, un PDF reste dans la conversation et repart à chaque message (relu depuis le cache si tu réponds en moins de

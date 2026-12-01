@@ -17,6 +17,7 @@ const { createNote } = await import('../src/core/notes.ts');
 const { listDevices, pushPublicKey, saveDevice, setPushSender } = await import('../src/core/push.ts');
 const { markConversationViewed, startNotifications } = await import('../src/core/notifications.ts');
 const { notifier } = await import('../src/tools/notifier.ts');
+const { setAgentToolSettings } = await import('../src/core/toolsources.ts');
 
 type Sent = { endpoint: string; message: { title: string; body: string; url: string; tag?: string }; urgency?: string };
 let sent: Sent[] = [];
@@ -59,6 +60,7 @@ test('les clés VAPID sont créées une fois et gardées dans le coffre', () => 
 });
 
 test('une action mise « À valider » prévient les appareils abonnés à ce sujet, et eux seuls', async () => {
+  setAgentToolSettings('carnet', [{ key: 'harnais:carnet_supprimer', access: 'validation' }]); // choisi, plus par défaut
   const note = createNote({ scope: 'global', title: 'Vieille note', content: 'x', author: 'moi' });
   const run = await startRun('carnet', {
     trigger: 'test',

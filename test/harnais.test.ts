@@ -15,6 +15,7 @@ const { startRun, acceptApproval } = await import('../src/core/runner.ts');
 const { listEvents } = await import('../src/core/journal.ts');
 const { createNote, getNote, listNotes, notesFor, updateNote } = await import('../src/core/notes.ts');
 const { listApprovals } = await import('../src/core/approvals.ts');
+const { setAgentToolSettings } = await import('../src/core/toolsources.ts');
 
 type Block = Record<string, unknown>;
 function reply(stop_reason: BetaMessage['stop_reason'], content: Block[]): BetaMessage {
@@ -48,7 +49,9 @@ before(async () => {
   await loadAgents();
 });
 
-test('le carnet est dans le prompt, les outils tournent, la suppression attend une validation', async () => {
+test('le carnet est dans le prompt, les outils tournent, une suppression réglée « avec ton accord » attend ta validation', async () => {
+  // Par défaut, un outil s'exécute ; « avec ton accord » se choisit outil par outil (onglet Outils de l'agent).
+  setAgentToolSettings('carnet', [{ key: 'harnais:carnet_supprimer', access: 'validation' }]);
   const existing = createNote({ scope: 'global', title: 'Ville', content: 'J’habite à Nantes.', author: 'moi', pinned: true });
   const unpinned = createNote({ scope: 'global', title: 'Recettes', content: 'Gratin dauphinois : pas de fromage.', author: 'moi' });
   const fake = fakeClaude([
@@ -110,6 +113,19 @@ test('le carnet est dans le prompt, les outils tournent, la suppression attend u
     'fin',
     'validation',
   ]);
+  setAgentToolSettings('carnet', []);
+});
+
+test('par défaut, un outil s’exécute sans rien demander : l’activer, c’est l’autoriser', async () => {
+  const note = createNote({ scope: 'global', title: 'Obsolète', content: 'x', author: 'moi' });
+  const fake = fakeClaude([
+    reply('tool_use', [{ type: 'tool_use', id: 'tu_1', name: 'carnet_supprimer', input: { id: note.id, raison: 'test' } }]),
+    reply('end_turn', [{ type: 'text', text: 'Supprimée.' }]),
+  ]);
+  const run = await startRun('carnet', { trigger: 'test', task: 'Range', claudeCall: fake.call }).done;
+  assert.equal(run.status, 'termine', run.error ?? '');
+  assert.equal(getNote(note.id), undefined);
+  assert.ok(!listApprovals('en_attente').some((a) => a.tool === 'carnet_supprimer'));
 });
 
 test('en simulation, rien n’est écrit', async () => {

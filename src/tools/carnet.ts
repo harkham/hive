@@ -61,7 +61,7 @@ export const carnetModifier = defineTool({
     titre: z.string().optional().describe('Nouveau titre (facultatif)'),
     contenu: z.string().optional().describe('Nouveau contenu complet (facultatif)'),
   }),
-  access: 'validation',
+  access: 'ecriture',
   preview: ({ id, titre }, ctx) => {
     const note = ctx.notes.get(id);
     if (!note) throw new Error(`Note n°${id} introuvable`);
@@ -77,7 +77,7 @@ export const carnetSupprimer = defineTool({
   name: 'carnet_supprimer',
   description: 'Supprime une note du carnet.',
   input: z.object({ id: z.number().int(), raison: z.string().describe('Pourquoi la supprimer (montré à l’utilisateur)') }),
-  access: 'validation',
+  access: 'ecriture',
   preview: ({ id, raison }, ctx) => {
     const note = ctx.notes.get(id);
     if (!note) throw new Error(`Note n°${id} introuvable`);

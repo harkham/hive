@@ -84,7 +84,9 @@ test('serveur MCP stdio : installation, outils listés, appels depuis un agent',
 
   const source = listSources().find((s) => s.id === 'echo')!;
   assert.equal(source.kind, 'mcp');
-  assert.ok(source.tools.every((t) => t.defaultAccess === 'validation'), 'un outil MCP démarre « avec ton accord »');
+  // Activer un outil, c'est l'autoriser : en lecture s'il se dit en lecture seule, en écriture sinon. Jamais « avec ton accord » d'office.
+  assert.equal(source.tools.find((t) => t.name === 'echo__repeter')?.defaultAccess, 'lecture');
+  assert.equal(source.tools.find((t) => t.name === 'echo__echouer')?.defaultAccess, 'ecriture');
   assert.equal(source.tools.find((t) => t.name === 'echo__repeter')?.readOnlyHint, true);
 
   setAgentToolSettings('carnet', [
@@ -132,7 +134,7 @@ test('outil MCP « avec ton accord » : mis en attente, exécuté une fois accep
 test('niveau d’accès d’un outil du harnais choisi dans l’interface, dans les deux sens', async () => {
   setAgentToolSettings('carnet', [
     { key: 'harnais:carnet_ecrire', access: 'validation' }, // Écriture dans le code
-    { key: 'harnais:carnet_supprimer', access: 'lecture' }, // Avec ton accord dans le code
+    { key: 'harnais:carnet_supprimer', access: 'lecture' }, // Écriture dans le code
   ]);
   const fake = fakeClaude([
     reply('tool_use', [{ type: 'tool_use', id: 't1', name: 'carnet_ecrire', input: { titre: 'Banque', contenu: 'Crédit mutuel', portee: 'agent' } }]),
