@@ -541,55 +541,74 @@ function CatalogTab() {
   );
 }
 
+/**
+ * Une ligne par serveur : nom, éditeur, description sur une ligne, popularité et bouton. Un clic sur le texte la déplie :
+ * description complète, mode d'installation, date, lien vers la source. L'alerte « même paquet » reste sur la ligne.
+ */
 function CatalogRow({ entry, onInstall }: { entry: CatalogEntry | BrowseItem; onInstall: () => void }) {
+  const [open, setOpen] = useState(false);
   const metrics = 'stars' in entry ? entry : null;
   const how = entry.kind === 'integre' ? 'Intégré à Hive' : entry.install?.transport === 'http' ? 'Serveur distant' : entry.install ? 'Paquet npm, lancé sur ce serveur' : null;
+  const stars = metrics?.stars != null && (
+    <span className="metric" title="Étoiles GitHub du dépôt">
+      <Icon name="star" size={13} />
+      {compact(metrics.stars)}
+    </span>
+  );
+  const downloads = metrics?.downloads != null && (
+    <span className="metric" title="Téléchargements npm sur les 7 derniers jours">
+      <Icon name="download" size={13} />
+      {compact(metrics.downloads)} / sem.
+    </span>
+  );
+  const bodyId = `catalog-${entry.id}`;
   return (
-    <div className="catalog-row">
-      <div className="catalog-main">
-        <div className="catalog-title">
-          <strong>{entry.name}</strong>
-          <span className="muted">par {entry.publisher}</span>
-          {!entry.verified && <span className="badge honey">Non vérifié par Hive</span>}
-          {metrics && metrics.samePackage > 0 && (
-            <span className="badge bad" title="D’autres entrées du registre installent exactement le même paquet : vérifie qui est l’éditeur d’origine.">
-              Même paquet chez {metrics.samePackage} autre{metrics.samePackage > 1 ? 's' : ''} éditeur{metrics.samePackage > 1 ? 's' : ''}
-            </span>
-          )}
+    <div className={`catalog-row${open ? ' open' : ''}`}>
+      <div className="catalog-line">
+        <button type="button" className="catalog-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
+          <span className="source-chevron" aria-hidden />
+          <span className="catalog-name">{entry.name}</span>
+          <span className="catalog-by">par {entry.publisher}</span>
+          <span className="catalog-desc">{entry.description}</span>
+        </button>
+        {metrics && metrics.samePackage > 0 && (
+          <span className="badge bad" title="D’autres entrées du registre installent exactement le même paquet : vérifie qui est l’éditeur d’origine.">
+            Même paquet chez {metrics.samePackage} autre{metrics.samePackage > 1 ? 's' : ''} éditeur{metrics.samePackage > 1 ? 's' : ''}
+          </span>
+        )}
+        <span className="catalog-metric">{stars || downloads}</span>
+        <div className="catalog-action">
+          {entry.installed ? (
+            <span className="badge ok">Installé</span>
+          ) : entry.kind === 'integre' ? (
+            <button onClick={onInstall}>Configurer</button>
+          ) : entry.install ? (
+            <button onClick={onInstall}>Installer</button>
+          ) : entry.unsupported ? (
+            // La raison est dans le détail de la ligne.
+            <span className="muted small">Non installable</span>
+          ) : null}
         </div>
-        <p className="muted">{entry.description}</p>
-        <p className="catalog-meta">
-          {metrics?.stars != null && (
-            <span className="metric" title="Étoiles GitHub du dépôt">
-              <Icon name="star" size={13} />
-              {compact(metrics.stars)}
-            </span>
-          )}
-          {metrics?.downloads != null && (
-            <span className="metric" title="Téléchargements npm sur les 7 derniers jours">
-              <Icon name="download" size={13} />
-              {compact(metrics.downloads)} / sem.
-            </span>
-          )}
-          {how && <span>{how}</span>}
-          {metrics?.publishedAt && <span title={dateTime(metrics.publishedAt)}>Publié {ago(metrics.publishedAt)}</span>}
-          {entry.homepage && (
-            <a href={entry.homepage} target="_blank" rel="noreferrer">
-              Source <Icon name="external" size={13} />
-            </a>
-          )}
-        </p>
-        {entry.unsupported && <p className="muted small">{entry.unsupported}</p>}
       </div>
-      <div className="catalog-action">
-        {entry.installed ? (
-          <span className="badge ok">Installé</span>
-        ) : entry.kind === 'integre' ? (
-          <button onClick={onInstall}>Configurer</button>
-        ) : entry.install ? (
-          <button onClick={onInstall}>Installer</button>
-        ) : null}
-      </div>
+      {open && (
+        <div className="catalog-details" id={bodyId}>
+          <p>{entry.description}</p>
+          <p className="catalog-meta">
+            {!entry.verified && <span className="badge honey">Non vérifié par Hive</span>}
+            <span>Éditeur : {entry.publisher}</span>
+            {stars}
+            {downloads}
+            {how && <span>{how}</span>}
+            {metrics?.publishedAt && <span title={dateTime(metrics.publishedAt)}>Publié {ago(metrics.publishedAt)}</span>}
+            {entry.homepage && (
+              <a href={entry.homepage} target="_blank" rel="noreferrer">
+                Source <Icon name="external" size={13} />
+              </a>
+            )}
+          </p>
+          {entry.unsupported && <p className="muted small">{entry.unsupported}</p>}
+        </div>
+      )}
     </div>
   );
 }

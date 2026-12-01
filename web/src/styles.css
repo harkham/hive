@@ -612,12 +612,12 @@ h1 .badge {
 .roster-head,
 .roster-row {
   display: grid;
-  grid-template-columns: minmax(0, 2.4fr) minmax(0, 1.3fr) minmax(0, 0.9fr) minmax(0, 0.9fr);
-  column-gap: 20px;
-  padding: 0 20px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 12.5rem) minmax(0, 6.5rem) minmax(0, 6.5rem);
+  column-gap: 18px;
+  padding: 0 16px;
 }
 .roster-head {
-  padding-block: 10px;
+  padding-block: 8px;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--sunken) 45%, var(--surface));
   color: var(--faint);
@@ -629,7 +629,8 @@ h1 .badge {
     'id last next model'
     'desc last next model';
   align-items: center;
-  padding-block: 16px;
+  row-gap: 1px;
+  padding-block: 9px;
   color: var(--ink);
   text-decoration: none;
 }
@@ -646,7 +647,7 @@ h1 .badge {
   gap: 12px;
 }
 .roster-id strong {
-  font-size: 1.08rem;
+  font-size: 1rem;
   font-stretch: 112%;
   font-weight: 640;
   letter-spacing: -0.015em;
@@ -665,17 +666,19 @@ h1 .badge {
 }
 .roster-desc {
   grid-area: desc;
-  max-width: 62ch;
-  margin-top: 4px;
+  overflow: hidden;
   padding-left: 30px;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .roster-cell {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
+  font-size: 13.5px;
 }
 .roster-cell:nth-of-type(3) {
   grid-area: last;
@@ -1550,7 +1553,8 @@ a.button.primary:hover {
   transform: rotate(-45deg);
   transition: transform 0.15s;
 }
-.source-row.open .source-chevron {
+.source-row.open .source-chevron,
+.catalog-row.open .source-chevron {
   transform: rotate(45deg);
 }
 .source-body {
@@ -1593,6 +1597,79 @@ a.button.primary:hover {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* ---- Onglet Outils d'un agent : les mêmes listes. Outils du harnais dans un cadre, une ligne par source ajoutée. */
+.source-list > .source-tool-list {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.source-tool-list.with-level li {
+  grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) auto auto;
+}
+.source-tool-list.with-level li > :last-child {
+  grid-column: 4;
+}
+.code-level {
+  grid-column: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--faint);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.source-tool-list li.on {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--honey) 7%, transparent), transparent 60%);
+}
+.source-tool-list li > .badge {
+  justify-self: end;
+}
+.source-tool-list .check {
+  min-width: 0;
+  gap: 10px;
+}
+.source-tool-list select,
+.tool-group-head select {
+  width: auto;
+  height: 30px;
+  padding-block: 0;
+  font-size: 12.5px;
+}
+.tool-group-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-right: 16px;
+}
+.tool-group-head:hover,
+.source-row.open .tool-group-head {
+  background: var(--raised);
+}
+.tool-group-toggle {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 10px auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: auto;
+  padding: 11px 0 11px 16px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+.tool-group-toggle:hover:not(:disabled) {
+  background: none;
+}
+.tool-group-head .check {
+  flex: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
 .source-target {
   display: flex;
   flex-wrap: wrap;
@@ -1602,9 +1679,6 @@ a.button.primary:hover {
 }
 .source-target code {
   word-break: break-all;
-}
-.tool-toggle code {
-  font-weight: 600;
 }
 .setup {
   display: grid;
@@ -1636,38 +1710,85 @@ a.button.primary:hover {
   box-shadow: var(--shadow);
   overflow: hidden;
 }
-.catalog-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 18px;
-  padding: 16px 20px;
-}
 .catalog-row + .catalog-row {
   border-top: 1px solid var(--line);
 }
-.catalog-main {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.catalog-title {
+.catalog-line {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
+  align-items: center;
+  gap: 14px;
+  padding-right: 16px;
 }
-.catalog-title strong {
-  font-size: 1.02rem;
-  font-stretch: 108%;
-  font-weight: 640;
+.catalog-line:hover,
+.catalog-row.open .catalog-line,
+.catalog-row.open .catalog-details {
+  background: var(--raised);
 }
-.catalog-main > p {
+.catalog-toggle {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 10px auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: auto;
+  padding: 11px 0 11px 16px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: inherit;
+  text-align: left;
+}
+.catalog-toggle:hover:not(:disabled) {
+  background: none;
+}
+.catalog-name {
+  max-width: 16rem;
+  overflow: hidden;
+  font-stretch: 106%;
+  font-weight: 620;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.catalog-by {
+  max-width: 13rem;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.catalog-desc {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.catalog-metric {
+  flex: none;
+  min-width: 6.5rem;
+  font-size: 12.5px;
+  text-align: right;
+}
+.catalog-line > .badge {
+  flex: none;
+}
+.catalog-details {
+  display: grid;
+  gap: 8px;
+  padding: 0 16px 14px 38px;
+  font-size: 13.5px;
+}
+.catalog-details > p:first-child {
   max-width: 72ch;
 }
 .catalog-meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px 16px;
   color: var(--faint);
   font-size: 12.5px;
@@ -1678,7 +1799,15 @@ a.button.primary:hover {
   gap: 3px;
 }
 .catalog-action {
+  display: flex;
   flex: none;
+  justify-content: flex-end;
+  min-width: 6rem;
+}
+.catalog-action button {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
 }
 .search-bar {
   display: flex;
@@ -1712,103 +1841,6 @@ a.button.primary:hover {
 }
 .field > span code {
   font-size: 11.5px;
-}
-.source-tools {
-  gap: 4px;
-}
-.source-tools h3 {
-  margin-bottom: 4px;
-}
-/* En-tête d'une source dans l'onglet Outils d'un agent : déplier, tout activer, niveau de tous. */
-.tool-group-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-}
-.tool-group-head h3 {
-  flex: 1 1 220px;
-  margin: 0;
-}
-.tool-group-head h3 button {
-  height: auto;
-  gap: 10px;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  white-space: normal;
-}
-.tool-group-head h3 button:hover:not(:disabled) {
-  background: none;
-  color: var(--honey);
-}
-.tool-group-head h3 button::before {
-  content: '';
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(-45deg);
-  transition: transform 0.15s;
-}
-.tool-group-head h3 button[aria-expanded='true']::before {
-  transform: rotate(45deg);
-}
-.tool-group-head h3 .small {
-  font-weight: 450;
-}
-.tool-group-head select {
-  width: auto;
-}
-.tool-group-head + * {
-  margin-top: 6px;
-}
-.tool-toggle {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 2px 16px;
-  padding: 10px 0;
-  border-top: 1px solid var(--line);
-}
-.tool-toggle .check {
-  gap: 10px;
-}
-.tool-toggle p {
-  grid-column: 1;
-  padding-left: 26px;
-  font-size: 13px;
-}
-.tool-toggle select,
-.tool-toggle > .badge {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  width: auto;
-}
-.tool-toggle > .badge {
-  justify-self: end;
-}
-/* Outils du harnais : pas de case à cocher devant. */
-.tool-toggle.declared code {
-  justify-self: start;
-}
-.tool-toggle.declared p {
-  padding-left: 0;
-}
-.tool-toggle.declared:first-child {
-  border-top: 0;
-}
-.code-level {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: 8px;
-  white-space: nowrap;
-}
-.tool-toggle.on {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--honey) 6%, transparent), transparent 60%);
 }
 .save-bar {
   position: sticky;
@@ -1952,21 +1984,26 @@ a.button.primary:hover {
   .roster-head {
     display: none;
   }
+  /* Agents sur téléphone : nom et état, description sur une ligne, puis dernière exécution, prochaine et modèle. */
   .roster-row {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'id' 'desc' 'last' 'next' 'model';
-    row-gap: 6px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 14px;
+    padding-block: 10px;
   }
+  .roster-id,
   .roster-desc {
-    padding-left: 30px;
+    flex-basis: 100%;
   }
   .roster-cell {
-    padding-left: 30px;
-    font-size: 13px;
+    font-size: 12.5px;
   }
-  .roster-cell::before {
-    content: attr(data-label);
-    min-width: 128px;
+  .roster-cell:nth-of-type(3) {
+    padding-left: 30px;
+  }
+  .roster-cell[data-label='Prochaine']::before {
+    content: 'Prochaine';
     color: var(--faint);
   }
   .composer-hint {
@@ -1984,9 +2021,40 @@ a.button.primary:hover {
   .turn {
     padding-inline: 14px;
   }
-  .catalog-row {
-    flex-direction: column;
-    align-items: flex-start;
+  /* Catalogue sur téléphone : le nom, l'éditeur en entier (à lire avant d'installer), la description ; la popularité est dans le détail. */
+  .catalog-line {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .catalog-toggle {
+    flex-basis: 0;
+    grid-template-columns: 10px minmax(0, 1fr);
+    grid-template-areas: 'chevron name' '. by' '. desc';
+    row-gap: 1px;
+  }
+  .catalog-toggle .source-chevron {
+    grid-area: chevron;
+  }
+  .catalog-name {
+    grid-area: name;
+    max-width: none;
+  }
+  .catalog-by {
+    grid-area: by;
+    max-width: none;
+  }
+  .catalog-desc {
+    grid-area: desc;
+  }
+  .catalog-metric {
+    display: none;
+  }
+  .catalog-line > .badge {
+    order: 1;
+    margin: 0 0 10px 38px;
+  }
+  .catalog-details {
+    padding-left: 16px;
   }
   /* Téléphone : le résumé passe sous le nom ; la liste des outils sur deux lignes. */
   .source-row-head {
@@ -2015,25 +2083,50 @@ a.button.primary:hover {
   .source-tool-list li {
     grid-template-columns: minmax(0, 1fr) auto;
   }
+  /* Au doigt, pas d'infobulle : la description d'un outil passe à la ligne, en entier. */
   .source-tool-list p {
     grid-column: 1 / -1;
     grid-row: 2;
+    white-space: normal;
   }
-  .tool-toggle {
-    grid-template-columns: minmax(0, 1fr);
+  .source-tool-list.with-level li {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
-  .tool-toggle select,
-  .tool-toggle > .badge {
-    grid-column: 1;
-    grid-row: auto;
-    margin-left: 26px;
+  .source-tool-list.with-level li > :last-child {
+    grid-column: 2;
+    grid-row: 1;
   }
-  .tool-toggle > .badge {
+  /* Le niveau d'accès (un menu large) passe sous la description, pour laisser le nom de l'outil lisible. */
+  .source-tool-list.with-level li > select:last-child,
+  .source-tool-list li > select {
+    grid-column: 1 / -1;
+    grid-row: 3;
     justify-self: start;
+    max-width: 100%;
   }
-  .tool-toggle.declared select,
-  .tool-toggle.declared > .badge {
-    margin-left: 0;
+  .code-level {
+    grid-column: 1 / -1;
+    grid-row: 4;
+  }
+  /* Une source dans l'onglet Outils d'un agent : son nom et son état, puis « Tout activer » et le niveau. */
+  .tool-group-head {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-bottom: 8px;
+  }
+  .tool-group-toggle {
+    flex-basis: 100%;
+    grid-template-columns: 10px auto minmax(0, 1fr);
+    grid-template-areas: 'chevron name count' '. info info';
+    row-gap: 2px;
+    padding-bottom: 6px;
+  }
+  .tool-group-head .check {
+    margin-left: 38px;
+  }
+  .tool-group-head select {
+    flex: 1;
+    min-width: 0;
   }
 }
 

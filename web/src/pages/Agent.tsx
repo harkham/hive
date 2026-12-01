@@ -489,30 +489,30 @@ function ToolsTab({ agent }: { agent: AgentDetail }) {
         Déclarés dans son harnais (<code>harnais/{agent.harness}/harnais.ts</code>) : toujours disponibles. Leur niveau d’accès vient du code, et tu peux le
         changer ici.
       </p>
-      <div className="panel source-tools">
-        {data.declared.map((tool) => {
-          const key = `harnais:${tool.name}`;
-          const changed = chosen[key] !== undefined;
-          return (
-            <div key={tool.name} className={`tool-toggle declared${changed ? ' on' : ''}`}>
-              <code>{tool.name}</code>
-              <p className="muted">
-                {tool.description}
+      <div className="source-list">
+        <ul className="source-tool-list with-level" aria-label="Outils du harnais">
+          {data.declared.map((tool) => {
+            const key = `harnais:${tool.name}`;
+            const changed = chosen[key] !== undefined;
+            return (
+              <li key={tool.name} className={changed ? 'on' : undefined}>
+                <code>{tool.name}</code>
+                <p title={tool.description}>{tool.description}</p>
                 {changed && (
                   <span className="code-level">
                     Dans le code : <AccessBadge access={tool.access} />
                   </span>
                 )}
-              </p>
-              {tool.choices.length > 0 ? (
-                // Revenir au niveau du code efface le réglage.
-                <AccessSelect name={tool.name} value={chosen[key] ?? tool.access} choices={tool.choices} onChange={(a) => toggle(key, a, a !== tool.access)} />
-              ) : (
-                <AccessBadge access="api" />
-              )}
-            </div>
-          );
-        })}
+                {tool.choices.length > 0 ? (
+                  // Revenir au niveau du code efface le réglage.
+                  <AccessSelect name={tool.name} value={chosen[key] ?? tool.access} choices={tool.choices} onChange={(a) => toggle(key, a, a !== tool.access)} />
+                ) : (
+                  <AccessBadge access="api" />
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </div>
 
       <div className="row between section-title">
@@ -522,44 +522,44 @@ function ToolsTab({ agent }: { agent: AgentDetail }) {
       <p className="muted intro">
         Chaque outil activé ajoute sa description à chaque requête envoyée à Claude : n’active que ce dont l’agent a besoin.
       </p>
-      {data.sources.map((source) => (
-        <SourceGroup
-          key={source.id}
-          source={source}
-          tools={source.tools.filter((tool) => !declaredNames.has(tool.name))}
-          chosen={chosen}
-          setMany={setMany}
-        >
-          {source.tools.every((tool) => declaredNames.has(tool.name)) && (
-            <p className="muted small">Tous ses outils sont déjà dans le harnais.</p>
-          )}
-          {source.tools.filter((tool) => !declaredNames.has(tool.name)).map((tool) => {
-            const inHarness = false;
-            const access = chosen[tool.key];
-            const on = access !== undefined;
-            return (
-              <div key={tool.key} className={`tool-toggle${on ? ' on' : ''}`}>
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={on || inHarness}
-                    disabled={inHarness || (!source.ready && !on)}
-                    onChange={(e) => toggle(tool.key, tool.defaultAccess, e.target.checked)}
-                  />
-                  <code>{tool.name}</code>
-                </label>
-                <p className="muted">{inHarness ? 'Déjà déclaré dans le harnais.' : tool.description}</p>
-                {on && !inHarness && tool.choices.length > 0 ? (
-                  <AccessSelect name={tool.name} value={access} choices={tool.choices} onChange={(a) => toggle(tool.key, a, true)} />
-                ) : (
-                  // Pas encore activé (ou exécuté par l'API) : le niveau qu'il aura.
-                  <AccessBadge access={tool.choices.length > 0 ? tool.defaultAccess : 'api'} />
-                )}
-              </div>
-            );
-          })}
-        </SourceGroup>
-      ))}
+      <div className="source-list">
+        {data.sources.map((source) => (
+          <SourceGroup
+            key={source.id}
+            source={source}
+            tools={source.tools.filter((tool) => !declaredNames.has(tool.name))}
+            chosen={chosen}
+            setMany={setMany}
+          >
+            {source.tools.filter((tool) => !declaredNames.has(tool.name)).map((tool) => {
+              const inHarness = false;
+              const access = chosen[tool.key];
+              const on = access !== undefined;
+              const description = inHarness ? 'Déjà déclaré dans le harnais.' : tool.description;
+              return (
+                <li key={tool.key} className={on ? 'on' : undefined}>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={on || inHarness}
+                      disabled={inHarness || (!source.ready && !on)}
+                      onChange={(e) => toggle(tool.key, tool.defaultAccess, e.target.checked)}
+                    />
+                    <code>{tool.name}</code>
+                  </label>
+                  <p title={description}>{description}</p>
+                  {on && !inHarness && tool.choices.length > 0 ? (
+                    <AccessSelect name={tool.name} value={access} choices={tool.choices} onChange={(a) => toggle(tool.key, a, true)} />
+                  ) : (
+                    // Pas encore activé (ou exécuté par l'API) : le niveau qu'il aura.
+                    <AccessBadge access={tool.choices.length > 0 ? tool.defaultAccess : 'api'} />
+                  )}
+                </li>
+              );
+            })}
+          </SourceGroup>
+        ))}
+      </div>
       <div className="save-bar">
         <button className="primary" onClick={save} disabled={!dirty}>
           Enregistrer les outils
@@ -589,8 +589,8 @@ function AccessSelect({ name, value, choices, onChange }: { name: string; value:
 }
 
 /**
- * Une source d'outils, repliée par défaut : son en-tête dit combien sont activés, les active ou désactive tous, et
- * règle d'un coup le niveau de ceux qui sont activés. Les outils eux-mêmes (children) n'apparaissent qu'une fois dépliée.
+ * Une source d'outils, repliée par défaut, sur une ligne : combien sont activés, son état, tout activer ou désactiver,
+ * et le niveau de ceux qui sont activés. Ses outils (children, une ligne chacun) n'apparaissent qu'une fois dépliée.
  */
 function SourceGroup({
   source,
@@ -615,21 +615,22 @@ function SourceGroup({
   const levels = (Object.keys(ACCESS_OPTIONS) as Access[]).filter((level) => adjustable.every((tool) => tool.choices.includes(level)));
   const inUse = new Set(adjustable.map((tool) => chosen[tool.key]));
   const common = inUse.size === 1 ? [...inUse][0]! : '';
+  const state = source.ready ? 'ok' : source.error ? 'bad' : 'honey';
+  // Une source prête dit dans quel état elle est (ex. Google Drive : compte connecté, dossier autorisé).
+  const info = source.ready ? source.message : source.error ? 'En erreur' : (source.message ?? 'À configurer');
+  const bodyId = `outils-${source.id}`;
 
   return (
-    <div className="panel source-tools">
+    <div className={`source-row${open ? ' open' : ''}`}>
       <div className="tool-group-head">
-        <h3>
-          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {source.name}
-            <span className="muted small">
-              {tools.length === 0 ? 'déjà dans le harnais' : `${active.length} / ${tools.length} activé${active.length > 1 ? 's' : ''}`}
-            </span>
-          </button>
-        </h3>
-        {!source.ready && <span className="badge honey">{source.error ? 'En erreur' : (source.message ?? 'À configurer')}</span>}
-        {/* Une source prête dit dans quel état elle est (ex. Google Drive : compte connecté, dossier autorisé). */}
-        {source.ready && source.message && <span className="muted small">{source.message}</span>}
+        <button type="button" className="tool-group-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
+          <span className="source-chevron" aria-hidden />
+          <span className="source-name">{source.name}</span>
+          <span className="source-count">
+            {tools.length === 0 ? 'déjà dans le harnais' : `${active.length} / ${tools.length} activé${active.length > 1 ? 's' : ''}`}
+          </span>
+          {info && <span className={`source-info ${state}`}>{info}</span>}
+        </button>
         {tools.length > 0 && (
           <>
             <label className="check small">
@@ -672,7 +673,17 @@ function SourceGroup({
           </>
         )}
       </div>
-      {open && children}
+      {open && (
+        <div className="source-body" id={bodyId}>
+          {tools.length === 0 ? (
+            <p className="muted small">Tous ses outils sont déjà dans le harnais.</p>
+          ) : (
+            <ul className="source-tool-list" aria-label={`Outils de ${source.name}`}>
+              {children}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   );
 }
