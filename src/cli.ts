@@ -5,6 +5,7 @@
 // L'exécution est enregistrée comme les autres : elle apparaît dans l'interface.
 import { parseArgs } from 'node:util';
 import { db } from './core/db.ts';
+import { closeAllClients } from './core/mcp.ts';
 import { journalBus, type RunEvent } from './core/journal.ts';
 import { listAgents, loadAgents } from './core/registry.ts';
 import { startRun } from './core/runner.ts';
@@ -57,5 +58,6 @@ console.log(
   `\nExécution n°${runId} : ${run.status}, ${run.input_tokens + run.cache_read_tokens} tokens en entrée, ${run.output_tokens} en sortie, ~${run.cost_usd.toFixed(4)} $`,
 );
 if (run.result) console.log(`\n${run.result}`);
+await closeAllClients();
 db().close();
 process.exit(run.status === 'termine' ? 0 : 1);

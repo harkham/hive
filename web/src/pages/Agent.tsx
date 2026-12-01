@@ -1,6 +1,6 @@
 // Page d'un agent : le lancer, voir ses exécutions, régler sa planification, lire et modifier son harnais.
 import { useEffect, useState } from 'react';
-import { api, type AgentDetail, type Overview, type Settings } from '../api';
+import { api, toolsApi, type Access, type AgentDetail, type Overview, type Settings } from '../api';
 import {
   AccessBadge,
   ago,
@@ -341,23 +341,103 @@ function SettingsTab({ agent, models, onSaved }: { agent: AgentDetail; models: s
 }
 
 function ToolsTab({ agent }: { agent: AgentDetail }) {
+  const { data, error, reload } = useData(() => toolsApi.agentTools(agent.id), [agent.id]);
+  const [chosen, setChosen] = useState<Record<string, Access>>();
+  const [message, setMessage] = useState<string>();
+
+  useEffect(() => {
+    if (data) setChosen(Object.fromEntries(data.active.map((a) => [a.tool_key, a.access])));
+  }, [data]);
+
+  if (error) return <ErrorBox message={error} />;
+  if (!data || !chosen) return <p className="muted">Chargement…</p>;
+
+  const declaredNames = new Set(data.declared.map((t) => t.name));
+  const dirty = JSON.stringify(Object.entries(chosen).sort()) !== JSON.stringify(data.active.map((a) => [a.tool_key, a.access]).sort());
+  const toggle = (key: string, access: Access, on: boolean) =>
+    setChosen((current) => {
+      const next = { ...current };
+      if (on) next[key] = access;
+      else delete next[key];
+      return next;
+    });
+
+  async function save() {
+    try {
+      await toolsApi.saveAgentTools(agent.id, Object.entries(chosen!).map(([key, access]) => ({ key, access })));
+      setMessage('Enregistré. Pris en compte à la prochaine exécution.');
+      reload();
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   return (
     <section>
+      <h2 className="section-title first">Dans le harnais</h2>
       <p className="muted intro">
-        Déclarés dans <code>agents/{agent.id}/agent.ts</code>. Description et paramètres tels que Claude les reçoit.
+        Déclarés dans <code>agents/{agent.id}/agent.ts</code> : toujours disponibles, avec le niveau d’accès écrit dans le code.
       </p>
-      {agent.tools.map((tool) => (
-        <div key={tool.name} className="panel tool">
-          <div className="row between">
-            <code className="tool-name">{tool.name}</code>
+      <ul className="tool-list panel">
+        {data.declared.map((tool) => (
+          <li key={tool.name}>
+            <code>{tool.name}</code>
             <AccessBadge access={tool.access} />
+            <p className="muted">{tool.description}</p>
+          </li>
+        ))}
+      </ul>
+
+      <div className="row between section-title">
+        <h2>Ajoutés depuis l’interface</h2>
+        <a href="#/outils/catalogue">Installer d’autres outils</a>
+      </div>
+      <p className="muted intro">
+        Chaque outil activé ajoute sa description à chaque requête envoyée à Claude : n’active que ce dont l’agent a besoin.
+      </p>
+      {data.sources.map((source) => (
+        <div key={source.id} className="panel source-tools">
+          <div className="row between">
+            <h3>{source.name}</h3>
+            {!source.ready && <span className="badge honey">{source.error ? 'En erreur' : (source.message ?? 'À configurer')}</span>}
           </div>
-          <p>{tool.description}</p>
-          <Fold summary="Paramètres (schéma JSON)">
-            <Json value={tool.input_schema} />
-          </Fold>
+          {source.tools.every((tool) => declaredNames.has(tool.name)) && (
+            <p className="muted small">Tous ses outils sont déjà dans le harnais.</p>
+          )}
+          {source.tools.filter((tool) => !declaredNames.has(tool.name)).map((tool) => {
+            const inHarness = false;
+            const access = chosen[tool.key];
+            const on = access !== undefined;
+            return (
+              <div key={tool.key} className={`tool-toggle${on ? ' on' : ''}`}>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={on || inHarness}
+                    disabled={inHarness || (!source.ready && !on)}
+                    onChange={(e) => toggle(tool.key, tool.defaultAccess, e.target.checked)}
+                  />
+                  <code>{tool.name}</code>
+                </label>
+                <p className="muted">{inHarness ? 'Déjà déclaré dans le harnais.' : tool.description}</p>
+                {on && !inHarness && (
+                  <select value={access} onChange={(e) => toggle(tool.key, e.target.value as Access, true)} aria-label={`Accès de ${tool.name}`}>
+                    <option value="lecture">Lecture : exécuté directement</option>
+                    <option value="ecriture">Écriture : exécuté, sauf en simulation</option>
+                    <option value="validation">Avec ton accord</option>
+                  </select>
+                )}
+              </div>
+            );
+          })}
         </div>
       ))}
+      <div className="save-bar">
+        <button className="primary" onClick={save} disabled={!dirty}>
+          Enregistrer les outils
+        </button>
+        {message && <span className="muted">{message}</span>}
+      </div>
     </section>
   );
 }

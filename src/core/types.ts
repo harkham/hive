@@ -36,6 +36,8 @@ export interface ToolDef<S extends z.ZodObject = z.ZodObject> {
   /** Ce que Claude lit pour décider d'utiliser l'outil : quand l'utiliser, ce qu'il renvoie. */
   description: string;
   input: S;
+  /** Schéma JSON envoyé à Claude, s'il ne vient pas de Zod (outils des serveurs MCP). */
+  jsonSchema?: Record<string, unknown>;
   access: ToolAccess;
   run(input: z.infer<S>, ctx: ToolContext): unknown | Promise<unknown>;
   /** Facultatif : une phrase qui décrit l'appel, affichée dans « À valider » (ex. « Supprimer la note n°3 "Courses" »). */

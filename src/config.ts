@@ -18,6 +18,8 @@ export const config = {
   agentsDir: path.join(rootDir, 'agents'),
   webDist: path.join(rootDir, 'web', 'dist'),
   timezone: process.env.FUSEAU ?? 'Europe/Paris',
+  // Adresse publique de l'interface : sert de base aux redirections OAuth (Google Drive).
+  publicUrl: (process.env.HIVE_URL ?? 'http://localhost:5173').replace(/\/$/, ''),
   // Modifier le code des agents depuis l'interface : seulement en local (npm run dev).
   // Sur le serveur, le code vient du dépôt et une modification faite dans le conteneur serait perdue au redéploiement.
   sourceEditing: process.env.HIVE_EDITION_CODE === '1',

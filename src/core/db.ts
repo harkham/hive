@@ -83,6 +83,44 @@ const migrations: string[] = [
     decided_at TEXT
   );
   `,
+  `
+  -- Le coffre : secrets chiffrés (AES-256-GCM). Les valeurs ne sortent jamais vers l'interface ni vers Claude.
+  CREATE TABLE secrets (
+    name       TEXT PRIMARY KEY,
+    iv         TEXT NOT NULL,
+    tag        TEXT NOT NULL,
+    data       TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  -- Serveurs MCP installés : chacun apporte des outils.
+  CREATE TABLE mcp_servers (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    source     TEXT NOT NULL DEFAULT 'manuel',  -- id du catalogue, nom dans le registre MCP, ou « manuel »
+    transport  TEXT NOT NULL,                   -- http | stdio
+    url        TEXT,
+    command    TEXT,
+    args       TEXT NOT NULL DEFAULT '[]',      -- JSON
+    headers    TEXT NOT NULL DEFAULT '{}',      -- JSON nom → modèle ({{secret:…}}, {{data}})
+    env        TEXT NOT NULL DEFAULT '{}',      -- JSON nom → modèle
+    tools      TEXT NOT NULL DEFAULT '[]',      -- JSON : outils annoncés par le serveur à la dernière connexion
+    tools_at   TEXT,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  -- Outils ajoutés à un agent depuis l'interface (en plus de ceux déclarés dans son agent.ts).
+  CREATE TABLE agent_tools (
+    agent_id TEXT NOT NULL,
+    tool_key TEXT NOT NULL,                     -- pack:<pack>:<outil> ou mcp:<serveur>:<outil>
+    access   TEXT NOT NULL,
+    PRIMARY KEY (agent_id, tool_key)
+  );
+  `,
 ];
 
 let database: DatabaseSync | undefined;

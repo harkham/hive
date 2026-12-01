@@ -129,3 +129,126 @@ export const api = {
   accept: (id: number) => request<{ ok: boolean }>('POST', `/api/approvals/${id}/accept`),
   reject: (id: number) => request<{ ok: boolean }>('POST', `/api/approvals/${id}/reject`),
 };
+
+// ---- Outils : sources, catalogue, MCP, coffre, Google
+export type Access = 'lecture' | 'ecriture' | 'validation';
+
+export interface SourceTool {
+  key: string;
+  name: string;
+  description: string;
+  inputSchema: unknown;
+  defaultAccess: Access;
+  readOnlyHint?: boolean;
+}
+
+export interface ToolSource {
+  id: string;
+  kind: 'integre' | 'mcp';
+  name: string;
+  description: string;
+  ready: boolean;
+  message?: string;
+  error?: string | null;
+  details?: { transport: string; target: string; source: string; toolsAt: string | null };
+  tools: SourceTool[];
+}
+
+export interface InstallField {
+  name: string;
+  label: string;
+  secret: boolean;
+  required: boolean;
+  placeholder?: string;
+  default?: string;
+  format?: string;
+}
+
+export type InstallSpec =
+  | { transport: 'http'; url: string; headers: InstallField[] }
+  | { transport: 'stdio'; command: string; args: string[]; env: InstallField[] };
+
+export interface CatalogEntry {
+  id: string;
+  name: string;
+  description: string;
+  publisher: string;
+  homepage?: string;
+  kind: 'integre' | 'mcp';
+  verified: boolean;
+  install?: InstallSpec;
+  unsupported?: string;
+  notes?: string;
+  installed?: boolean;
+}
+
+export interface InstallRequest {
+  id: string;
+  name: string;
+  description: string;
+  source: string;
+  transport: 'http' | 'stdio';
+  url?: string;
+  command?: string;
+  args: string[];
+  fields: Array<{ kind: 'header' | 'env'; name: string; value: string; secret: boolean; format?: string }>;
+}
+
+export interface GoogleStatus {
+  configured: boolean;
+  connected: boolean;
+  account: string | null;
+  redirectUri: string;
+}
+
+export interface AgentTools {
+  declared: Array<{ name: string; description: string; access: Access }>;
+  active: Array<{ tool_key: string; access: Access }>;
+  sources: ToolSource[];
+}
+
+export const toolsApi = {
+  sources: () => request<ToolSource[]>('GET', '/api/sources'),
+  catalog: () => request<CatalogEntry[]>('GET', '/api/catalog'),
+  install: (body: InstallRequest) => request<{ last_error: string | null; tools: unknown[] }>('POST', '/api/mcp-servers', body),
+  refresh: (id: string) => request<{ tools: number }>('POST', `/api/mcp-servers/${id}/refresh`),
+  remove: (id: string) => request<{ ok: boolean }>('DELETE', `/api/mcp-servers/${id}`),
+  vault: () => request<Array<{ name: string; updated_at: string }>>('GET', '/api/vault'),
+  setSecret: (name: string, value: string) => request<{ ok: boolean }>('PUT', `/api/vault/${encodeURIComponent(name)}`, { value }),
+  deleteSecret: (name: string) => request<{ ok: boolean }>('DELETE', `/api/vault/${encodeURIComponent(name)}`),
+  agentTools: (id: string) => request<AgentTools>('GET', `/api/agents/${id}/tools`),
+  saveAgentTools: (id: string, tools: Array<{ key: string; access: Access }>) =>
+    request<{ ok: boolean }>('PUT', `/api/agents/${id}/tools`, { tools }),
+  google: () => request<GoogleStatus>('GET', '/api/google/status'),
+  saveGoogleClient: (clientId: string, clientSecret: string) =>
+    request<GoogleStatus>('PUT', '/api/google/client', { clientId, clientSecret }),
+  disconnectGoogle: () => request<GoogleStatus>('POST', '/api/google/disconnect'),
+};
+
+// ---- Index du registre MCP
+export type BrowseSort = 'popularite' | 'telechargements' | 'recents' | 'nom';
+export interface BrowseItem extends CatalogEntry {
+  stars: number | null;
+  downloads: number | null;
+  publishedAt: string | null;
+  samePackage: number;
+}
+export interface RegistrySync {
+  running: boolean;
+  phase: 'copie' | 'popularite' | null;
+  seen: number;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+  count: number;
+  starsAvailable: boolean;
+}
+
+export const registryApi = {
+  browse: (p: { q: string; sort: BrowseSort; kind: string; offset: number }) =>
+    request<{ total: number; items: BrowseItem[]; sync: RegistrySync }>(
+      'GET',
+      `/api/registry/browse?${new URLSearchParams({ q: p.q, sort: p.sort, kind: p.kind, offset: String(p.offset) })}`,
+    ),
+  status: () => request<RegistrySync>('GET', '/api/registry/status'),
+  sync: () => request<RegistrySync>('POST', '/api/registry/sync'),
+};

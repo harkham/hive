@@ -1,0 +1,154 @@
+// Coffre, serveurs MCP et Google Drive, sans réseau ni API facturée :
+// un vrai serveur MCP de test est lancé en local (test/fixtures/mcp-echo.ts), et Google est simulé.
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import type { BetaMessage, ClaudeParams, ToolContext } from '../src/core/types.ts';
+
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hive-outils-'));
+process.env.HIVE_VAULT_KEY = crypto.randomBytes(32).toString('base64');
+
+const { setSecret, getSecret, listSecrets, resolveTemplate } = await import('../src/core/vault.ts');
+const { saveMcpServer, closeAllClients, deleteMcpServer } = await import('../src/core/mcp.ts');
+const { listSources, setAgentToolSettings } = await import('../src/core/toolsources.ts');
+const { loadAgents } = await import('../src/core/registry.ts');
+const { startRun, acceptApproval } = await import('../src/core/runner.ts');
+const { listApprovals } = await import('../src/core/approvals.ts');
+const { driveChercher, driveLire } = await import('../src/tools/google-drive.ts');
+
+const fixture = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'mcp-echo.ts');
+
+function reply(stop_reason: BetaMessage['stop_reason'], content: Array<Record<string, unknown>>): BetaMessage {
+  return {
+    id: 'msg',
+    type: 'message',
+    role: 'assistant',
+    model: 'claude-opus-5-5',
+    content,
+    stop_reason,
+    stop_details: null,
+    usage: { input_tokens: 10, output_tokens: 5 },
+  } as unknown as BetaMessage;
+}
+function fakeClaude(script: BetaMessage[]) {
+  const requests: ClaudeParams[] = [];
+  return {
+    requests,
+    call: async (params: ClaudeParams) => {
+      requests.push(structuredClone(params));
+      return script.shift()!;
+    },
+  };
+}
+const resultsOf = (params: ClaudeParams) => params.messages.at(-1)!.content as Array<{ content: string; is_error?: boolean }>;
+
+before(async () => {
+  await loadAgents();
+});
+after(async () => {
+  await closeAllClients();
+});
+
+test('coffre : chiffré, jamais listé en clair, utilisable dans les modèles', () => {
+  setSecret('essai.jeton', 'très-secret');
+  assert.equal(getSecret('essai.jeton'), 'très-secret');
+  assert.deepEqual(
+    listSecrets().map((s) => Object.keys(s).sort()),
+    [['name', 'updated_at']],
+  );
+  const raw = JSON.stringify(fs.readFileSync(path.join(process.env.DATA_DIR!, 'hive.db')).toString('latin1'));
+  assert.ok(!raw.includes('très-secret'), 'la valeur ne doit pas apparaître en clair dans la base');
+  assert.equal(resolveTemplate('Bearer {{secret:essai.jeton}}'), 'Bearer très-secret');
+  assert.equal(resolveTemplate('{{data}}/x'), `${process.env.DATA_DIR}/x`);
+  assert.throws(() => resolveTemplate('{{secret:absent}}'), /Secret manquant/);
+});
+
+test('serveur MCP stdio : installation, outils listés, appels depuis un agent', async () => {
+  const server = await saveMcpServer({
+    id: 'echo',
+    name: 'Écho',
+    transport: 'stdio',
+    command: process.execPath,
+    args: ['--disable-warning=ExperimentalWarning', fixture],
+  });
+  assert.equal(server.last_error, null);
+  assert.deepEqual(server.tools.map((t) => t.name).sort(), ['echouer', 'repeter']);
+
+  const source = listSources().find((s) => s.id === 'echo')!;
+  assert.equal(source.kind, 'mcp');
+  assert.ok(source.tools.every((t) => t.defaultAccess === 'validation'), 'un outil MCP démarre « avec ton accord »');
+  assert.equal(source.tools.find((t) => t.name === 'echo__repeter')?.readOnlyHint, true);
+
+  setAgentToolSettings('carnet', [
+    { key: 'mcp:echo:repeter', access: 'lecture' },
+    { key: 'mcp:echo:echouer', access: 'lecture' },
+  ]);
+  const fake = fakeClaude([
+    reply('tool_use', [
+      { type: 'tool_use', id: 't1', name: 'echo__repeter', input: { texte: 'salut' } },
+      { type: 'tool_use', id: 't2', name: 'echo__echouer', input: {} },
+    ]),
+    reply('end_turn', [{ type: 'text', text: 'Fini.' }]),
+  ]);
+  const run = await startRun('carnet', { trigger: 'test', task: 'Teste', claudeCall: fake.call }).done;
+  assert.equal(run.status, 'termine', run.error ?? '');
+  // Les 5 outils du harnais + les 2 outils MCP activés.
+  assert.equal(fake.requests[0]!.tools?.length, 7);
+  const results = resultsOf(fake.requests[1]!);
+  assert.equal(results[0]!.content, 'écho : salut');
+  assert.equal(results[1]!.is_error, true);
+  assert.match(results[1]!.content, /raté exprès/);
+});
+
+test('outil MCP « avec ton accord » : mis en attente, exécuté une fois accepté', async () => {
+  setAgentToolSettings('carnet', [{ key: 'mcp:echo:repeter', access: 'validation' }]);
+  const fake = fakeClaude([
+    reply('tool_use', [{ type: 'tool_use', id: 't1', name: 'echo__repeter', input: { texte: 'plus tard' } }]),
+    reply('end_turn', [{ type: 'text', text: 'Demandé.' }]),
+  ]);
+  await startRun('carnet', { trigger: 'test', task: 'Teste', claudeCall: fake.call }).done;
+  assert.match(resultsOf(fake.requests[1]!)[0]!.content, /Demande n°\d+ enregistrée/);
+  const [approval] = listApprovals('en_attente');
+  assert.equal(approval?.tool, 'echo__repeter');
+  await acceptApproval(approval!.id);
+  assert.equal(listApprovals('acceptee')[0]?.result, 'écho : plus tard');
+
+  await deleteMcpServer('echo');
+  assert.ok(!listSources().some((s) => s.id === 'echo'));
+});
+
+test('Google Drive : recherche et lecture d’un Google Doc (API Google simulée)', async () => {
+  setSecret('google.client_id', 'id-client');
+  setSecret('google.client_secret', 'secret-client');
+  setSecret('google.refresh_token', 'refresh');
+  const calls: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL) => {
+    const url = String(input);
+    calls.push(url);
+    const json = (data: unknown) => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
+    if (url.startsWith('https://oauth2.googleapis.com/token')) return json({ access_token: 'acces', expires_in: 3600 });
+    if (url.includes('/files?')) {
+      return json({ files: [{ id: 'f1', name: 'Budget 2026', mimeType: 'application/vnd.google-apps.document', webViewLink: 'https://docs/f1' }] });
+    }
+    if (url.includes('/files/f1/export')) return new Response('Contenu du doc');
+    if (url.includes('/files/f1?')) return json({ id: 'f1', name: 'Budget 2026', mimeType: 'application/vnd.google-apps.document' });
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  try {
+    const ctx = {} as ToolContext;
+    const found = (await driveChercher.run({ texte: "budget l'an" }, ctx)) as Array<Record<string, unknown>>;
+    assert.equal(found[0]!.nom, 'Budget 2026');
+    const searchUrl = decodeURIComponent(calls.find((c) => c.includes('/files?'))!.replaceAll('+', ' '));
+    assert.match(searchUrl, /name contains 'budget l\\'an'/);
+    const doc = (await driveLire.run({ id: 'f1' }, ctx)) as Record<string, unknown>;
+    assert.equal(doc.contenu, 'Contenu du doc');
+    assert.ok(calls.some((c) => c.includes('/files/f1/export') && c.includes('mimeType=text%2Fplain')));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

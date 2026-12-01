@@ -1,0 +1,38 @@
+// Les paquets d'outils intégrés à Hive : du code du dépôt, qu'on peut ajouter à n'importe quel agent depuis l'interface.
+// Le niveau d'accès écrit dans chaque outil est celui proposé par défaut (tu peux le changer agent par agent).
+// Pour en ajouter un : écrire ses outils dans src/tools/<nom>.ts et l'ajouter à la liste ci-dessous.
+import type { AnyTool } from '../core/types.ts';
+import { carnetTools } from './carnet.ts';
+import { googleDriveTools, googleStatus } from './google-drive.ts';
+
+export interface Pack {
+  id: string;
+  name: string;
+  description: string;
+  tools: AnyTool[];
+  /** Prêt à l'emploi, ou ce qu'il manque. */
+  status(): { ready: boolean; message?: string };
+}
+
+export const packs: Pack[] = [
+  {
+    id: 'carnet',
+    name: 'Carnet',
+    description: 'Chercher, lire et écrire dans le carnet (la mémoire partagée avec toi).',
+    tools: carnetTools,
+    status: () => ({ ready: true }),
+  },
+  {
+    id: 'google-drive',
+    name: 'Google Drive',
+    description: 'Chercher, lire tes fichiers Drive (Docs, Sheets, texte) et créer des Google Docs.',
+    tools: googleDriveTools,
+    status: () => {
+      const s = googleStatus();
+      if (s.connected) return { ready: true, message: s.account ? `Connecté : ${s.account}` : 'Connecté' };
+      return { ready: false, message: s.configured ? 'Identifiant enregistré, connexion à faire' : 'À configurer' };
+    },
+  },
+];
+
+export const getPack = (id: string): Pack | undefined => packs.find((p) => p.id === id);

@@ -4,8 +4,12 @@ import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { ZodError, z } from 'zod';
 import { registerApi } from './api.ts';
+import { registerToolsApi } from './api-tools.ts';
 import { config } from './config.ts';
 import { db } from './core/db.ts';
+import { closeAllClients } from './core/mcp.ts';
+import { startSync, syncIfStale } from './core/mcp-registry.ts';
+import { Cron } from 'croner';
 import { listAgents, loadAgents } from './core/registry.ts';
 import { markInterruptedRuns } from './core/runs.ts';
 import { refreshSchedules } from './core/scheduler.ts';
@@ -14,6 +18,9 @@ db();
 markInterruptedRuns();
 await loadAgents();
 refreshSchedules();
+// Index du registre MCP : au démarrage s'il a plus d'un jour, puis chaque nuit à 4 h.
+syncIfStale();
+new Cron('0 4 * * *', { timezone: config.timezone, protect: true }, () => void startSync());
 
 const app = Fastify({ logger: { level: 'warn' } });
 
@@ -25,6 +32,7 @@ app.setErrorHandler((error, _req, reply) => {
 });
 
 await registerApi(app);
+await registerToolsApi(app);
 
 // En production, le serveur sert aussi l'interface construite (npm run build). En local, c'est Vite (port 5173).
 if (fs.existsSync(config.webDist)) {
@@ -43,6 +51,7 @@ console.log(
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, async () => {
     await app.close();
+    await closeAllClients(); // arrête aussi les serveurs MCP locaux (stdio)
     db().close();
     process.exit(0);
   });

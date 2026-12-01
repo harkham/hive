@@ -11,6 +11,7 @@ import { addUsage, finishRun, getRun, insertRun, type Run } from './runs.ts';
 import { getSettings } from './settings.ts';
 import { stateFor } from './state.ts';
 import { executeToolCalls, stringify, toToolDefinition } from './tools.ts';
+import { resolveAgentTools } from './toolsources.ts';
 import type { AgentContext, BetaMessage, ClaudeParams, ToolContext, Trigger } from './types.ts';
 
 /** L'appel réel à l'API. Remplaçable (les tests passent une fausse fonction pour ne rien dépenser). */
@@ -37,6 +38,8 @@ export interface StartOptions {
 export function startRun(agentId: string, options: StartOptions): { runId: number; done: Promise<Run> } {
   const agent = getReadyAgent(agentId);
   const settings = getSettings(agent);
+  // Outils du harnais + outils ajoutés depuis l'interface, figés pour toute l'exécution.
+  const tools = resolveAgentTools(agent);
   const task = options.task?.trim() || settings.task;
   const dryRun = options.dryRun ?? false;
   const runId = insertRun({ agentId, trigger: options.trigger, task, dryRun });
@@ -79,9 +82,9 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
       });
       return response;
     },
-    toolDefinitions: () => agent.def.tools.map(toToolDefinition),
+    toolDefinitions: () => tools.map(toToolDefinition),
     runTools: (content) =>
-      executeToolCalls(content, { tools: agent.def.tools, runId, dryRun, signal: controller.signal, toolContext }),
+      executeToolCalls(content, { tools, runId, dryRun, signal: controller.signal, toolContext }),
   };
 
   const done = (async (): Promise<Run> => {
@@ -129,7 +132,7 @@ export async function acceptApproval(id: number): Promise<void> {
   const runId = approval.run_id;
   try {
     const agent = getReadyAgent(approval.agent_id);
-    const tool = agent.def.tools.find((t) => t.name === approval.tool);
+    const tool = resolveAgentTools(agent).find((t) => t.name === approval.tool);
     if (!tool) throw new Error(`L'agent n'a plus d'outil ${approval.tool}`);
     const toolContext: ToolContext = {
       agentId: agent.id,

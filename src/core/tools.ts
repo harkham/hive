@@ -12,7 +12,7 @@ const ACCESS_NOTE: Record<AnyTool['access'], string> = {
 };
 
 export function toToolDefinition(tool: AnyTool): BetaTool {
-  const { $schema: _ignored, ...schema } = z.toJSONSchema(tool.input) as Record<string, unknown>;
+  const { $schema: _ignored, ...schema } = (tool.jsonSchema ?? z.toJSONSchema(tool.input)) as Record<string, unknown>;
   return {
     name: tool.name,
     description: tool.description + ACCESS_NOTE[tool.access],
