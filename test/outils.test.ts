@@ -18,6 +18,7 @@ const { listSources, setAgentToolSettings } = await import('../src/core/toolsour
 const { loadAgents } = await import('../src/core/registry.ts');
 const { startRun, acceptApproval, rejectApproval } = await import('../src/core/runner.ts');
 const { listApprovals } = await import('../src/core/approvals.ts');
+const { getNote, listNotes } = await import('../src/core/notes.ts');
 const { driveChercher, driveLire } = await import('../src/tools/google-drive.ts');
 
 const fixture = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'mcp-echo.ts');
@@ -123,6 +124,41 @@ test('outil MCP « avec ton accord » : mis en attente, exécuté une fois accep
 
   await deleteMcpServer('echo');
   assert.ok(!listSources().some((s) => s.id === 'echo'));
+});
+
+test('niveau d’accès d’un outil du harnais choisi dans l’interface, dans les deux sens', async () => {
+  setAgentToolSettings('carnet', [
+    { key: 'harnais:carnet_ecrire', access: 'validation' }, // Écriture dans le code
+    { key: 'harnais:carnet_supprimer', access: 'lecture' }, // Avec ton accord dans le code
+  ]);
+  const fake = fakeClaude([
+    reply('tool_use', [{ type: 'tool_use', id: 't1', name: 'carnet_ecrire', input: { titre: 'Banque', contenu: 'Crédit mutuel', portee: 'agent' } }]),
+    reply('end_turn', [{ type: 'text', text: 'Demandé.' }]),
+  ]);
+  await startRun('carnet', { trigger: 'test', task: 'Note ma banque', claudeCall: fake.call }).done;
+  // Claude sait que l'outil attend ta validation, et rien n'est écrit avant que tu acceptes.
+  const ecrire = fake.requests[0]!.tools!.find((t) => 'name' in t && t.name === 'carnet_ecrire') as { description: string };
+  assert.match(ecrire.description, /validation de l'utilisateur/);
+  assert.match(resultsOf(fake.requests[1]!)[0]!.content, /Demande n°\d+ enregistrée/);
+  assert.ok(!listNotes().some((n) => n.title === 'Banque'));
+  const [approval] = listApprovals('en_attente');
+  await acceptApproval(approval!.id);
+  const note = listNotes().find((n) => n.title === 'Banque');
+  assert.ok(note);
+
+  // carnet_supprimer, passé en lecture, s'exécute tout de suite.
+  const fake2 = fakeClaude([
+    reply('tool_use', [{ type: 'tool_use', id: 't2', name: 'carnet_supprimer', input: { id: note.id, raison: 'essai' } }]),
+    reply('end_turn', [{ type: 'text', text: 'Supprimée.' }]),
+  ]);
+  await startRun('carnet', { trigger: 'test', task: 'Supprime-la', claudeCall: fake2.call }).done;
+  assert.equal(resultsOf(fake2.requests[1]!)[0]!.content, `Note n°${note.id} supprimée.`);
+  assert.equal(getNote(note.id), undefined);
+
+  // Les limites : un outil exécuté par l'API n'a pas de niveau ; une délégation ne peut pas attendre ta validation.
+  assert.throws(() => setAgentToolSettings('hive', [{ key: 'harnais:web_search', access: 'ecriture' }]), /API Claude/);
+  assert.throws(() => setAgentToolSettings('hive', [{ key: 'harnais:agent_carnet', access: 'validation' }]), /attendre ta validation/);
+  setAgentToolSettings('carnet', []);
 });
 
 test('Google Drive : recherche et lecture d’un Google Doc (API Google simulée)', async () => {

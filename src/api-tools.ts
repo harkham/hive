@@ -7,6 +7,7 @@ import { curated } from './core/catalog.ts';
 import { deleteMcpServer, getMcpServer, ID_PATTERN, refreshTools, saveMcpServer } from './core/mcp.ts';
 import { browseRegistry, startSync, syncState } from './core/mcp-registry.ts';
 import { declaredTools, getAgent, getReadyAgent } from './core/registry.ts';
+import { accessChoices } from './core/tools.ts';
 import { getAgentToolSettings, listSources, setAgentToolSettings } from './core/toolsources.ts';
 import { deleteSecret, listSecrets, resolveTemplate, setSecret } from './core/vault.ts';
 import { authorizationUrl, disconnectGoogle, googleStatus, handleCallback, saveGoogleClient } from './tools/google-drive.ts';
@@ -129,7 +130,8 @@ export async function registerToolsApi(app: FastifyInstance): Promise<void> {
     const agent = getAgent(id);
     if (!agent?.def) throw Object.assign(new Error(`Agent inconnu ou en erreur : ${id}`), { statusCode: 404 });
     return {
-      declared: declaredTools(agent.def).map((t) => ({ name: t.name, description: t.description, access: t.access })),
+      // access : le niveau écrit dans le code ; celui choisi ici, s'il y en a un, est dans active (clé harnais:<nom>).
+      declared: declaredTools(agent.def).map((t) => ({ name: t.name, description: t.description, access: t.access, choices: accessChoices(t) })),
       active: getAgentToolSettings(id),
       sources: listSources(),
     };

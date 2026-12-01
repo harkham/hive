@@ -117,6 +117,13 @@ Pour en créer un : `npm run nouvel-agent -- depenses "Dépenses" "Catégorise l
 Une demande en attente s'affiche avec une phrase lisible quand l'outil la fournit (« Supprimer la note n°3 « Ancienne
 adresse » : obsolète »), et ta décision s'ajoute au journal de l'exécution qui l'a faite.
 
+Le niveau de chaque outil se règle dans l'onglet Outils de l'agent, y compris pour ceux déclarés dans son `agent.ts` :
+le code donne le niveau de départ, qui reste affiché quand tu l'as changé. Un outil qui écrit, passé en `lecture`, écrit
+aussi en simulation. Deux exceptions : `web_search` et `web_fetch`
+sont exécutés par l'API Claude elle-même, Hive ne peut ni les simuler ni les retenir ; et une tâche confiée à un autre
+agent (`agent_…`) ne peut pas être « avec ton accord », car acceptée plus tard, sa réponse n'aurait plus personne à qui
+revenir.
+
 ## Le carnet
 
 Ta mémoire libre : préférences, règles, informations pratiques. Chaque note est lue soit par tous les agents (y

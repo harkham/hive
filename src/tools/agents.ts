@@ -27,6 +27,8 @@ export function agentTools(options: { except?: string[] } = {}): AnyTool[] {
         // « lecture » : confier une tâche ne modifie rien en soi. C'est l'agent appelé qui applique ses propres niveaux
         // d'accès, et la simulation se transmet (en simulation, il ne modifie rien non plus).
         access: 'lecture',
+        // Jamais « avec ton accord » : acceptée plus tard, la tâche n'aurait plus d'exécution à qui rendre sa réponse.
+        needsRun: true,
         run: async ({ tache }, ctx) => {
           if (!ctx.delegate) throw new Error('Impossible de confier une tâche à un autre agent ici.');
           const run = await ctx.delegate(agent.id, tache);

@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { createApproval } from './approvals.ts';
 import { recordEvent } from './journal.ts';
-import type { AnyTool, BetaContentBlock, BetaToolResultBlockParam, BetaToolUnion, ToolContext } from './types.ts';
+import type { AnyTool, BetaContentBlock, BetaToolResultBlockParam, BetaToolUnion, ToolAccess, ToolContext } from './types.ts';
 
 /** Modèle utilisé pour afficher la définition d'un outil serveur quand aucun modèle n'est précisé (interface). */
 const DISPLAY_MODEL = 'claude-opus-5-5';
@@ -13,6 +13,15 @@ const ACCESS_NOTE: Record<AnyTool['access'], string> = {
   validation:
     "\n\nCet outil demande la validation de l'utilisateur : l'appel n'est pas exécuté tout de suite, il est mis en attente jusqu'à sa décision.",
 };
+
+/**
+ * Les niveaux qu'on peut choisir pour un outil : aucun pour un outil exécuté par l'API (Hive ne peut ni le simuler ni
+ * le retenir), pas « avec ton accord » pour un outil qui a besoin de l'exécution en cours (needsRun).
+ */
+export function accessChoices(tool: AnyTool): ToolAccess[] {
+  if (tool.server) return [];
+  return tool.needsRun ? ['lecture', 'ecriture'] : ['lecture', 'ecriture', 'validation'];
+}
 
 export function toToolDefinition(tool: AnyTool, model: string = DISPLAY_MODEL): BetaToolUnion {
   // Outil exécuté par l'API (recherche web…) : on envoie sa définition telle quelle.

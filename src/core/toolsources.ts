@@ -4,9 +4,14 @@ import { z } from 'zod';
 import { getPack, packs } from '../tools/packs.ts';
 import { db } from './db.ts';
 import { callMcpTool, getMcpServer, listMcpServers, type McpServer, type McpTool } from './mcp.ts';
-import { declaredTools, type ReadyAgent } from './registry.ts';
-import { toToolDefinition } from './tools.ts';
+import { declaredTools, getReadyAgent, type ReadyAgent } from './registry.ts';
+import { accessChoices, toToolDefinition } from './tools.ts';
 import type { AnyTool, ToolAccess } from './types.ts';
+
+/** Clé d'un réglage qui change le niveau d'un outil déclaré dans le harnais (même table que les outils ajoutés). */
+const HARNESS = 'harnais:';
+
+const badRequest = (message: string) => Object.assign(new Error(message), { statusCode: 400 });
 
 export interface SourceTool {
   key: string;
@@ -16,6 +21,8 @@ export interface SourceTool {
   inputSchema: unknown;
   /** Niveau proposé quand on l'active. */
   defaultAccess: ToolAccess;
+  /** Niveaux qu'on peut choisir (aucun pour un outil exécuté par l'API). */
+  choices: ToolAccess[];
   readOnlyHint?: boolean;
 }
 
@@ -44,6 +51,7 @@ function mcpSourceTools(server: McpServer): SourceTool[] {
     inputSchema: tool.inputSchema,
     // Un outil MCP démarre toujours « avec ton accord » : ses annotations (lecture seule…) sont déclarées par le serveur lui-même.
     defaultAccess: 'validation',
+    choices: ['lecture', 'ecriture', 'validation'],
     readOnlyHint: tool.annotations?.readOnlyHint,
   }));
 }
@@ -67,6 +75,7 @@ export function listSources(): ToolSource[] {
           // Un outil serveur (web) n'a pas de schéma : c'est l'API qui le définit.
           inputSchema: 'input_schema' in def ? def.input_schema : null,
           defaultAccess: tool.access,
+          choices: accessChoices(tool),
         };
       }),
     };
@@ -98,6 +107,16 @@ export function getAgentToolSettings(agentId: string): Array<{ tool_key: string;
 }
 
 export function setAgentToolSettings(agentId: string, tools: Array<{ key: string; access: ToolAccess }>): void {
+  // Le niveau choisi pour un outil du harnais doit être possible pour lui. Un outil qui n'y est plus est ignoré,
+  // comme celui d'une source supprimée.
+  const declared = declaredTools(getReadyAgent(agentId).def);
+  for (const { key, access } of tools) {
+    const tool = key.startsWith(HARNESS) ? declared.find((t) => t.name === key.slice(HARNESS.length)) : undefined;
+    if (!tool) continue;
+    const choices = accessChoices(tool);
+    if (choices.length === 0) throw badRequest(`${tool.name} est exécuté par l’API Claude : son niveau ne se règle pas.`);
+    if (!choices.includes(access)) throw badRequest(`${tool.name} ne peut pas attendre ta validation : il a besoin de l’exécution en cours.`);
+  }
   const d = db();
   d.exec('BEGIN');
   try {
@@ -117,7 +136,7 @@ function buildTool(key: string, access: ToolAccess): AnyTool | undefined {
   if (!sourceId || !toolName) return undefined;
   if (kind === 'pack') {
     const tool = getPack(sourceId)?.tools.find((t) => t.name === toolName);
-    return tool && { ...tool, access };
+    return tool && withAccess(tool, access);
   }
   if (kind === 'mcp') {
     const server = getMcpServer(sourceId);
@@ -135,11 +154,21 @@ function buildTool(key: string, access: ToolAccess): AnyTool | undefined {
   return undefined;
 }
 
-/** Tous les outils d'un agent pour une exécution : ceux du code d'abord, puis ceux activés dans l'interface. */
+/** L'outil au niveau demandé, si ce niveau est possible pour lui ; sinon tel quel. */
+function withAccess(tool: AnyTool, access: ToolAccess | undefined): AnyTool {
+  return access && accessChoices(tool).includes(access) ? { ...tool, access } : tool;
+}
+
+/**
+ * Tous les outils d'un agent pour une exécution : ceux du code d'abord (au niveau choisi dans l'interface s'il y en a
+ * un), puis ceux activés dans l'interface.
+ */
 export function resolveAgentTools(agent: ReadyAgent): AnyTool[] {
-  const tools = [...declaredTools(agent.def)];
+  const settings = getAgentToolSettings(agent.id);
+  const levels = new Map(settings.filter((s) => s.tool_key.startsWith(HARNESS)).map((s) => [s.tool_key.slice(HARNESS.length), s.access]));
+  const tools = declaredTools(agent.def).map((tool) => withAccess(tool, levels.get(tool.name)));
   const names = new Set(tools.map((t) => t.name));
-  for (const setting of getAgentToolSettings(agent.id)) {
+  for (const setting of settings) {
     const tool = buildTool(setting.tool_key, setting.access);
     if (!tool || names.has(tool.name)) continue; // déjà déclaré dans le harnais, ou source supprimée
     names.add(tool.name);

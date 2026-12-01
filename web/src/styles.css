@@ -1627,10 +1627,31 @@ a.button.primary:hover {
   padding-left: 26px;
   font-size: 13px;
 }
-.tool-toggle select {
+.tool-toggle select,
+.tool-toggle > .badge {
   grid-column: 2;
   grid-row: 1 / span 2;
   width: auto;
+}
+.tool-toggle > .badge {
+  justify-self: end;
+}
+/* Outils du harnais : pas de case à cocher devant. */
+.tool-toggle.declared code {
+  justify-self: start;
+}
+.tool-toggle.declared p {
+  padding-left: 0;
+}
+.tool-toggle.declared:first-child {
+  border-top: 0;
+}
+.code-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  white-space: nowrap;
 }
 .tool-toggle.on {
   background: linear-gradient(90deg, color-mix(in srgb, var(--honey) 6%, transparent), transparent 60%);
@@ -1817,10 +1838,18 @@ a.button.primary:hover {
   .tool-toggle {
     grid-template-columns: minmax(0, 1fr);
   }
-  .tool-toggle select {
+  .tool-toggle select,
+  .tool-toggle > .badge {
     grid-column: 1;
     grid-row: auto;
     margin-left: 26px;
+  }
+  .tool-toggle > .badge {
+    justify-self: start;
+  }
+  .tool-toggle.declared select,
+  .tool-toggle.declared > .badge {
+    margin-left: 0;
   }
 }
 

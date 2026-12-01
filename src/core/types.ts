@@ -49,6 +49,11 @@ export interface ToolDef<S extends z.ZodObject = z.ZodObject> {
   /** Schéma JSON envoyé à Claude, s'il ne vient pas de Zod (outils des serveurs MCP). */
   jsonSchema?: Record<string, unknown>;
   access: ToolAccess;
+  /**
+   * L'outil a besoin de l'exécution en cours (ex. ctx.delegate) : il ne peut pas attendre ta validation, et l'interface
+   * ne propose pas « Avec ton accord » pour lui.
+   */
+  needsRun?: boolean;
   run(input: z.infer<S>, ctx: ToolContext): unknown | Promise<unknown>;
   /** Facultatif : une phrase qui décrit l'appel, affichée dans « À valider » (ex. « Supprimer la note n°3 "Courses" »). */
   preview?(input: z.infer<S>, ctx: ToolContext): string;

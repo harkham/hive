@@ -148,6 +148,8 @@ export interface SourceTool {
   description: string;
   inputSchema: unknown;
   defaultAccess: Access;
+  /** Niveaux qu'on peut choisir (aucun pour un outil exécuté par l'API). */
+  choices: Access[];
   readOnlyHint?: boolean;
 }
 
@@ -211,7 +213,8 @@ export interface GoogleStatus {
 }
 
 export interface AgentTools {
-  declared: Array<{ name: string; description: string; access: Access }>;
+  /** access : le niveau écrit dans le code. Celui choisi dans l'interface est dans active, clé harnais:<nom>. */
+  declared: Array<{ name: string; description: string; access: Access; choices: Access[] }>;
   active: Array<{ tool_key: string; access: Access }>;
   sources: ToolSource[];
 }

@@ -124,7 +124,7 @@ function SourceCard({ source, onChange }: { source: ToolSource; onChange: () => 
             {source.tools.map((tool) => (
               <li key={tool.key}>
                 <code>{tool.name}</code>
-                <AccessBadge access={tool.defaultAccess} />
+                <AccessBadge access={tool.choices.length > 0 ? tool.defaultAccess : 'api'} />
                 {tool.readOnlyHint && <span className="badge muted">Se dit en lecture seule</span>}
                 <p className="muted">{tool.description}</p>
               </li>

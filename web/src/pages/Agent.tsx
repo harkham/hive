@@ -376,17 +376,34 @@ function ToolsTab({ agent }: { agent: AgentDetail }) {
     <section>
       <h2 className="section-title first">Dans le harnais</h2>
       <p className="muted intro">
-        Déclarés dans <code>agents/{agent.id}/agent.ts</code> : toujours disponibles, avec le niveau d’accès écrit dans le code.
+        Déclarés dans <code>agents/{agent.id}/agent.ts</code> : toujours disponibles. Leur niveau d’accès vient du code, et tu peux le
+        changer ici.
       </p>
-      <ul className="tool-list panel">
-        {data.declared.map((tool) => (
-          <li key={tool.name}>
-            <code>{tool.name}</code>
-            <AccessBadge access={tool.access} />
-            <p className="muted">{tool.description}</p>
-          </li>
-        ))}
-      </ul>
+      <div className="panel source-tools">
+        {data.declared.map((tool) => {
+          const key = `harnais:${tool.name}`;
+          const changed = chosen[key] !== undefined;
+          return (
+            <div key={tool.name} className={`tool-toggle declared${changed ? ' on' : ''}`}>
+              <code>{tool.name}</code>
+              <p className="muted">
+                {tool.description}
+                {changed && (
+                  <span className="code-level">
+                    Dans le code : <AccessBadge access={tool.access} />
+                  </span>
+                )}
+              </p>
+              {tool.choices.length > 0 ? (
+                // Revenir au niveau du code efface le réglage.
+                <AccessSelect name={tool.name} value={chosen[key] ?? tool.access} choices={tool.choices} onChange={(a) => toggle(key, a, a !== tool.access)} />
+              ) : (
+                <AccessBadge access="api" />
+              )}
+            </div>
+          );
+        })}
+      </div>
 
       <div className="row between section-title">
         <h2>Ajoutés depuis l’interface</h2>
@@ -420,12 +437,11 @@ function ToolsTab({ agent }: { agent: AgentDetail }) {
                   <code>{tool.name}</code>
                 </label>
                 <p className="muted">{inHarness ? 'Déjà déclaré dans le harnais.' : tool.description}</p>
-                {on && !inHarness && (
-                  <select value={access} onChange={(e) => toggle(tool.key, e.target.value as Access, true)} aria-label={`Accès de ${tool.name}`}>
-                    <option value="lecture">Lecture : exécuté directement</option>
-                    <option value="ecriture">Écriture : exécuté, sauf en simulation</option>
-                    <option value="validation">Avec ton accord</option>
-                  </select>
+                {on && !inHarness && tool.choices.length > 0 ? (
+                  <AccessSelect name={tool.name} value={access} choices={tool.choices} onChange={(a) => toggle(tool.key, a, true)} />
+                ) : (
+                  // Pas encore activé (ou exécuté par l'API) : le niveau qu'il aura.
+                  <AccessBadge access={tool.choices.length > 0 ? tool.defaultAccess : 'api'} />
                 )}
               </div>
             );
@@ -439,6 +455,24 @@ function ToolsTab({ agent }: { agent: AgentDetail }) {
         {message && <span className="muted">{message}</span>}
       </div>
     </section>
+  );
+}
+
+const ACCESS_OPTIONS: Record<Access, string> = {
+  lecture: 'Lecture : exécuté, même en simulation',
+  ecriture: 'Écriture : exécuté, sauf en simulation',
+  validation: 'Avec ton accord',
+};
+
+function AccessSelect({ name, value, choices, onChange }: { name: string; value: Access; choices: Access[]; onChange: (access: Access) => void }) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value as Access)} aria-label={`Accès de ${name}`}>
+      {choices.map((choice) => (
+        <option key={choice} value={choice}>
+          {ACCESS_OPTIONS[choice]}
+        </option>
+      ))}
+    </select>
   );
 }
 

@@ -95,6 +95,7 @@ const ACCESS: Record<string, { label: string; tone: string; hint: string }> = {
   lecture: { label: 'Lecture', tone: 'muted', hint: 'Exécuté directement, même en simulation' },
   ecriture: { label: 'Écriture', tone: 'write', hint: 'Exécuté directement, sauf en simulation' },
   validation: { label: 'Avec ton accord', tone: 'honey', hint: 'Mis en attente dans « À valider »' },
+  api: { label: 'Exécuté par l’API', tone: 'muted', hint: 'Lancé par l’API Claude elle-même : Hive ne peut ni le simuler ni le mettre en attente' },
 };
 export function AccessBadge({ access }: { access: string }) {
   const a = ACCESS[access] ?? { label: access, tone: 'muted', hint: '' };
