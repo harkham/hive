@@ -7,8 +7,10 @@ export { ToolContent } from './core/tools.ts';
 export type {
   AgentContext,
   AgentDef,
+  Attachment,
   HarnessDef,
   BetaContentBlock,
+  BetaContentBlockParam,
   BetaMessage,
   BetaMessageParam,
   BetaTextBlockParam,

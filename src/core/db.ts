@@ -171,6 +171,21 @@ const migrations: string[] = [
     last_error      TEXT
   );
   `,
+  `
+  -- Les fichiers joints à un message du chat. Le fichier est chez Anthropic (API Files) : Hive garde sa référence
+  -- (file_id), de quoi l'afficher sous ton message, et le supprime avec la conversation.
+  CREATE TABLE attachments (
+    id         INTEGER PRIMARY KEY,
+    run_id     INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    file_id    TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    media_type TEXT NOT NULL,                  -- tel qu'envoyé à l'API (text/plain pour un .csv, un .md…)
+    kind       TEXT NOT NULL,                  -- image ou document
+    size       INTEGER NOT NULL,               -- octets
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX attachments_run ON attachments(run_id);
+  `,
 ];
 
 let database: DatabaseSync | undefined;

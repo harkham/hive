@@ -2,19 +2,54 @@
 // exécution de cet agent ; l'interface interroge la conversation pendant qu'il travaille pour afficher ce qu'il fait.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import {
+  attachmentsOf,
+  checkFiles,
+  deleteConversationFiles,
+  deleteFiles,
+  MAX_FILES,
+  MAX_TOTAL_BYTES,
+  uploadFiles,
+} from './core/attachments.ts';
 import { createConversation, deleteConversation, getConversation, listConversations } from './core/conversations.ts';
 import { listEvents } from './core/journal.ts';
 import { markConversationViewed } from './core/notifications.ts';
 import { getAgent } from './core/registry.ts';
 import { startRun } from './core/runner.ts';
 import { childRuns, conversationRuns, type Run } from './core/runs.ts';
+import type { Attachment } from './core/types.ts';
 
 /** L'agent qui répond dans le chat. */
 export const CHAT_AGENT = 'hive';
 
 const Id = z.object({ id: z.coerce.number().int() });
-const Message = z.object({ message: z.string().trim().min(1, 'Message vide').max(20_000) });
+const Message = z.object({
+  message: z.string().trim().min(1, 'Message vide').max(20_000),
+  // Les fichiers joints, en base64 : vérifiés (type, taille) avant tout envoi à l'API Files.
+  files: z
+    .array(z.object({ name: z.string().trim().min(1).max(200), type: z.string().max(200), data: z.string() }))
+    .max(MAX_FILES)
+    .default([]),
+});
+/** Les fichiers en base64 (un tiers de plus) et le texte : au-delà, Fastify refuse le message (1 Mo par défaut). */
+const BODY_LIMIT = Math.ceil((MAX_TOTAL_BYTES * 4) / 3) + 1024 * 1024;
 const httpError = (statusCode: number, message: string) => Object.assign(new Error(message), { statusCode });
+
+/**
+ * Envoie les fichiers à l'API Files (après les avoir vérifiés), puis lance la réponse avec eux. Si le lancement
+ * échoue, les fichiers envoyés sont supprimés : rien ne reste chez Anthropic pour un message qui n'est pas parti.
+ */
+async function withFiles<T>(files: z.infer<typeof Message>['files'], start: (attachments: Attachment[]) => T): Promise<T> {
+  const incoming = files.map((f) => ({ name: f.name, type: f.type, data: Buffer.from(f.data, 'base64') }));
+  checkFiles(incoming);
+  const attachments = await uploadFiles(incoming);
+  try {
+    return start(attachments);
+  } catch (error) {
+    await deleteFiles(attachments.map((a) => a.fileId));
+    throw error;
+  }
+}
 
 const agentName = (id: string) => getAgent(id)?.def?.name ?? id;
 
@@ -59,6 +94,7 @@ function messageView(run: Run) {
   return {
     runId: run.id,
     message: run.task,
+    attachments: attachmentsOf(run.id).map(({ name, kind, size }) => ({ name, kind, size })),
     status: run.status,
     reply: run.result,
     error: run.error,
@@ -95,27 +131,40 @@ export async function registerChatApi(app: FastifyInstance): Promise<void> {
   });
 
   // Nouvelle conversation, avec son premier message.
-  app.post('/api/conversations', async (req) => {
-    const { message } = Message.parse(req.body);
+  app.post('/api/conversations', { bodyLimit: BODY_LIMIT }, async (req) => {
+    const { message, files } = Message.parse(req.body);
     const agent = chatAgent();
-    const conversation = createConversation(agent.id, message);
-    const { runId } = startRun(agent.id, { trigger: 'chat', task: message, conversationId: conversation.id });
-    return { id: conversation.id, runId };
+    return withFiles(files, (attachments) => {
+      const conversation = createConversation(agent.id, message);
+      const { runId } = startRun(agent.id, { trigger: 'chat', task: message, conversationId: conversation.id, attachments });
+      return { id: conversation.id, runId };
+    });
   });
 
-  app.post('/api/conversations/:id/messages', async (req) => {
+  app.post('/api/conversations/:id/messages', { bodyLimit: BODY_LIMIT }, async (req) => {
     const { id } = Id.parse(req.params);
-    const { message } = Message.parse(req.body);
-    const conversation = getConversation(id);
-    if (!conversation) throw httpError(404, `Conversation n°${id} introuvable`);
+    const { message, files } = Message.parse(req.body);
     // Un message à la fois : le suivant part de l'historique enregistré à la fin de la réponse précédente.
-    if (conversationRuns(id).some((run) => run.status === 'en_cours')) throw httpError(409, 'Attends la fin de la réponse en cours.');
-    const { runId } = startRun(conversation.agent_id, { trigger: 'chat', task: message, conversationId: id });
-    return { runId };
+    const check = () => {
+      const conversation = getConversation(id);
+      if (!conversation) throw httpError(404, `Conversation n°${id} introuvable`);
+      if (conversationRuns(id).some((run) => run.status === 'en_cours')) throw httpError(409, 'Attends la fin de la réponse en cours.');
+      return conversation;
+    };
+    check(); // avant d'envoyer les fichiers…
+    return withFiles(files, (attachments) => {
+      // …et de nouveau après : pendant l'envoi, un autre message a pu partir.
+      const conversation = check();
+      const { runId } = startRun(conversation.agent_id, { trigger: 'chat', task: message, conversationId: id, attachments });
+      return { runId };
+    });
   });
 
   app.delete('/api/conversations/:id', async (req) => {
-    deleteConversation(Id.parse(req.params).id);
+    const { id } = Id.parse(req.params);
+    // Les fichiers d'abord : une fois la conversation supprimée, ses exécutions ne mènent plus à elle.
+    await deleteConversationFiles(id);
+    deleteConversation(id);
     return { ok: true };
   });
 }

@@ -5,6 +5,7 @@ import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { anthropicClient } from './anthropic.ts';
 import { decideApproval, getApproval } from './approvals.ts';
+import { saveAttachments } from './attachments.ts';
 import { conversationFor, touchConversation } from './conversations.ts';
 import { recordEvent } from './journal.ts';
 import { notesFor } from './notes.ts';
@@ -14,7 +15,7 @@ import { getSettings } from './settings.ts';
 import { stateFor } from './state.ts';
 import { executeToolCalls, stringify, toToolDefinition } from './tools.ts';
 import { resolveAgentTools } from './toolsources.ts';
-import type { AgentContext, BetaMessage, ClaudeParams, ToolContext, Trigger } from './types.ts';
+import type { AgentContext, Attachment, BetaMessage, ClaudeParams, ToolContext, Trigger } from './types.ts';
 
 /** L'appel réel à l'API. Remplaçable (les tests passent une fausse fonction pour ne rien dépenser). */
 export type ClaudeCall = (params: ClaudeParams, signal: AbortSignal) => Promise<BetaMessage>;
@@ -35,6 +36,8 @@ export interface StartOptions {
   claudeCall?: ClaudeCall;
   /** Le message vient du chat : l'agent reçoit la conversation (ctx.conversation). */
   conversationId?: number;
+  /** Les fichiers joints au message du chat, déjà envoyés à l'API Files (ctx.attachments). */
+  attachments?: Attachment[];
   /** Tâche confiée par une autre exécution (délégation). */
   parentRunId?: number;
   /** Nombre de délégations en chaîne jusqu'ici (0 pour une exécution lancée par toi). */
@@ -62,6 +65,8 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
     conversationId: options.conversationId,
     parentRunId: options.parentRunId,
   });
+  const attachments = options.attachments ?? [];
+  saveAttachments(runId, attachments);
   const controller = new AbortController();
   running.set(runId, { agentId, controller });
 
@@ -127,6 +132,7 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
     },
     toolDefinitions: (model = settings.model) => tools.map((tool) => toToolDefinition(tool, model)),
     conversation,
+    attachments,
     runTools: (content) =>
       executeToolCalls(content, { tools, runId, dryRun, signal: controller.signal, toolContext }),
   };
@@ -136,6 +142,7 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
       task,
       settings,
       dryRun,
+      ...(attachments.length > 0 ? { attachments: attachments.map((a) => a.name) } : {}),
     });
     try {
       const result = await agent.def.run(ctx);

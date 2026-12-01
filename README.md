@@ -235,6 +235,12 @@ son harnais est lisible et modifiable, son rôle se modifie sur sa page.
 - **À la voix** : le bouton micro dicte ton message (dans Chrome, sur ordinateur comme sur Android). Le texte s'ajoute
   à ce que tu as écrit, et rien ne part sans que tu appuies sur Envoyer. Chrome envoie le son à son service de
   reconnaissance (Google) ; le bouton n'apparaît pas dans les navigateurs qui n'ont pas la dictée (Firefox).
+- **Des fichiers joints** : glisse-les sur la page ou choisis-les avec le trombone (images JPEG, PNG, GIF, WebP,
+  PDF, fichiers texte : txt, md, csv, json… ; 10 fichiers et 20 Mo au plus par message). Ils sont envoyés une fois à
+  l'API Files d'Anthropic, et le message les cite par leur `file_id` (`ctx.attachments` dans le harnais) : la
+  conversation ne garde que cette référence, les messages suivants peuvent encore s'y rapporter. Un fichier envoyé
+  ne peut pas être retéléchargé ; il est supprimé chez Anthropic avec la conversation. Hive les lit lui-même : une
+  tâche confiée à un autre agent ne reçoit que le texte de la tâche, pas les fichiers.
 
 Les réponses sont affichées en Markdown par un petit moteur maison qui ne produit jamais de HTML brut : une réponse
 peut recopier du contenu venu du web, et rien ne doit pouvoir s'exécuter dans l'interface.

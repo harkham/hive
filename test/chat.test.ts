@@ -16,6 +16,9 @@ const { childRuns, conversationRuns } = await import('../src/core/runs.ts');
 const { toToolDefinition } = await import('../src/core/tools.ts');
 const { costUsd } = await import('../src/core/cost.ts');
 const { webFetch, webSearch } = await import('../src/tools/web.ts');
+const { attachmentsOf, checkFiles, deleteConversationFiles, kindOf, uploadFiles } = await import('../src/core/attachments.ts');
+const { API_KEY_SECRET } = await import('../src/core/anthropic.ts');
+const { setSecret } = await import('../src/core/vault.ts');
 
 type Block = Record<string, unknown>;
 function reply(stop_reason: BetaMessage['stop_reason'], content: Block[], usage: Record<string, unknown> = {}): BetaMessage {
@@ -146,4 +149,197 @@ test('en simulation, la tâche confiée est aussi en simulation ; une réponse e
   }).done;
   assert.equal(failing.status, 'erreur');
   assert.equal(conversationFor(conversation.id).history.length, saved);
+});
+
+test('pièces jointes : types pris en charge, et refus avant tout envoi', () => {
+  assert.deepEqual(kindOf('photo.jpg', 'image/jpeg'), { kind: 'image', mediaType: 'image/jpeg' });
+  assert.deepEqual(kindOf('Facture.PDF', ''), { kind: 'document', mediaType: 'application/pdf' });
+  // Un bloc document n'accepte que du PDF ou du text/plain : un .csv ou un .md part en text/plain.
+  assert.deepEqual(kindOf('prix.csv', 'text/csv'), { kind: 'document', mediaType: 'text/plain' });
+  assert.deepEqual(kindOf('notes.md', ''), { kind: 'document', mediaType: 'text/plain' });
+  assert.equal(kindOf('rapport.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'), null);
+  assert.equal(kindOf('photo.heic', 'image/heic'), null);
+
+  const file = (name: string, size = 10) => ({ name, type: '', data: Buffer.alloc(size, 1) });
+  const refused = (pattern: RegExp) => (error: Error & { statusCode?: number }) => error.statusCode === 400 && pattern.test(error.message);
+  assert.throws(() => checkFiles([file('rapport.docx')]), refused(/type non pris en charge/));
+  assert.throws(() => checkFiles([file('vide.txt', 0)]), refused(/vide/));
+  assert.throws(() => checkFiles(Array.from({ length: 11 }, (_, i) => file(`${i}.txt`))), refused(/10 fichiers/));
+  assert.throws(() => checkFiles([file('gros.pdf', 21 * 1024 * 1024)]), refused(/trop lourds/));
+  checkFiles([file('photo.png'), file('notes.txt')]);
+});
+
+test('le chat joint les fichiers au message par leur file_id, et ils restent dans l’historique', async () => {
+  const conversation = createConversation('hive', 'Que dit ce billet ?');
+  const files = [
+    { fileId: 'file_img', name: 'photo.png', mediaType: 'image/png', kind: 'image' as const, size: 1200 },
+    { fileId: 'file_pdf', name: 'billet.pdf', mediaType: 'application/pdf', kind: 'document' as const, size: 50_000 },
+  ];
+  const fake = fakeClaude([reply('end_turn', [{ type: 'text', text: 'Un billet Paris–Lyon.' }])]);
+  const { runId, done } = startRun('hive', {
+    trigger: 'chat',
+    task: 'Que dit ce billet ?',
+    conversationId: conversation.id,
+    attachments: files,
+    claudeCall: fake.call,
+  });
+  assert.equal((await done).status, 'termine');
+  // Les fichiers d'abord, puis le texte.
+  assert.deepEqual(fake.requests[0]!.messages.at(-1)!.content, [
+    { type: 'image', source: { type: 'file', file_id: 'file_img' } },
+    { type: 'document', source: { type: 'file', file_id: 'file_pdf' }, title: 'billet.pdf' },
+    { type: 'text', text: 'Que dit ce billet ?' },
+  ]);
+  assert.deepEqual(attachmentsOf(runId), files);
+  const debut = listEvents(runId).find((e) => e.type === 'debut')!;
+  assert.deepEqual((debut.data as { attachments: string[] }).attachments, ['photo.png', 'billet.pdf']);
+
+  // Message suivant, sans fichier : son texte seul, et les fichiers toujours dans l'historique renvoyé.
+  const next = fakeClaude([reply('end_turn', [{ type: 'text', text: 'Le 12 décembre.' }])]);
+  const second = startRun('hive', { trigger: 'chat', task: 'Pour quelle date ?', conversationId: conversation.id, claudeCall: next.call });
+  await second.done;
+  const sent = next.requests[0]!.messages;
+  assert.equal((sent[0]!.content as unknown[]).length, 3);
+  assert.equal(sent.at(-1)!.content, 'Pour quelle date ?');
+  assert.deepEqual(attachmentsOf(second.runId), []);
+});
+
+test('API Files simulée : .csv envoyé en text/plain, rien ne reste si un envoi échoue, fichiers supprimés avec la conversation', async () => {
+  setSecret(API_KEY_SECRET, 'sk-ant-test-fichiers');
+  const calls: Array<{ method: string; path: string; name?: string; type?: string }> = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const method = init?.method ?? 'GET';
+    if (method === 'POST' && url.pathname === '/v1/files') {
+      const file = (init!.body as FormData).get('file') as File;
+      calls.push({ method, path: url.pathname, name: file.name, type: file.type });
+      if (file.name === 'casse.pdf') {
+        return Response.json({ type: 'error', error: { type: 'invalid_request_error', message: 'fichier refusé' } }, { status: 400 });
+      }
+      const id = `file_${calls.filter((c) => c.method === 'POST').length}`;
+      return Response.json({ id, type: 'file', filename: file.name, mime_type: file.type, size_bytes: file.size, created_at: '2026-12-01T00:00:00Z', downloadable: false });
+    }
+    if (method === 'DELETE' && url.pathname.startsWith('/v1/files/')) {
+      calls.push({ method, path: url.pathname });
+      return Response.json({ id: url.pathname.split('/').pop(), type: 'file_deleted' });
+    }
+    throw new Error(`Appel inattendu : ${method} ${url}`);
+  }) as typeof fetch;
+  try {
+    const uploaded = await uploadFiles([
+      { name: 'prix.csv', type: 'text/csv', data: Buffer.from('date;prix\n2026-12-12;39\n') },
+      { name: 'photo.png', type: 'image/png', data: Buffer.from([137, 80, 78, 71]) },
+    ]);
+    assert.deepEqual(
+      calls.map((c) => [c.name, c.type]),
+      [
+        ['prix.csv', 'text/plain'],
+        ['photo.png', 'image/png'],
+      ],
+    );
+    assert.deepEqual(
+      uploaded.map((a) => [a.fileId, a.kind, a.mediaType]),
+      [
+        ['file_1', 'document', 'text/plain'],
+        ['file_2', 'image', 'image/png'],
+      ],
+    );
+
+    // Le deuxième envoi échoue : le premier est supprimé, l'erreur remonte.
+    calls.length = 0;
+    await assert.rejects(uploadFiles([
+      { name: 'ok.txt', type: 'text/plain', data: Buffer.from('ok') },
+      { name: 'casse.pdf', type: 'application/pdf', data: Buffer.from('%PDF') },
+    ]));
+    assert.deepEqual(calls.map((c) => c.method), ['POST', 'POST', 'DELETE']);
+    assert.equal(calls[2]!.path, '/v1/files/file_1');
+
+    // Supprimer la conversation supprime ses fichiers chez Anthropic, y compris ceux d'un message en erreur.
+    calls.length = 0;
+    const conversation = createConversation('hive', 'Regarde ça');
+    const failing = startRun('hive', {
+      trigger: 'chat',
+      task: 'Regarde ça',
+      conversationId: conversation.id,
+      attachments: uploaded,
+      claudeCall: async () => {
+        throw new Error('boum');
+      },
+    });
+    assert.equal((await failing.done).status, 'erreur');
+    await deleteConversationFiles(conversation.id);
+    assert.deepEqual(calls.map((c) => `${c.method} ${c.path}`).sort(), ['DELETE /v1/files/file_1', 'DELETE /v1/files/file_2']);
+    assert.deepEqual(attachmentsOf(failing.runId), []);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('routes du chat : fichier refusé ou conversation occupée, rien n’est envoyé ; un PDF de 2 Mo passe et s’affiche', async () => {
+  const { default: Fastify } = await import('fastify');
+  const { registerChatApi } = await import('../src/api-chat.ts');
+  const { getRun } = await import('../src/core/runs.ts');
+  const app = Fastify();
+  await registerChatApi(app);
+  setSecret(API_KEY_SECRET, 'sk-ant-test-routes'); // une autre clé : un client neuf, qui prend le fetch simulé ci-dessous
+  const uploads: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (init?.method === 'POST' && url.pathname === '/v1/files') {
+      const file = (init.body as FormData).get('file') as File;
+      uploads.push(file.name);
+      return Response.json({ id: `file_r${uploads.length}`, type: 'file', filename: file.name, mime_type: file.type, size_bytes: file.size, created_at: '2026-12-01T00:00:00Z', downloadable: false });
+    }
+    if (url.pathname.startsWith('/v1/files/')) return Response.json({ id: url.pathname.split('/').pop(), type: 'file_deleted' });
+    // Pas de vrai Claude ici : la réponse se termine en erreur, ce qui suffit pour ce test.
+    if (url.pathname === '/v1/messages') {
+      return Response.json({ type: 'error', error: { type: 'invalid_request_error', message: 'pas de vrai Claude ici' } }, { status: 400 });
+    }
+    throw new Error(`Appel inattendu : ${url}`);
+  }) as typeof fetch;
+  const b64 = (text: string) => Buffer.from(text).toString('base64');
+  try {
+    let res = await app.inject({ method: 'POST', url: '/api/conversations', payload: { message: 'Lis ça', files: [{ name: 'rapport.docx', type: '', data: b64('x') }] } });
+    assert.equal(res.statusCode, 400);
+    assert.match(res.json().message, /type non pris en charge/); // sans le gestionnaire d'erreurs du serveur : message, pas error
+    assert.equal(uploads.length, 0);
+
+    // Une réponse en cours : 409 avant d'envoyer quoi que ce soit.
+    const conversation = createConversation('hive', 'Une longue question');
+    let release!: () => void;
+    const busy = startRun('hive', {
+      trigger: 'chat',
+      task: 'Une longue question',
+      conversationId: conversation.id,
+      claudeCall: () => new Promise((_, reject) => (release = () => reject(new Error('fini')))),
+    });
+    res = await app.inject({
+      method: 'POST',
+      url: `/api/conversations/${conversation.id}/messages`,
+      payload: { message: 'Et ça ?', files: [{ name: 'a.txt', type: 'text/plain', data: b64('a') }] },
+    });
+    assert.equal(res.statusCode, 409);
+    assert.equal(uploads.length, 0);
+    release();
+    await busy.done;
+
+    // 2 Mo : au-delà de la limite par défaut de Fastify (1 Mo), en deçà de celle des routes du chat.
+    const size = 2 * 1024 * 1024;
+    res = await app.inject({
+      method: 'POST',
+      url: `/api/conversations/${conversation.id}/messages`,
+      payload: { message: 'Lis ce PDF', files: [{ name: 'gros.pdf', type: 'application/pdf', data: Buffer.alloc(size, 1).toString('base64') }] },
+    });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.deepEqual(uploads, ['gros.pdf']);
+    const { runId } = res.json() as { runId: number };
+    while (getRun(runId)!.status === 'en_cours') await new Promise((resolve) => setTimeout(resolve, 20));
+    res = await app.inject({ method: 'GET', url: `/api/conversations/${conversation.id}` });
+    assert.deepEqual(res.json().messages.at(-1).attachments, [{ name: 'gros.pdf', kind: 'document', size }]);
+  } finally {
+    globalThis.fetch = realFetch;
+    await app.close();
+  }
 });

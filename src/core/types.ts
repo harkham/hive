@@ -10,6 +10,7 @@ export type BetaContentBlock = Anthropic.Beta.Messages.BetaContentBlock;
 export type BetaTool = Anthropic.Beta.Messages.BetaTool;
 export type BetaToolResultBlockParam = Anthropic.Beta.Messages.BetaToolResultBlockParam;
 export type BetaTextBlockParam = Anthropic.Beta.Messages.BetaTextBlockParam;
+export type BetaContentBlockParam = Anthropic.Beta.Messages.BetaContentBlockParam;
 /** Une définition d'outil pour l'API : outil à nous (BetaTool) ou outil exécuté par l'API elle-même (web_search…). */
 export type BetaToolUnion = Anthropic.Beta.Messages.BetaToolUnion;
 export type ClaudeParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
@@ -145,8 +146,22 @@ export interface AgentContext extends ToolContext {
   toolDefinitions(model?: string): BetaToolUnion[];
   /** La conversation du chat dont vient la tâche, ou null hors du chat. */
   conversation: ConversationApi | null;
+  /** Les fichiers joints à ton message dans le chat, déjà envoyés à l'API Files (vide sinon). */
+  attachments: Attachment[];
   /** Exécute les blocs tool_use d'une réponse et renvoie les tool_result à renvoyer à Claude. */
   runTools(content: BetaContentBlock[]): Promise<BetaToolResultBlockParam[]>;
+}
+
+/** Un fichier joint à un message du chat. Il est chez Anthropic : un message le cite par son file_id. */
+export interface Attachment {
+  fileId: string;
+  name: string;
+  /** Le type envoyé à l'API (text/plain pour un .csv ou un .md). */
+  mediaType: string;
+  /** Le bloc qui le porte dans un message : image, ou document (PDF, texte). */
+  kind: 'image' | 'document';
+  /** Taille en octets. */
+  size: number;
 }
 
 /** Une conversation du chat, vue par le harnais. */

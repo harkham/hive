@@ -42,12 +42,13 @@ export function ChatPage({ id, overview }: { id?: number; overview?: Overview })
     };
   }, [id]);
 
-  async function send(message: string) {
+  async function send(message: string, attached: File[]) {
+    const files = await Promise.all(attached.map(async (file) => ({ name: file.name, type: file.type, data: await base64Of(file) })));
     if (id === undefined) {
-      const started = await chatApi.start(message);
+      const started = await chatApi.start(message, files);
       go(`/chat/${started.id}`);
     } else {
-      await chatApi.send(id, message);
+      await chatApi.send(id, message, files);
       refresh.current?.();
     }
   }
@@ -192,7 +193,10 @@ function Exchange({ message: m, agentName }: { message: ChatMessage; agentName: 
   const working = m.status === 'en_cours';
   return (
     <li className="exchange">
-      <div className="chat-you">{m.message}</div>
+      <div className="chat-you">
+        {m.attachments.length > 0 && <FileChips files={m.attachments} />}
+        {m.message}
+      </div>
       <div className={`chat-reply ${m.status}`}>
         <div className="chat-reply-who">
           <HexGlyph state={working ? 'running' : m.status === 'erreur' ? 'error' : 'scheduled'} size={16} />
@@ -257,16 +261,131 @@ const DICTATION_ERRORS: Record<string, string> = {
   network: 'La dictée n’a pas pu joindre le service de reconnaissance du navigateur.',
 };
 
-function Composer({ busy, onSend, autoFocus }: { busy: boolean; onSend: (message: string) => Promise<void>; autoFocus?: boolean }) {
+// Fichiers joints : ce que l'API lit (images, PDF, texte) et les limites du serveur (src/core/attachments.ts).
+const ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,application/pdf,text/*,application/json,.md,.csv,.tsv,.json,.log,.yaml,.yml';
+const IMAGE_OR_PDF = /^(image\/(jpeg|png|gif|webp)|application\/pdf)$/;
+const TEXT_EXTENSION = /\.(txt|md|markdown|csv|tsv|json|log|ya?ml|xml|html|pdf|jpe?g|png|gif|webp)$/i;
+const MAX_FILES = 10;
+const MAX_TOTAL_BYTES = 20 * 1024 * 1024;
+
+// Comme le serveur : l'extension compte aussi quand le type est donné (un .csv annoncé application/vnd.ms-excel…).
+function readable(file: File): boolean {
+  return IMAGE_OR_PDF.test(file.type) || file.type.startsWith('text/') || file.type === 'application/json' || TEXT_EXTENSION.test(file.name);
+}
+
+function base64Of(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    // « data:<type>;base64,<données> » : on garde les données.
+    reader.onload = () => resolve(String(reader.result).split(',', 2)[1] ?? '');
+    reader.onerror = () => reject(reader.error ?? new Error(`Lecture impossible : ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
+
+function fileSize(bytes: number): string {
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} Ko` : `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} Mo`;
+}
+
+/** Les fichiers d'un message : envoyés (sous ton message) ou à envoyer (au-dessus de la zone de saisie, avec onRemove). */
+function FileChips({ files, onRemove }: { files: Array<{ name: string; size: number }>; onRemove?: (index: number) => void }) {
+  return (
+    <ul className="chat-files">
+      {files.map((file, i) => (
+        <li key={`${file.name}-${i}`}>
+          <Icon name="clip" size={14} />
+          <span className="chat-file-name">{file.name}</span>
+          <span className="chat-file-size">{fileSize(file.size)}</span>
+          {onRemove && (
+            <button className="ghost" onClick={() => onRemove(i)} aria-label={`Retirer ${file.name}`} title="Retirer">
+              ×
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Composer({
+  busy,
+  onSend,
+  autoFocus,
+}: {
+  busy: boolean;
+  onSend: (message: string, files: File[]) => Promise<void>;
+  autoFocus?: boolean;
+}) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const area = useRef<HTMLTextAreaElement>(null);
   const dictation = useRef<Dictation>(undefined);
   const [listening, setListening] = useState(false);
+  const [files, setFiles] = useState<File[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
 
   // Quitter la page coupe le micro.
   useEffect(() => () => dictation.current?.abort(), []);
+
+  /** Ajoute des fichiers (glissés ou choisis), en écartant d'emblée ceux que le serveur refuserait. */
+  function addFiles(added: File[]) {
+    const refused = added.filter((file) => !readable(file) || file.size === 0);
+    const next = [...files, ...added.filter((file) => !refused.includes(file))];
+    const total = next.reduce((sum, file) => sum + file.size, 0);
+    if (refused.length > 0) {
+      setError(`Pas pris en charge : ${refused.map((f) => f.name).join(', ')}. Images (JPEG, PNG, GIF, WebP), PDF et fichiers texte seulement.`);
+    } else if (next.length > MAX_FILES) {
+      setError(`${MAX_FILES} fichiers au plus par message.`);
+    } else if (total > MAX_TOTAL_BYTES) {
+      setError(`Fichiers trop lourds : ${MAX_TOTAL_BYTES / 1024 / 1024} Mo au plus par message.`);
+    } else {
+      setError(undefined);
+    }
+    if (next.length <= MAX_FILES && total <= MAX_TOTAL_BYTES) setFiles(next);
+    area.current?.focus();
+  }
+
+  // Glisser-déposer n'importe où sur la page. Sans ça, un fichier lâché à côté de la zone serait ouvert par le
+  // navigateur, et la page quittée. Écouté une fois pour toutes : le compteur d'entrées doit survivre aux rendus
+  // (chaque élément survolé envoie son dragenter avant le dragleave du précédent).
+  const latestAddFiles = useRef(addFiles);
+  latestAddFiles.current = addFiles;
+  useEffect(() => {
+    let depth = 0;
+    const withFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
+    const enter = (e: DragEvent) => {
+      if (!withFiles(e)) return;
+      depth++;
+      setDragging(true);
+    };
+    const over = (e: DragEvent) => {
+      if (withFiles(e)) e.preventDefault();
+    };
+    const leave = (e: DragEvent) => {
+      if (!withFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setDragging(false);
+    };
+    const drop = (e: DragEvent) => {
+      if (!withFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setDragging(false);
+      latestAddFiles.current([...(e.dataTransfer?.files ?? [])]);
+    };
+    window.addEventListener('dragenter', enter);
+    window.addEventListener('dragover', over);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragenter', enter);
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('dragleave', leave);
+      window.removeEventListener('drop', drop);
+    };
+  }, []);
 
   /**
    * Un appui écoute jusqu'à la prochaine pause, un second appui arrête plus tôt. Le texte dicté s'ajoute à ce qui est
@@ -313,8 +432,9 @@ function Composer({ busy, onSend, autoFocus }: { busy: boolean; onSend: (message
     dictation.current?.abort();
     setSending(true);
     try {
-      await onSend(message);
+      await onSend(message, files);
       setText('');
+      setFiles([]);
       setError(undefined);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -326,14 +446,38 @@ function Composer({ busy, onSend, autoFocus }: { busy: boolean; onSend: (message
 
   return (
     <div className="chat-composer">
+      {dragging && (
+        <div className="chat-drop" aria-hidden>
+          Dépose tes fichiers pour les joindre
+        </div>
+      )}
       <ErrorBox message={error} />
+      {files.length > 0 && (
+        <FileChips
+          files={files}
+          onRemove={(i) => {
+            setFiles(files.filter((_, j) => j !== i));
+            setError(undefined);
+          }}
+        />
+      )}
       <div className="chat-composer-box">
         <textarea
           ref={area}
           rows={1}
           value={text}
           autoFocus={autoFocus}
-          placeholder={listening ? 'Je t’écoute…' : busy ? 'Hive répond…' : 'Écris à Hive'}
+          placeholder={
+            listening
+              ? 'Je t’écoute…'
+              : sending && files.length > 0
+                ? 'Envoi des fichiers…'
+                : busy
+                  ? 'Hive répond…'
+                  : files.length > 0
+                    ? 'Que doit faire Hive de ces fichiers ?'
+                    : 'Écris à Hive'
+          }
           aria-label="Ton message"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -343,6 +487,20 @@ function Composer({ busy, onSend, autoFocus }: { busy: boolean; onSend: (message
             }
           }}
         />
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          hidden
+          accept={ACCEPT}
+          onChange={(e) => {
+            addFiles([...(e.target.files ?? [])]);
+            e.target.value = ''; // pour pouvoir choisir de nouveau le même fichier
+          }}
+        />
+        <button className="ghost" onClick={() => picker.current?.click()} aria-label="Joindre des fichiers" title="Joindre des fichiers (images, PDF, texte)">
+          <Icon name="clip" size={18} />
+        </button>
         {SpeechRecognitionApi && (
           <button
             className={`ghost dictation${listening ? ' listening' : ''}`}
@@ -358,7 +516,7 @@ function Composer({ busy, onSend, autoFocus }: { busy: boolean; onSend: (message
           <Icon name="send" size={18} />
         </button>
       </div>
-      <p className="chat-composer-hint">Entrée pour envoyer, Maj + Entrée pour aller à la ligne.</p>
+      <p className="chat-composer-hint">Entrée pour envoyer, Maj + Entrée pour aller à la ligne. Glisse un fichier ici pour le joindre.</p>
     </div>
   );
 }

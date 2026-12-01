@@ -12,7 +12,15 @@
  * - instructions.md (dans le dossier de l'agent) : son rôle, relu à chaque message.
  * - Lancé hors du chat (onglet Lancer, terminal), il répond à la tâche sans historique.
  */
-import { defineHarness, textOf, type BetaMessage, type BetaMessageParam, type BetaTextBlockParam } from '../../src/sdk.ts';
+import {
+  defineHarness,
+  textOf,
+  type Attachment,
+  type BetaContentBlockParam,
+  type BetaMessage,
+  type BetaMessageParam,
+  type BetaTextBlockParam,
+} from '../../src/sdk.ts';
 import { agentTools } from '../../src/tools/agents.ts';
 import { carnetTools } from '../../src/tools/carnet.ts';
 import { webTools } from '../../src/tools/web.ts';
@@ -42,8 +50,14 @@ export default defineHarness({
         cache_control: { type: 'ephemeral' },
       },
     ];
-    // La conversation jusqu'ici (vide au premier message, ou hors du chat), puis ton nouveau message.
-    const messages: BetaMessageParam[] = [...(ctx.conversation?.history ?? []), { role: 'user', content: ctx.task }];
+    // La conversation jusqu'ici (vide au premier message, ou hors du chat), puis ton nouveau message : les fichiers
+    // joints d'abord (cités par leur file_id, l'API les a déjà), puis ton texte. Ils restent dans l'historique, les
+    // messages suivants peuvent donc encore s'y rapporter.
+    const message: BetaMessageParam = {
+      role: 'user',
+      content: ctx.attachments.length === 0 ? ctx.task : [...ctx.attachments.map(attachmentBlock), { type: 'text', text: ctx.task }],
+    };
+    const messages: BetaMessageParam[] = [...(ctx.conversation?.history ?? []), message];
 
     for (let tour = 1; tour <= MAX_TOURS; tour++) {
       const reponse = await ctx.claude({
@@ -94,6 +108,13 @@ export default defineHarness({
     throw new Error(`Arrêt après ${MAX_TOURS} tours sans réponse finale.`);
   },
 });
+
+/** Un fichier joint, tel que l'API le lit : une image, ou un document (PDF, texte) qui porte son nom. */
+function attachmentBlock(file: Attachment): BetaContentBlockParam {
+  return file.kind === 'image'
+    ? { type: 'image', source: { type: 'file', file_id: file.fileId } }
+    : { type: 'document', source: { type: 'file', file_id: file.fileId }, title: file.name };
+}
 
 /** Le texte de la réponse, suivi des pages web citées (les citations que l'API attache au texte). */
 function withSources(reponse: BetaMessage): string {

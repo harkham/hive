@@ -325,6 +325,8 @@ export interface Conversation {
 export interface ChatMessage {
   runId: number;
   message: string;
+  /** Les fichiers joints à ton message. */
+  attachments: Array<{ name: string; kind: 'image' | 'document'; size: number }>;
   status: RunStatus;
   reply: string | null;
   error: string | null;
@@ -342,13 +344,20 @@ export interface ConversationDetail {
   messages: ChatMessage[];
   busy: boolean;
 }
+/** Un fichier joint à un message, en base64 (le serveur l'envoie à l'API Files). */
+export interface ChatFile {
+  name: string;
+  type: string;
+  data: string;
+}
 export const chatApi = {
   conversations: () => request<Conversation[]>('GET', '/api/conversations'),
   // visible : la page est à l'écran (une réponse qui arrive n'a pas besoin de notification).
   conversation: (id: number, visible = false) =>
     request<ConversationDetail>('GET', `/api/conversations/${id}${visible ? '?visible=1' : ''}`),
-  start: (message: string) => request<{ id: number; runId: number }>('POST', '/api/conversations', { message }),
-  send: (id: number, message: string) => request<{ runId: number }>('POST', `/api/conversations/${id}/messages`, { message }),
+  start: (message: string, files: ChatFile[] = []) => request<{ id: number; runId: number }>('POST', '/api/conversations', { message, files }),
+  send: (id: number, message: string, files: ChatFile[] = []) =>
+    request<{ runId: number }>('POST', `/api/conversations/${id}/messages`, { message, files }),
   remove: (id: number) => request<{ ok: boolean }>('DELETE', `/api/conversations/${id}`),
 };
 
