@@ -1,6 +1,7 @@
 // Inspecteur d'une exécution : tout ce qui s'est passé, tour par tour, avec les requêtes exactes envoyées à Claude.
 import { useEffect, useRef, useState } from 'react';
 import { api, type Run, type RunEvent } from '../api';
+import { Markdown } from '../markdown';
 import { dateTime, duration, ErrorBox, Fold, go, Icon, Json, StatusBadge, tokens, usd } from '../lib';
 
 export function RunPage({ id }: { id: number }) {
@@ -60,6 +61,15 @@ export function RunPage({ id }: { id: number }) {
             {run.dry_run ? <span className="badge muted">Simulation</span> : null}
           </h1>
           <p className="lead task">{run.task}</p>
+          {(run.parent_run_id || run.conversation_id) && (
+            <p className="run-origin">
+              {run.parent_run_id ? (
+                <a href={`#/runs/${run.parent_run_id}`}>Tâche confiée par l’exécution {run.parent_run_id}</a>
+              ) : (
+                <a href={`#/chat/${run.conversation_id}`}>Message de la conversation</a>
+              )}
+            </p>
+          )}
         </div>
         <div className="head-actions">
           {run.status === 'en_cours' ? (
@@ -109,7 +119,7 @@ export function RunPage({ id }: { id: number }) {
       {run.result && (
         <section className="outcome">
           <h2>Réponse finale</h2>
-          <div className="prose">{run.result}</div>
+          <Markdown text={run.result} />
         </section>
       )}
       {run.error && <div className="error-box">{run.error}</div>}
@@ -120,7 +130,14 @@ export function RunPage({ id }: { id: number }) {
   );
 }
 
-const TRIGGER: Record<string, string> = { manuel: 'Depuis l’interface', planifie: 'Par la planification', cli: 'En ligne de commande', test: 'Test' };
+const TRIGGER: Record<string, string> = {
+  manuel: 'Depuis l’interface',
+  planifie: 'Par la planification',
+  cli: 'En ligne de commande',
+  test: 'Test',
+  chat: 'Depuis le chat',
+  agent: 'Par un autre agent',
+};
 
 /** Découpe le journal en tours : un tour commence à chaque requête envoyée à Claude. */
 function groupByTurn(events: RunEvent[]): Array<{ turn: number | null; events: RunEvent[] }> {
@@ -190,6 +207,7 @@ const TYPE_LABEL: Record<string, string> = {
   appel_outil: 'Appel d’outil',
   resultat_outil: 'Résultat',
   validation: 'Validation',
+  sous_execution: 'Tâche confiée',
   erreur: 'Erreur',
   fin: 'Terminé',
 };
@@ -279,6 +297,12 @@ function EventBody({ type, data }: { type: string; data: Record<string, any> }) 
       ) : data.result || data.error ? (
         <pre className="plain">{data.result ?? data.error}</pre>
       ) : null;
+    case 'sous_execution':
+      return (
+        <p>
+          <a href={`#/runs/${data.runId}`}>Voir son exécution et son journal</a>
+        </p>
+      );
     case 'erreur':
       return data.stack ? (
         <Fold summary="Pile d’appels">
@@ -344,6 +368,13 @@ function Blocks({ blocks }: { blocks: any[] }) {
             return (
               <div key={i} className="block text">
                 {block.text}
+                {block.citations?.length ? (
+                  <span className="citations">
+                    {[...new Set<string>(block.citations.map((c: any) => c.url).filter(Boolean))].map((url) => (
+                      <SafeLink key={url} url={url} />
+                    ))}
+                  </span>
+                ) : null}
               </div>
             );
           case 'thinking':
@@ -367,6 +398,23 @@ function Blocks({ blocks }: { blocks: any[] }) {
                 <pre className="plain">{typeof block.content === 'string' ? block.content : JSON.stringify(block.content, null, 2)}</pre>
               </div>
             );
+          case 'server_tool_use':
+            // Outil exécuté par l'API elle-même (recherche web, lecture de page).
+            return (
+              <div key={i} className="block tool-use server">
+                <Icon name="web" size={15} />
+                <span>
+                  {block.name === 'web_search'
+                    ? `Recherche web : « ${block.input?.query ?? ''} »`
+                    : block.name === 'web_fetch'
+                      ? `Lecture : ${block.input?.url ?? ''}`
+                      : block.name}
+                </span>
+              </div>
+            );
+          case 'web_search_tool_result':
+          case 'web_fetch_tool_result':
+            return <WebResult key={i} block={block} />;
           case 'fallback':
             return (
               <div key={i} className="block warn-text">
@@ -381,6 +429,45 @@ function Blocks({ blocks }: { blocks: any[] }) {
             );
         }
       })}
+    </div>
+  );
+}
+
+/** Lien vers une adresse venue du web : seulement http(s), ouvert à part. */
+function SafeLink({ url, label }: { url: string; label?: string }) {
+  if (!/^https?:\/\//i.test(url)) return <span>{label ?? url}</span>;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer">
+      {label ?? new URL(url).host}
+    </a>
+  );
+}
+
+/** Résultat d'une recherche web (liste de pages) ou d'une lecture de page, renvoyé par l'API. */
+function WebResult({ block }: { block: any }) {
+  const content = block.content;
+  if (!content || content.type?.endsWith('_error')) {
+    return <div className="block tool-result failed">Échec : {content?.error_code ?? 'inconnu'}</div>;
+  }
+  if (Array.isArray(content)) {
+    return (
+      <div className="block tool-result">
+        <span className="block-label">{content.length} résultat{content.length > 1 ? 's' : ''}</span>
+        <ul className="web-results">
+          {content.map((r: any, n: number) => (
+            <li key={n}>
+              <SafeLink url={r.url} label={r.title || r.url} />
+              {r.page_age && <span className="muted"> ({r.page_age})</span>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  return (
+    <div className="block tool-result">
+      <span className="block-label">Page lue</span>
+      <SafeLink url={content.url ?? ''} label={content.content?.title || content.url} />
     </div>
   );
 }

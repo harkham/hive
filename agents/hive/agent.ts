@@ -1,0 +1,100 @@
+/**
+ * Harnais de « Hive », le chat principal.
+ *
+ * Ce fichier t'appartient : run() ci-dessous est toute la logique de l'agent, sans rien de caché.
+ *
+ * Il discute avec toi depuis la page Chat : chaque message que tu envoies est une exécution, qui reçoit
+ * l'historique de la conversation (ctx.conversation). Il répond lui-même quand il le peut (carnet, web) et confie
+ * le reste à tes autres agents : chacun est un outil (agent_depenses…), et chaque tâche confiée est une exécution
+ * de cet agent, visible dans l'Historique.
+ *
+ * - instructions.md : son rôle, relu à chaque message.
+ * - Lancé hors du chat (onglet Lancer, terminal), il répond à la tâche sans historique.
+ */
+import { defineAgent, textOf, type BetaMessage, type BetaMessageParam, type BetaTextBlockParam } from '../../src/sdk.ts';
+import { agentTools } from '../../src/tools/agents.ts';
+import { carnetTools } from '../../src/tools/carnet.ts';
+import { webTools } from '../../src/tools/web.ts';
+
+const MAX_TOURS = 20;
+
+export default defineAgent({
+  name: 'Hive',
+  description:
+    'Ton assistant principal, dans la page Chat : répond à tes questions avec le carnet et le web, et confie les tâches à tes autres agents.',
+  // Une fonction plutôt qu'une liste : les autres agents sont relus à chaque message, un nouvel agent apparaît tout seul.
+  tools: () => [...carnetTools, ...webTools, ...agentTools({ except: ['hive'] })],
+  defaults: {
+    model: 'claude-opus-5-5',
+    effort: 'medium',
+    task: 'Présente-toi en quelques lignes : ce que tu sais faire et les agents à qui tu peux confier des tâches.',
+    schedule: null,
+  },
+
+  async run(ctx) {
+    // Le prompt système, mis en cache comme dans le modèle de harnais : rôle + date + carnet.
+    const system: BetaTextBlockParam[] = [
+      {
+        type: 'text',
+        text: `${ctx.instructions()}\n\nAujourd'hui : ${new Date().toLocaleDateString('fr-FR', { dateStyle: 'full' })}.\n\n${ctx.notes.forPrompt()}`,
+        cache_control: { type: 'ephemeral' },
+      },
+    ];
+    // La conversation jusqu'ici (vide au premier message, ou hors du chat), puis ton nouveau message.
+    const messages: BetaMessageParam[] = [...(ctx.conversation?.history ?? []), { role: 'user', content: ctx.task }];
+
+    for (let tour = 1; tour <= MAX_TOURS; tour++) {
+      const reponse = await ctx.claude({
+        model: ctx.settings.model,
+        max_tokens: 16000,
+        system,
+        tools: ctx.toolDefinitions(),
+        messages,
+        // Cache automatique de l'historique : d'un message à l'autre (moins de 5 minutes), la conversation déjà
+        // envoyée est relue depuis le cache.
+        cache_control: { type: 'ephemeral' },
+        thinking: { type: 'adaptive', display: 'summarized' },
+        output_config: { effort: ctx.settings.effort },
+        ...(ctx.settings.model.includes('haiku')
+          ? {}
+          : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }),
+      });
+
+      messages.push({ role: 'assistant', content: reponse.content });
+
+      switch (reponse.stop_reason) {
+        case 'tool_use':
+          // Outils à nous (carnet, autres agents). Les recherches web, elles, sont déjà faites par l'API.
+          messages.push({ role: 'user', content: await ctx.runTools(reponse.content) });
+          continue;
+        case 'pause_turn':
+          // L'API a mis en pause un long travail côté serveur (recherches web) : on renvoie tel quel pour qu'il continue.
+          continue;
+        case 'refusal':
+          throw new Error(`Demande refusée par le modèle : ${reponse.stop_details?.explanation ?? 'sans explication'}`);
+        case 'max_tokens':
+          throw new Error('Réponse coupée : max_tokens atteint.');
+        default:
+          // On garde toute la conversation (réflexions et résultats d'outils compris) pour ton prochain message.
+          // Rien n'est gardé si on arrive ici en erreur : tu peux renvoyer ton message.
+          ctx.conversation?.save(messages);
+          return withSources(reponse);
+      }
+    }
+    throw new Error(`Arrêt après ${MAX_TOURS} tours sans réponse finale.`);
+  },
+});
+
+/** Le texte de la réponse, suivi des pages web citées (les citations que l'API attache au texte). */
+function withSources(reponse: BetaMessage): string {
+  const sources = new Map<string, string>();
+  for (const block of reponse.content) {
+    if (block.type !== 'text') continue;
+    for (const citation of block.citations ?? []) {
+      if ('url' in citation && citation.url) sources.set(citation.url, ('title' in citation && citation.title) || citation.url);
+    }
+  }
+  const text = textOf(reponse);
+  if (sources.size === 0) return text;
+  return `${text}\n\nSources :\n${[...sources].map(([url, title]) => `- [${title}](${url})`).join('\n')}`;
+}

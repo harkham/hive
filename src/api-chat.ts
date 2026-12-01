@@ -1,0 +1,118 @@
+// Routes HTTP du chat : les conversations avec l'agent principal (agents/hive). Chaque message envoyé lance une
+// exécution de cet agent ; l'interface interroge la conversation pendant qu'il travaille pour afficher ce qu'il fait.
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { createConversation, deleteConversation, getConversation, listConversations } from './core/conversations.ts';
+import { listEvents } from './core/journal.ts';
+import { getAgent } from './core/registry.ts';
+import { startRun } from './core/runner.ts';
+import { childRuns, conversationRuns, type Run } from './core/runs.ts';
+
+/** L'agent qui répond dans le chat. */
+export const CHAT_AGENT = 'hive';
+
+const Id = z.object({ id: z.coerce.number().int() });
+const Message = z.object({ message: z.string().trim().min(1, 'Message vide').max(20_000) });
+const httpError = (statusCode: number, message: string) => Object.assign(new Error(message), { statusCode });
+
+const agentName = (id: string) => getAgent(id)?.def?.name ?? id;
+
+/** Ce que fait l'agent en ce moment, en mots simples, d'après son journal (seulement pendant qu'il travaille). */
+function activityOf(runId: number): string[] {
+  const steps: string[] = [];
+  for (const event of listEvents(runId)) {
+    const data = (event.data ?? {}) as Record<string, any>;
+    if (event.type === 'reponse_claude') {
+      for (const block of (data.content ?? []) as Array<Record<string, any>>) {
+        if (block.type !== 'server_tool_use') continue;
+        if (block.name === 'web_search') steps.push(`Cherche sur le web : « ${block.input?.query ?? '…'} »`);
+        else if (block.name === 'web_fetch') steps.push(`Lit ${hostOf(block.input?.url)}`);
+      }
+    } else if (event.type === 'appel_outil') {
+      const name = event.title;
+      if (name.startsWith('agent_')) {
+        const id = name.slice('agent_'.length).replaceAll('_', '-');
+        steps.push(`Confie une tâche à ${agentName(id)}`);
+      } else if (name === 'carnet_ecrire') steps.push('Note dans le carnet');
+      else if (name.startsWith('carnet_')) steps.push('Consulte le carnet');
+      else steps.push(`Utilise ${name}`);
+    }
+  }
+  return steps.filter((step, i) => step !== steps[i - 1]);
+}
+
+function hostOf(url: unknown): string {
+  try {
+    return new URL(String(url)).host;
+  } catch {
+    return 'une page';
+  }
+}
+
+/** Coût d'une exécution, tâches confiées comprises. */
+function totalCost(run: Run): number {
+  return childRuns(run.id).reduce((sum, child) => sum + totalCost(child), run.cost_usd);
+}
+
+function messageView(run: Run) {
+  return {
+    runId: run.id,
+    message: run.task,
+    status: run.status,
+    reply: run.result,
+    error: run.error,
+    startedAt: run.started_at,
+    endedAt: run.ended_at,
+    costUsd: totalCost(run),
+    activity: run.status === 'en_cours' ? activityOf(run.id) : [],
+    delegations: childRuns(run.id).map((child) => ({
+      runId: child.id,
+      agentId: child.agent_id,
+      agentName: agentName(child.agent_id),
+      status: child.status,
+    })),
+  };
+}
+
+export async function registerChatApi(app: FastifyInstance): Promise<void> {
+  const chatAgent = () => {
+    const agent = getAgent(CHAT_AGENT);
+    if (!agent?.def) throw httpError(404, `L'agent du chat (agents/${CHAT_AGENT}) est introuvable ou en erreur.`);
+    return { id: agent.id, name: agent.def.name };
+  };
+
+  app.get('/api/conversations', async () => listConversations());
+
+  app.get('/api/conversations/:id', async (req) => {
+    const { id } = Id.parse(req.params);
+    const conversation = getConversation(id);
+    if (!conversation) throw httpError(404, `Conversation n°${id} introuvable`);
+    const messages = conversationRuns(id).map(messageView);
+    return { conversation, agent: chatAgent(), messages, busy: messages.some((m) => m.status === 'en_cours') };
+  });
+
+  // Nouvelle conversation, avec son premier message.
+  app.post('/api/conversations', async (req) => {
+    const { message } = Message.parse(req.body);
+    const agent = chatAgent();
+    const conversation = createConversation(agent.id, message);
+    const { runId } = startRun(agent.id, { trigger: 'chat', task: message, conversationId: conversation.id });
+    return { id: conversation.id, runId };
+  });
+
+  app.post('/api/conversations/:id/messages', async (req) => {
+    const { id } = Id.parse(req.params);
+    const { message } = Message.parse(req.body);
+    const conversation = getConversation(id);
+    if (!conversation) throw httpError(404, `Conversation n°${id} introuvable`);
+    // Un message à la fois : le suivant part de l'historique enregistré à la fin de la réponse précédente.
+    if (conversationRuns(id).some((run) => run.status === 'en_cours')) throw httpError(409, 'Attends la fin de la réponse en cours.');
+    const { runId } = startRun(conversation.agent_id, { trigger: 'chat', task: message, conversationId: id });
+    return { runId };
+  });
+
+  app.delete('/api/conversations/:id', async (req) => {
+    deleteConversation(Id.parse(req.params).id);
+    return { ok: true };
+  });
+}

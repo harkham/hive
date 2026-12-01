@@ -21,13 +21,36 @@ export interface Run {
   cost_usd: number;
   started_at: string;
   ended_at: string | null;
+  /** Le message du chat dont vient cette exécution. */
+  conversation_id: number | null;
+  /** L'exécution qui a confié cette tâche (délégation d'un agent à un autre). */
+  parent_run_id: number | null;
 }
 
-export function insertRun(input: { agentId: string; trigger: Trigger; task: string; dryRun: boolean }): number {
+export function insertRun(input: {
+  agentId: string;
+  trigger: Trigger;
+  task: string;
+  dryRun: boolean;
+  conversationId?: number;
+  parentRunId?: number;
+}): number {
   const { lastInsertRowid } = db()
-    .prepare("INSERT INTO runs (agent_id, trigger, task, dry_run, status, started_at) VALUES (?, ?, ?, ?, 'en_cours', ?)")
-    .run(input.agentId, input.trigger, input.task, input.dryRun ? 1 : 0, now());
+    .prepare(
+      "INSERT INTO runs (agent_id, trigger, task, dry_run, status, started_at, conversation_id, parent_run_id) VALUES (?, ?, ?, ?, 'en_cours', ?, ?, ?)",
+    )
+    .run(input.agentId, input.trigger, input.task, input.dryRun ? 1 : 0, now(), input.conversationId ?? null, input.parentRunId ?? null);
   return Number(lastInsertRowid);
+}
+
+/** Les messages d'une conversation : une exécution par message envoyé, dans l'ordre. */
+export function conversationRuns(conversationId: number): Run[] {
+  return db().prepare('SELECT * FROM runs WHERE conversation_id = ? ORDER BY id').all(conversationId) as unknown as Run[];
+}
+
+/** Les tâches confiées à d'autres agents par une exécution. */
+export function childRuns(parentRunId: number): Run[] {
+  return db().prepare('SELECT * FROM runs WHERE parent_run_id = ? ORDER BY id').all(parentRunId) as unknown as Run[];
 }
 
 export function finishRun(id: number, status: RunStatus, result: string | null, error: string | null): void {

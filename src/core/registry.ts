@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { config } from '../config.ts';
-import type { AgentDef } from './types.ts';
+import type { AgentDef, AnyTool } from './types.ts';
 
 export interface LoadedAgent {
   id: string;
@@ -32,11 +32,8 @@ export async function loadAgents(): Promise<void> {
       const mod = (await import(pathToFileURL(file).href)) as { default?: AgentDef };
       const def = mod.default;
       if (!def || typeof def.run !== 'function') throw new Error('agent.ts doit faire « export default defineAgent({ ... }) ».');
-      const names = new Set<string>();
-      for (const tool of def.tools) {
-        if (names.has(tool.name)) throw new Error(`Outil en double : ${tool.name}`);
-        names.add(tool.name);
-      }
+      // Une liste fixe est vérifiée dès le chargement ; une fonction (liste qui change) l'est à chaque exécution.
+      if (Array.isArray(def.tools)) checkDuplicates(def.tools);
       agent.def = def;
     } catch (error) {
       agent.error = error instanceof Error ? (error.stack ?? error.message) : String(error);
@@ -45,6 +42,20 @@ export async function loadAgents(): Promise<void> {
     next.set(agent.id, agent);
   }
   agents = next;
+}
+
+function checkDuplicates(tools: AnyTool[]): AnyTool[] {
+  const names = new Set<string>();
+  for (const tool of tools) {
+    if (names.has(tool.name)) throw new Error(`Outil en double : ${tool.name}`);
+    names.add(tool.name);
+  }
+  return tools;
+}
+
+/** Les outils déclarés dans le agent.ts d'un agent (une liste, ou une fonction relue à chaque appel). */
+export function declaredTools(def: AgentDef): AnyTool[] {
+  return checkDuplicates(typeof def.tools === 'function' ? def.tools() : def.tools);
 }
 
 export function listAgents(): LoadedAgent[] {

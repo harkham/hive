@@ -4,6 +4,7 @@
 import type { AnyTool } from '../core/types.ts';
 import { carnetTools } from './carnet.ts';
 import { googleDriveTools, googleStatus } from './google-drive.ts';
+import { webTools } from './web.ts';
 
 export interface Pack {
   id: string;
@@ -21,6 +22,13 @@ export const packs: Pack[] = [
     description: 'Chercher, lire et écrire dans le carnet (la mémoire partagée avec toi).',
     tools: carnetTools,
     status: () => ({ ready: true }),
+  },
+  {
+    id: 'web',
+    name: 'Web',
+    description: 'Chercher sur le web et lire des pages. Exécuté par l’API Claude : 1 centime par recherche, plus les tokens lus.',
+    tools: webTools,
+    status: () => ({ ready: true, message: 'Exécuté par l’API Claude' }),
   },
   {
     id: 'google-drive',

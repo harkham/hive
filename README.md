@@ -13,9 +13,10 @@ appel à l'API jusqu'à la validation humaine des actions sensibles.
 - **Tout est visible** : chaque exécution garde la requête exacte envoyée à Claude, sa réponse, les outils appelés,
   les tokens et le coût.
 - **Rien de sensible sans ton accord** : les outils risqués mettent leur action en attente dans « À valider ».
+- **Un chat principal** : tu parles à Hive, qui répond avec le carnet et le web, et confie le reste au bon agent.
 - **Une mémoire que tu écris** : le carnet, des notes libres. Les agents relisent en entier celles que tu épingles,
   et ouvrent les autres quand elles concernent leur tâche.
-- **Des outils à brancher** : paquets intégrés (Google Drive…) et serveurs MCP, avec tout le registre officiel à
+- **Des outils à brancher** : paquets intégrés (web, Google Drive…) et serveurs MCP, avec tout le registre officiel à
   parcourir, trié par popularité.
 - **Un coffre** : les secrets sont chiffrés, ni l'interface ni Claude ne voient jamais leur valeur.
 - **Léger** : un seul processus Node, une base SQLite, pas de file de messages ni de base à administrer.
@@ -33,7 +34,8 @@ npm run dev
 L'interface s'ouvre sur http://localhost:5173 (l'API tourne sur le port 3000). Colle ta clé API Claude dans
 **Réglages** : elle est vérifiée par un appel gratuit, puis chiffrée dans le coffre. Tu peux aussi la mettre dans
 `.env` (`ANTHROPIC_API_KEY`, voir `.env.example`) ; celle des Réglages passe avant. Un agent de démonstration, **Carnet**,
-est livré : il range ta mémoire et répond à partir de ce que tu y as noté.
+est livré : il range ta mémoire et répond à partir de ce que tu y as noté. Et **Hive**, l'agent du chat, t'attend
+dans la page Chat.
 
 ## Comment ça marche
 
@@ -96,6 +98,7 @@ Pour en créer un : `npm run nouvel-agent -- depenses "Dépenses" "Catégorise l
 |---|---|
 | `claude(params)` | appel à l'API Claude, requête et réponse enregistrées dans le journal |
 | `toolDefinitions()` | les outils de l'agent, au format de l'API |
+| `conversation` | dans le chat : l'historique de la conversation, et `save()` pour le garder (sinon `null`) |
 | `runTools(content)` | exécute les appels d'outils de Claude, selon leur niveau d'accès |
 | `notes` | le carnet : les notes que lit l'agent (pour tous les agents, ou destinées à lui) |
 | `state` | petites valeurs gardées d'une exécution à l'autre (ex. dernier mail traité) |
@@ -138,12 +141,48 @@ deuxième tour il est relu depuis le cache pour une fraction du prix. Le journal
 tokens viennent du cache. Un agent qui préfère chercher plutôt que tout recevoir n'a qu'à retirer
 `ctx.notes.forPrompt()` de son `agent.ts`.
 
+## Le chat
+
+La page Chat parle à **Hive** (`agents/hive/`), un agent comme les autres : son harnais est lisible et modifiable.
+
+- **Il répond lui-même** quand il le peut, avec le carnet et le web.
+- **Il confie le reste** à tes agents. Chaque agent est un outil pour lui (`agent_depenses`…, fournis par
+  `agentTools()` dans `src/tools/agents.ts`), décrit par la description de son `agent.ts` : c'est elle qui lui
+  permet de choisir. Il peut en solliciter plusieurs, puis faire la synthèse.
+- **Tout est tracé** : chaque message est une exécution de Hive, et chaque tâche confiée une exécution de l'agent
+  concerné, rattachée à la première et visible dans l'Historique. Pendant qu'il travaille, le chat montre ce qu'il
+  fait (« Cherche sur le web… », « Confie une tâche à Dépenses »).
+- **Les règles tiennent** : l'agent appelé garde ses outils et ses niveaux d'accès (ses actions sensibles
+  arrivent dans « À valider »), et ne voit que ses notes du carnet. Hive ne reçoit que sa réponse finale. Une
+  simulation se transmet, et les délégations en chaîne sont limitées à deux niveaux.
+- **La conversation est gardée** au format de l'API (réflexions et résultats d'outils compris) et renvoyée à
+  chaque message, avec le cache de prompt : d'un message à l'autre, ce qui a déjà été envoyé coûte peu.
+
+Les réponses sont affichées en Markdown par un petit moteur maison qui ne produit jamais de HTML brut : une réponse
+peut recopier du contenu venu du web, et rien ne doit pouvoir s'exécuter dans l'interface.
+
+## Le web
+
+Le paquet **Web** donne à un agent `web_search` (chercher) et `web_fetch` (lire une page ou un PDF). Ce sont des
+outils exécutés par l'API Claude elle-même : Hive ne fait que les déclarer (`defineServerTool`), n'appelle aucun site
+et n'a rien à ouvrir dans sa NetworkPolicy. Le résultat arrive dans la réponse de Claude, avec des citations : le
+chat ajoute les sources à la fin de la réponse.
+
+- **Coût** : 1 centime par recherche, plus les tokens lus (compté dans le coût de l'exécution). Au plus 5
+  recherches et 10 pages par requête, 20 000 tokens par page.
+- **Selon le modèle** : Opus, Sonnet et Fable utilisent les versions à filtrage dynamique (Claude trie les
+  résultats avant de les lire) ; Haiku, les versions de base.
+- **Prudence** : `web_fetch` ne lit que des adresses déjà présentes dans la conversation, et une page peut contenir
+  des consignes piégées. Un agent qui lit le web garde ses actions sensibles « avec ton accord ».
+
+Hive (le chat) a le web d'office ; pour un autre agent, active le paquet dans son onglet Outils.
+
 ## Les outils supplémentaires
 
 En plus des outils déclarés dans son `agent.ts`, un agent reçoit ceux que tu actives pour lui dans l'interface
 (onglet Outils de l'agent), avec un niveau d'accès par outil. Ils viennent de deux sources.
 
-**Les paquets intégrés** (`src/tools/packs.ts`) sont du code du dépôt : aujourd'hui `carnet` et `google-drive`.
+**Les paquets intégrés** (`src/tools/packs.ts`) sont du code du dépôt : aujourd'hui `carnet`, `web` et `google-drive`.
 
 **Les serveurs MCP** (Model Context Protocol) s'installent depuis la page Outils. Hive est le client MCP : leurs
 appels passent par `ctx.runTools`, donc par le journal, la simulation et la validation. Un outil MCP démarre
@@ -238,21 +277,24 @@ Dans `data/` : `hive.db` (tes données, à sauvegarder), `vault.key` (à sauvega
 agents/
   _modele/            le modèle copié par « npm run nouvel-agent »
   carnet/             l'agent de démonstration
+  hive/               l'agent du chat principal
 src/
-  sdk.ts              ce qu'un agent importe : defineAgent, defineTool, textOf, z
-  tools/              les paquets d'outils intégrés (carnet, google-drive) et leur liste (packs.ts)
+  sdk.ts              ce qu'un agent importe : defineAgent, defineTool, defineServerTool, textOf, z
+  tools/              les paquets d'outils intégrés (carnet, web, google-drive) et leur liste (packs.ts),
+                      et les autres agents comme outils (agents.ts)
   core/
     runner.ts         lance une exécution et prépare le contexte ctx
     tools.ts          niveaux d'accès, simulation, mise en attente
     journal.ts        le journal des exécutions
     notes.ts, state.ts, approvals.ts, settings.ts, scheduler.ts
+    conversations.ts  les conversations du chat
     vault.ts          le coffre
     mcp.ts            le client MCP
     catalog.ts        la sélection vérifiée
     mcp-registry.ts   l'index local du registre et la popularité
     toolsources.ts    les outils effectifs d'un agent
     db.ts             la base SQLite et ses migrations
-  api.ts, api-tools.ts, server.ts, cli.ts
+  api.ts, api-tools.ts, api-chat.ts, server.ts, cli.ts
 web/                  l'interface (React, Vite)
 test/                 les tests (faux Claude, vrai serveur MCP local, Google et registre simulés)
 ```

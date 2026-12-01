@@ -10,6 +10,7 @@ export type EventType =
   | 'appel_outil'
   | 'resultat_outil'
   | 'validation'
+  | 'sous_execution' // tâche confiée à un autre agent (data.runId : son exécution)
   | 'erreur'
   | 'fin';
 

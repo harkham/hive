@@ -15,7 +15,11 @@ export interface Usage {
   output_tokens: number;
   cache_read_input_tokens?: number | null;
   cache_creation_input_tokens?: number | null;
+  server_tool_use?: { web_search_requests?: number | null } | null;
 }
+
+/** Recherche web : 10 $ les 1 000 (la lecture de page, elle, ne coûte que ses tokens). */
+const WEB_SEARCH_USD = 0.01;
 
 export function costUsd(model: string, usage: Usage): number {
   const price = PRICES[model] ?? PRICES['claude-opus-5-5']!;
@@ -26,6 +30,7 @@ export function costUsd(model: string, usage: Usage): number {
       usage.output_tokens * price.output +
       cacheRead * price.cacheRead +
       cacheWrite * price.input * 1.25) /
-    1_000_000
+      1_000_000 +
+    (usage.server_tool_use?.web_search_requests ?? 0) * WEB_SEARCH_USD
   );
 }

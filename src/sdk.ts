@@ -1,6 +1,6 @@
 // Tout ce dont un agent (agents/<id>/agent.ts) ou un outil (src/tools/*.ts) a besoin, au même endroit.
-import type { AgentDef, BetaMessage, ToolDef } from './core/types.ts';
-import type { z as zod } from 'zod';
+import type { AgentDef, AnyTool, BetaMessage, BetaToolUnion, ToolDef } from './core/types.ts';
+import { z } from 'zod';
 
 export { z } from 'zod';
 export type {
@@ -11,6 +11,8 @@ export type {
   BetaMessageParam,
   BetaTextBlockParam,
   BetaTool,
+  BetaToolUnion,
+  ConversationApi,
   BetaToolResultBlockParam,
   ClaudeParams,
   Effort,
@@ -20,12 +22,40 @@ export type {
 
 export const defineAgent = (def: AgentDef): AgentDef => def;
 
-export const defineTool = <S extends zod.ZodObject>(def: ToolDef<S>): ToolDef<S> => def;
+export const defineTool = <S extends z.ZodObject>(def: ToolDef<S>): ToolDef<S> => def;
 
-/** Le texte d'une réponse de Claude (les blocs « text » mis bout à bout). */
+/**
+ * Un outil exécuté par l'API Claude elle-même (recherche web, lecture de page) : Hive ne fait que le déclarer,
+ * la définition pouvant dépendre du modèle. Le résultat arrive directement dans la réponse de Claude.
+ */
+export function defineServerTool(def: { name: string; description: string; definition: (model: string) => BetaToolUnion }): AnyTool {
+  return {
+    name: def.name,
+    description: def.description,
+    input: z.object({}),
+    access: 'lecture',
+    server: def.definition,
+    run: () => {
+      throw new Error(`${def.name} est exécuté par l'API Claude, pas par Hive.`);
+    },
+  };
+}
+
+/**
+ * Le texte d'une réponse de Claude. Des blocs « text » qui se suivent sont les morceaux d'un même texte (l'API le
+ * découpe autour des citations) : ils sont recollés tels quels. Un texte séparé par autre chose (une recherche web…)
+ * commence un nouveau paragraphe.
+ */
 export function textOf(message: BetaMessage): string {
-  return message.content
-    .flatMap((block) => (block.type === 'text' ? [block.text] : []))
-    .join('\n')
-    .trim();
+  let text = '';
+  let previousWasText = false;
+  for (const block of message.content) {
+    if (block.type === 'text') {
+      text += !previousWasText && text ? `\n\n${block.text}` : block.text;
+      previousWasText = true;
+    } else {
+      previousWasText = false;
+    }
+  }
+  return text.trim();
 }

@@ -2,7 +2,7 @@
 
 État au 1er décembre 2026 : la plateforme tourne en local et sur https://hive.fabienjegu.fr (privé), avec un agent de démonstration (`carnet`), un coffre
 pour les secrets, des outils extensibles (paquets intégrés + serveurs MCP, catalogue) et Google Drive.
-Tests : `npm test` (15 tests : faux Claude, vrai serveur MCP local, Google simulé, registre simulé) et
+Tests : `npm test` (18 tests : faux Claude, vrai serveur MCP local, Google simulé, registre simulé) et
 `npm run typecheck` passent. Le catalogue permet de parcourir tout le registre officiel MCP, trié par popularité.
 
 ## Pas encore vérifié
@@ -15,6 +15,10 @@ Tests : `npm test` (15 tests : faux Claude, vrai serveur MCP local, Google simul
       journal doit afficher « dont N depuis le cache ».
       Si un paramètre est refusé, corriger `agents/_modele/agent.ts` et `agents/carnet/agent.ts`.
 - [ ] Tester une demande « à valider » de bout en bout avec le vrai modèle (ex. « range le carnet » avec un doublon).
+- [ ] **Chat et web avec le vrai modèle** (testés avec un faux Claude seulement) : une question d'actualité (recherche
+      web, sources en fin de réponse), une question pour l'agent Carnet (tâche confiée, visible dans l'Historique),
+      puis un deuxième message dans la même conversation (historique renvoyé, cache relu). Vérifier aussi qu'une
+      réponse avec `pause_turn` (longue recherche) se termine bien.
 - [ ] Interface vérifiée seulement sur des captures (Chrome sans interface, 500 px de large minimum) : regarder sur
       un vrai téléphone.
 - [ ] Tarifs de `src/core/cost.ts` : estimation à recouper avec la facture sur platform.claude.com.
@@ -65,7 +69,12 @@ le lobby (sans session : redirection vers la connexion, API comprise), certifica
       l'exécution suivante.
 - [ ] **Purge du journal** : chaque tour enregistre la requête complète dans `run_events`, qui va grossir. Ajouter
       une durée de conservation.
-- [ ] Suivi en direct par SSE au lieu d'interroger le serveur chaque seconde (page d'une exécution).
+- [ ] Suivi en direct par SSE au lieu d'interroger le serveur chaque seconde (page d'une exécution, chat), et
+      réponse du chat affichée au fil de l'eau (streaming).
+- [ ] Chat : les longues conversations renvoient tout leur historique à chaque message (résultats de recherche
+      compris). Au-delà d'une certaine taille : compaction (résumé côté API) ou nouvelle conversation proposée.
+- [ ] Chat : accepter ou refuser directement dans la conversation les actions qu'un agent a mises « À valider ».
+- [ ] Chat : renommer une conversation ; faire du chat la page d'accueil si c'est ce qui sert le plus.
 - [ ] Carnet : si un jour il compte des centaines de notes, une recherche par le sens (embeddings Voyage + Qdrant,
       comme le chat du lobby) à la place de la recherche par mot-clé de `carnet_chercher`.
 - [ ] Plafond de coût par agent ou par mois.

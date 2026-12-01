@@ -73,6 +73,8 @@ export const TRIGGER_LABEL: Record<string, string> = {
   planifie: 'Planification',
   cli: 'Terminal',
   test: 'Test',
+  chat: 'Chat',
+  agent: 'Autre agent',
 };
 export const tokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)} k` : String(n));
 
@@ -152,6 +154,9 @@ const ICONS = {
   external: 'M14 4.5h5.5V10 M19.5 4.5 11 13 M17 13.5v5a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 4 18.5v-10A1.5 1.5 0 0 1 5.5 7h5',
   stop: 'M7 7h10v10H7z',
   pin: 'M9 3.5h6 M10 3.5v5.5L7 12.5h10L14 9V3.5 M12 12.5v8',
+  chat: 'M12 3.2 19.6 7.6v8.8L12 20.8l-2.2-1.3L6 21.2v-3.5L4.4 16.4V7.6z M8.5 10.5h7 M8.5 13.5h4.5',
+  send: 'M4.5 12h13 M12.5 6.5 18 12l-5.5 5.5',
+  web: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z M3.5 12h17 M12 3.5c2.4 2.3 3.5 5.2 3.5 8.5s-1.1 6.2-3.5 8.5c-2.4-2.3-3.5-5.2-3.5-8.5s1.1-6.2 3.5-8.5z',
 } as const;
 
 export function Icon({ name, size = 18 }: { name: keyof typeof ICONS; size?: number }) {

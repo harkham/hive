@@ -138,6 +138,24 @@ const migrations: string[] = [
   INSERT INTO note_agents (note_id, agent_id) SELECT id, scope FROM notes WHERE scope <> 'global';
   UPDATE notes SET scope = 'agents' WHERE scope <> 'global';
   `,
+  `
+  -- Le chat : une conversation avec un agent (le chat principal, « hive »). history garde les messages au format de
+  -- l'API (réflexions et résultats d'outils compris) : l'agent les reçoit tels quels au message suivant.
+  CREATE TABLE conversations (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id   TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    history    TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  -- Chaque message du chat est une exécution de l'agent. Une tâche confiée à un autre agent aussi : elle est
+  -- rattachée à l'exécution qui l'a demandée.
+  ALTER TABLE runs ADD COLUMN conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL;
+  ALTER TABLE runs ADD COLUMN parent_run_id INTEGER REFERENCES runs(id) ON DELETE SET NULL;
+  CREATE INDEX runs_conversation ON runs(conversation_id, id);
+  CREATE INDEX runs_parent ON runs(parent_run_id);
+  `,
 ];
 
 let database: DatabaseSync | undefined;

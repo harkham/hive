@@ -1,0 +1,258 @@
+// Le chat principal : tu parles à Hive (agents/hive), qui répond avec le carnet et le web et confie le reste à tes
+// agents. Chaque message est une exécution (lien « Journal ») ; les tâches confiées apparaissent sous la réponse.
+import { useEffect, useRef, useState } from 'react';
+import { api, chatApi, type ChatMessage, type ConversationDetail, type Overview } from '../api';
+import { Markdown } from '../markdown';
+import { ago, duration, ErrorBox, go, HexGlyph, Icon, Logo, useData, usd } from '../lib';
+
+export function ChatPage({ id, overview }: { id?: number; overview?: Overview }) {
+  const { data: conversations, reload: reloadList } = useData(chatApi.conversations, [id]);
+  const [detail, setDetail] = useState<ConversationDetail>();
+  const [error, setError] = useState<string>();
+  // Recharge la conversation tout de suite (après l'envoi d'un message), sans attendre le prochain passage.
+  const refresh = useRef<() => void>(undefined);
+
+  // Charge la conversation, puis la suit chaque seconde tant que Hive travaille.
+  useEffect(() => {
+    setDetail(undefined);
+    setError(undefined);
+    if (id === undefined) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = async () => {
+      try {
+        const next = await chatApi.conversation(id);
+        if (stopped) return;
+        setDetail(next);
+        setError(undefined);
+        if (next.busy) timer = setTimeout(load, 1000);
+        else void reloadList();
+      } catch (e) {
+        if (!stopped) setError(e instanceof Error ? e.message : String(e));
+      }
+    };
+    void load();
+    refresh.current = () => {
+      clearTimeout(timer);
+      void load();
+    };
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [id]);
+
+  async function send(message: string) {
+    if (id === undefined) {
+      const started = await chatApi.start(message);
+      go(`/chat/${started.id}`);
+    } else {
+      await chatApi.send(id, message);
+      refresh.current?.();
+    }
+  }
+
+  async function remove() {
+    if (id === undefined) return;
+    await chatApi.remove(id);
+    go('/chat');
+  }
+
+  const busy = detail?.busy ?? false;
+
+  return (
+    <>
+      <header className="page-head hex-field">
+        <div>
+          <h1>Chat</h1>
+          <p className="lead">Pose une question ou confie une tâche. Hive répond avec le carnet et le web, et passe la main à tes agents quand il le faut.</p>
+        </div>
+        {id !== undefined && (
+          <a className="button primary" href="#/chat">
+            <Icon name="plus" size={16} />
+            Nouvelle conversation
+          </a>
+        )}
+      </header>
+
+      <div className="chat">
+        <nav className="chat-list" aria-label="Conversations">
+          {(conversations ?? []).map((c) => (
+            <a key={c.id} href={`#/chat/${c.id}`} className={c.id === id ? 'active' : ''} aria-current={c.id === id ? 'page' : undefined}>
+              <span className="chat-list-title">{c.title}</span>
+              <span className="chat-list-when">{ago(c.updated_at)}</span>
+            </a>
+          ))}
+          {conversations?.length === 0 && <p className="muted small">Tes conversations apparaîtront ici.</p>}
+        </nav>
+
+        <section className="chat-thread" aria-live="polite">
+          {id === undefined ? <Welcome /> : detail ? <Thread detail={detail} onDelete={remove} /> : null}
+          <ErrorBox message={error} />
+          {overview?.apiKey === 'aucune' && (
+            <a className="attention" href="#/reglages">
+              <Icon name="key" />
+              <span>Ajoute ta clé API Claude pour que Hive puisse répondre</span>
+              <span className="attention-cta">Réglages</span>
+            </a>
+          )}
+          <Composer busy={busy} onSend={send} autoFocus key={id ?? 'nouvelle'} />
+        </section>
+      </div>
+    </>
+  );
+}
+
+/** Une nouvelle conversation : à qui Hive peut confier des tâches. */
+function Welcome() {
+  const { data: agents } = useData(api.agents, []);
+  const others = (agents ?? []).filter((a) => a.id !== 'hive' && !a.error);
+  return (
+    <div className="chat-welcome">
+      <Logo size={34} />
+      <h2>Nouvelle conversation</h2>
+      <p>Hive cherche sur le web et dans le carnet. Pour le reste, il confie la tâche à l’agent qui convient :</p>
+      {others.length > 0 ? (
+        <ul className="chat-agents">
+          {others.map((a) => (
+            <li key={a.id}>
+              <strong>{a.name}</strong>
+              <span>{a.description}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">Aucun autre agent pour l’instant : Hive répond seul.</p>
+      )}
+    </div>
+  );
+}
+
+function Thread({ detail, onDelete }: { detail: ConversationDetail; onDelete: () => void }) {
+  const end = useRef<HTMLDivElement>(null);
+  const [confirming, setConfirming] = useState(false);
+  const last = detail.messages.at(-1);
+  // Descend en bas à chaque nouveau message, nouvelle étape ou réponse.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+  }, [detail.messages.length, last?.activity.length, last?.status]);
+
+  return (
+    <>
+      <div className="chat-thread-head">
+        <h2>{detail.conversation.title}</h2>
+        <button className={confirming ? 'danger' : 'ghost'} onClick={() => (confirming ? onDelete() : setConfirming(true))} onBlur={() => setConfirming(false)}>
+          {confirming ? 'Confirmer la suppression' : 'Supprimer'}
+        </button>
+      </div>
+      <ol className="chat-messages">
+        {detail.messages.map((m) => (
+          <Exchange key={m.runId} message={m} agentName={detail.agent.name} />
+        ))}
+      </ol>
+      <div ref={end} />
+    </>
+  );
+}
+
+function Exchange({ message: m, agentName }: { message: ChatMessage; agentName: string }) {
+  const working = m.status === 'en_cours';
+  return (
+    <li className="exchange">
+      <div className="chat-you">{m.message}</div>
+      <div className={`chat-reply ${m.status}`}>
+        <div className="chat-reply-who">
+          <HexGlyph state={working ? 'running' : m.status === 'erreur' ? 'error' : 'scheduled'} size={16} />
+          <span>{agentName}</span>
+        </div>
+        {working && (
+          <ul className="chat-activity">
+            {m.activity.length === 0 && <li>Réfléchit…</li>}
+            {m.activity.map((step, i) => (
+              <li key={i} className={i === m.activity.length - 1 ? 'current' : ''}>
+                {step}
+              </li>
+            ))}
+          </ul>
+        )}
+        {m.reply && <Markdown text={m.reply} />}
+        {m.status === 'termine' && !m.reply && <p className="muted">(Terminé, sans réponse écrite.)</p>}
+        {m.error && (
+          <p className="chat-error">
+            {m.status === 'annule' ? 'Arrêté.' : m.status === 'interrompu' ? 'Interrompu par un redémarrage du serveur.' : m.error} Tu peux renvoyer ton
+            message.
+          </p>
+        )}
+        <div className="chat-meta">
+          {m.delegations.map((d) => (
+            <a key={d.runId} className="badge claude" href={`#/runs/${d.runId}`} title="Voir le journal de cette tâche">
+              {d.status === 'en_cours' ? `${d.agentName} travaille…` : `Confiée à ${d.agentName}`}
+            </a>
+          ))}
+          <a href={`#/runs/${m.runId}`}>Journal</a>
+          {!working && <span>{duration(m.startedAt, m.endedAt)}</span>}
+          {m.costUsd > 0 && <span>{usd(m.costUsd)}</span>}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function Composer({ busy, onSend, autoFocus }: { busy: boolean; onSend: (message: string) => Promise<void>; autoFocus?: boolean }) {
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string>();
+  const area = useRef<HTMLTextAreaElement>(null);
+
+  // La zone grandit avec le texte, jusqu'à une dizaine de lignes.
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+  }, [text]);
+
+  const disabled = busy || sending;
+  async function submit() {
+    const message = text.trim();
+    if (!message || disabled) return;
+    setSending(true);
+    try {
+      await onSend(message);
+      setText('');
+      setError(undefined);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSending(false);
+      area.current?.focus();
+    }
+  }
+
+  return (
+    <div className="chat-composer">
+      <ErrorBox message={error} />
+      <div className="chat-composer-box">
+        <textarea
+          ref={area}
+          rows={1}
+          value={text}
+          autoFocus={autoFocus}
+          placeholder={busy ? 'Hive répond…' : 'Écris à Hive'}
+          aria-label="Ton message"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void submit();
+            }
+          }}
+        />
+        <button className="primary" onClick={submit} disabled={disabled || !text.trim()} aria-label="Envoyer">
+          <Icon name="send" size={18} />
+        </button>
+      </div>
+      <p className="chat-composer-hint">Entrée pour envoyer, Maj + Entrée pour aller à la ligne.</p>
+    </div>
+  );
+}

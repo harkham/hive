@@ -43,6 +43,14 @@ export const curated: CatalogEntry[] = [
     verified: true,
   },
   {
+    id: 'web',
+    name: 'Web',
+    description: 'Chercher sur le web et lire des pages, sans rien installer : c’est l’API Claude qui s’en charge (1 centime par recherche).',
+    publisher: 'Anthropic',
+    kind: 'integre',
+    verified: true,
+  },
+  {
     id: 'google-drive',
     name: 'Google Drive',
     description: 'Chercher et lire tes fichiers Drive, créer des Google Docs. Sans intermédiaire : ton propre accès OAuth Google.',

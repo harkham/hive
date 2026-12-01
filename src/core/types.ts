@@ -9,10 +9,12 @@ export type BetaContentBlock = Anthropic.Beta.Messages.BetaContentBlock;
 export type BetaTool = Anthropic.Beta.Messages.BetaTool;
 export type BetaToolResultBlockParam = Anthropic.Beta.Messages.BetaToolResultBlockParam;
 export type BetaTextBlockParam = Anthropic.Beta.Messages.BetaTextBlockParam;
+/** Une définition d'outil pour l'API : outil à nous (BetaTool) ou outil exécuté par l'API elle-même (web_search…). */
+export type BetaToolUnion = Anthropic.Beta.Messages.BetaToolUnion;
 export type ClaudeParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-export type Trigger = 'manuel' | 'planifie' | 'cli' | 'test';
+export type Trigger = 'manuel' | 'planifie' | 'cli' | 'test' | 'chat' | 'agent';
 
 /**
  * Niveau d'accès d'un outil, appliqué par ctx.runTools :
@@ -26,9 +28,16 @@ export type ToolAccess = 'lecture' | 'ecriture' | 'validation';
 export interface ToolContext {
   agentId: string;
   runId: number | null;
+  /** Simulation : rien n'est modifié (se transmet aux agents à qui on confie une tâche). */
+  dryRun: boolean;
   notes: NotesApi;
   state: StateApi;
   log(message: string, data?: unknown): void;
+  /**
+   * Confie une tâche à un autre agent : une exécution normale de cet agent, rattachée à celle-ci, dont on attend la fin.
+   * Absent quand l'outil tourne après une validation (plus d'exécution en cours à laquelle rattacher la tâche).
+   */
+  delegate?(agentId: string, task: string): Promise<{ id: number; status: string; result: string | null; error: string | null }>;
 }
 
 export interface ToolDef<S extends z.ZodObject = z.ZodObject> {
@@ -43,6 +52,11 @@ export interface ToolDef<S extends z.ZodObject = z.ZodObject> {
   run(input: z.infer<S>, ctx: ToolContext): unknown | Promise<unknown>;
   /** Facultatif : une phrase qui décrit l'appel, affichée dans « À valider » (ex. « Supprimer la note n°3 "Courses" »). */
   preview?(input: z.infer<S>, ctx: ToolContext): string;
+  /**
+   * Outil exécuté par l'API Claude elle-même (recherche web…) : sa définition pour un modèle donné.
+   * Hive se contente de le déclarer ; run() n'est jamais appelé (voir defineServerTool).
+   */
+  server?(model: string): BetaToolUnion;
 }
 export type AnyTool = ToolDef<any>;
 
@@ -57,7 +71,11 @@ export interface AgentSettings {
 export interface AgentDef {
   name: string;
   description: string;
-  tools: AnyTool[];
+  /**
+   * Les outils déclarés dans le code. Une fonction est relue à chaque exécution : utile pour une liste qui change,
+   * comme les autres agents (agentTools).
+   */
+  tools: AnyTool[] | (() => AnyTool[]);
   /** Valeurs de départ ; l'interface (Réglages) peut les remplacer. */
   defaults: { model: string; effort: Effort; task: string; schedule?: string | null };
   /** Le harnais. Ce qu'il renvoie devient le résultat de l'exécution. */
@@ -110,8 +128,19 @@ export interface AgentContext extends ToolContext {
   instructions(): string;
   /** Appel à Claude (client.beta.messages.create), avec la requête et la réponse enregistrées dans le journal. */
   claude(params: ClaudeParams): Promise<BetaMessage>;
-  /** Les outils de l'agent au format attendu par l'API. */
-  toolDefinitions(): BetaTool[];
+  /** Les outils de l'agent au format attendu par l'API (pour le modèle des réglages, ou celui donné). */
+  toolDefinitions(model?: string): BetaToolUnion[];
+  /** La conversation du chat dont vient la tâche, ou null hors du chat. */
+  conversation: ConversationApi | null;
   /** Exécute les blocs tool_use d'une réponse et renvoie les tool_result à renvoyer à Claude. */
   runTools(content: BetaContentBlock[]): Promise<BetaToolResultBlockParam[]>;
+}
+
+/** Une conversation du chat, vue par le harnais. */
+export interface ConversationApi {
+  id: number;
+  /** Les messages échangés jusqu'ici, au format de l'API (réflexions et résultats d'outils compris). */
+  history: BetaMessageParam[];
+  /** Remplace l'historique : à appeler à la fin d'une réponse réussie, avec tous les messages. */
+  save(messages: BetaMessageParam[]): void;
 }

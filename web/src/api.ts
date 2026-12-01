@@ -27,6 +27,8 @@ export interface Run {
   cost_usd: number;
   started_at: string;
   ended_at: string | null;
+  conversation_id: number | null;
+  parent_run_id: number | null;
 }
 
 export interface AgentSummary {
@@ -270,4 +272,41 @@ export const settingsApi = {
   saveApiKey: (apiKey: string) => request<ApiKeyStatus>('PUT', '/api/settings/anthropic', { apiKey }),
   deleteApiKey: () => request<ApiKeyStatus>('DELETE', '/api/settings/anthropic'),
   testApiKey: () => request<{ ok: boolean }>('POST', '/api/settings/anthropic/test'),
+};
+
+// ---- Chat
+export interface Conversation {
+  id: number;
+  agent_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+/** Un message du chat : ce que tu as écrit, et la réponse de l'agent (une exécution). */
+export interface ChatMessage {
+  runId: number;
+  message: string;
+  status: RunStatus;
+  reply: string | null;
+  error: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  /** Tâches confiées comprises. */
+  costUsd: number;
+  /** Ce qu'il fait, pendant qu'il travaille. */
+  activity: string[];
+  delegations: Array<{ runId: number; agentId: string; agentName: string; status: RunStatus }>;
+}
+export interface ConversationDetail {
+  conversation: Conversation;
+  agent: { id: string; name: string };
+  messages: ChatMessage[];
+  busy: boolean;
+}
+export const chatApi = {
+  conversations: () => request<Conversation[]>('GET', '/api/conversations'),
+  conversation: (id: number) => request<ConversationDetail>('GET', `/api/conversations/${id}`),
+  start: (message: string) => request<{ id: number; runId: number }>('POST', '/api/conversations', { message }),
+  send: (id: number, message: string) => request<{ runId: number }>('POST', `/api/conversations/${id}/messages`, { message }),
+  remove: (id: number) => request<{ ok: boolean }>('DELETE', `/api/conversations/${id}`),
 };

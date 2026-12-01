@@ -3,6 +3,7 @@ import { Icon, Logo, useData, useRoute, useTheme } from './lib';
 import { AgentPage } from './pages/Agent';
 import { AgentsPage } from './pages/Agents';
 import { ApprovalsPage } from './pages/Approvals';
+import { ChatPage } from './pages/Chat';
 import { HistoryPage } from './pages/History';
 import { NotesPage } from './pages/Notes';
 import { RunPage } from './pages/Run';
@@ -16,6 +17,7 @@ export function App() {
   const [section, param, sub] = route;
 
   const nav = [
+    { href: '#/chat', label: 'Chat', icon: 'chat', active: section === 'chat' },
     { href: '#/', label: 'Agents', icon: 'agents', active: !section || section === 'agents' },
     { href: '#/validations', label: 'À valider', icon: 'approve', active: section === 'validations', count: overview?.pendingApprovals },
     { href: '#/carnet', label: 'Carnet', icon: 'notes', active: section === 'carnet' },
@@ -29,6 +31,7 @@ export function App() {
   else if (section === 'runs' && param) page = <RunPage id={Number(param)} />;
   else if (section === 'validations') page = <ApprovalsPage onChange={reload} />;
   else if (section === 'carnet') page = <NotesPage />;
+  else if (section === 'chat') page = <ChatPage id={param ? Number(param) : undefined} overview={overview} />;
   else if (section === 'outils') page = <ToolsPage param={param} message={sub} />;
   else if (section === 'historique') page = <HistoryPage />;
   else if (section === 'reglages') page = <SettingsPage onChange={reload} />;

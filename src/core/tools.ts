@@ -2,7 +2,10 @@
 import { z } from 'zod';
 import { createApproval } from './approvals.ts';
 import { recordEvent } from './journal.ts';
-import type { AnyTool, BetaContentBlock, BetaTool, BetaToolResultBlockParam, ToolContext } from './types.ts';
+import type { AnyTool, BetaContentBlock, BetaToolResultBlockParam, BetaToolUnion, ToolContext } from './types.ts';
+
+/** Modèle utilisé pour afficher la définition d'un outil serveur quand aucun modèle n'est précisé (interface). */
+const DISPLAY_MODEL = 'claude-opus-5-5';
 
 const ACCESS_NOTE: Record<AnyTool['access'], string> = {
   lecture: '',
@@ -11,12 +14,14 @@ const ACCESS_NOTE: Record<AnyTool['access'], string> = {
     "\n\nCet outil demande la validation de l'utilisateur : l'appel n'est pas exécuté tout de suite, il est mis en attente jusqu'à sa décision.",
 };
 
-export function toToolDefinition(tool: AnyTool): BetaTool {
+export function toToolDefinition(tool: AnyTool, model: string = DISPLAY_MODEL): BetaToolUnion {
+  // Outil exécuté par l'API (recherche web…) : on envoie sa définition telle quelle.
+  if (tool.server) return tool.server(model);
   const { $schema: _ignored, ...schema } = (tool.jsonSchema ?? z.toJSONSchema(tool.input)) as Record<string, unknown>;
   return {
     name: tool.name,
     description: tool.description + ACCESS_NOTE[tool.access],
-    input_schema: withoutSafeIntBounds(schema) as BetaTool['input_schema'],
+    input_schema: withoutSafeIntBounds(schema) as { type: 'object' },
   };
 }
 
@@ -47,6 +52,7 @@ interface ExecuteOptions {
 export async function executeToolCalls(content: BetaContentBlock[], options: ExecuteOptions): Promise<BetaToolResultBlockParam[]> {
   const results: BetaToolResultBlockParam[] = [];
   for (const block of content) {
+    // Seuls les outils à nous : les outils serveur (server_tool_use) ont déjà été exécutés par l'API.
     if (block.type !== 'tool_use') continue;
     options.signal.throwIfAborted();
     recordEvent(options.runId, 'appel_outil', block.name, { id: block.id, input: block.input });

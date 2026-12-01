@@ -4,6 +4,7 @@ import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { ZodError, z } from 'zod';
 import { registerApi } from './api.ts';
+import { registerChatApi } from './api-chat.ts';
 import { registerToolsApi } from './api-tools.ts';
 import { config } from './config.ts';
 import { db } from './core/db.ts';
@@ -33,6 +34,7 @@ app.setErrorHandler((error, _req, reply) => {
 
 await registerApi(app);
 await registerToolsApi(app);
+await registerChatApi(app);
 
 // En production, le serveur sert aussi l'interface construite (npm run build). En local, c'est Vite (port 5173).
 if (fs.existsSync(config.webDist)) {

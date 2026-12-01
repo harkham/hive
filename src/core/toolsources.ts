@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { getPack, packs } from '../tools/packs.ts';
 import { db } from './db.ts';
 import { callMcpTool, getMcpServer, listMcpServers, type McpServer, type McpTool } from './mcp.ts';
-import type { ReadyAgent } from './registry.ts';
+import { declaredTools, type ReadyAgent } from './registry.ts';
 import { toToolDefinition } from './tools.ts';
 import type { AnyTool, ToolAccess } from './types.ts';
 
@@ -64,7 +64,8 @@ export function listSources(): ToolSource[] {
           key: `pack:${pack.id}:${tool.name}`,
           name: tool.name,
           description: tool.description,
-          inputSchema: def.input_schema,
+          // Un outil serveur (web) n'a pas de schéma : c'est l'API qui le définit.
+          inputSchema: 'input_schema' in def ? def.input_schema : null,
           defaultAccess: tool.access,
         };
       }),
@@ -136,7 +137,7 @@ function buildTool(key: string, access: ToolAccess): AnyTool | undefined {
 
 /** Tous les outils d'un agent pour une exécution : ceux du code d'abord, puis ceux activés dans l'interface. */
 export function resolveAgentTools(agent: ReadyAgent): AnyTool[] {
-  const tools = [...agent.def.tools];
+  const tools = [...declaredTools(agent.def)];
   const names = new Set(tools.map((t) => t.name));
   for (const setting of getAgentToolSettings(agent.id)) {
     const tool = buildTool(setting.tool_key, setting.access);

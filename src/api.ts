@@ -8,7 +8,7 @@ import { countPendingApprovals, listApprovals, type Approval } from './core/appr
 import { MODELS } from './core/cost.ts';
 import { listEvents } from './core/journal.ts';
 import { createNote, deleteNote, getNote, listNotes, updateNote } from './core/notes.ts';
-import { agentFilePath, agentFiles, getAgent, getReadyAgent, listAgents, type LoadedAgent, type ReadyAgent } from './core/registry.ts';
+import { agentFilePath, agentFiles, declaredTools, getAgent, getReadyAgent, listAgents, type LoadedAgent, type ReadyAgent } from './core/registry.ts';
 import { acceptApproval, cancelRun, isAgentRunning, rejectApproval, startRun } from './core/runner.ts';
 import { getRun, lastRun, listRuns, stats } from './core/runs.ts';
 import { nextRunOf, previewSchedule, refreshSchedules } from './core/scheduler.ts';
@@ -66,7 +66,7 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     return {
       ...summary(agent),
       files: agentFiles(agent),
-      tools: agent.def?.tools.map((tool) => ({ ...toToolDefinition(tool), access: tool.access })) ?? [],
+      tools: agent.def ? declaredTools(agent.def).map((tool) => ({ ...toToolDefinition(tool), access: tool.access })) : [],
       state: listState(id),
     };
   });

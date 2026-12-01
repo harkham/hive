@@ -5,9 +5,10 @@ import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { anthropicClient } from './anthropic.ts';
 import { decideApproval, getApproval } from './approvals.ts';
+import { conversationFor, touchConversation } from './conversations.ts';
 import { recordEvent } from './journal.ts';
 import { notesFor } from './notes.ts';
-import { getReadyAgent } from './registry.ts';
+import { getAgent, getReadyAgent } from './registry.ts';
 import { addUsage, finishRun, getRun, insertRun, type Run } from './runs.ts';
 import { getSettings } from './settings.ts';
 import { stateFor } from './state.ts';
@@ -32,7 +33,16 @@ export interface StartOptions {
   /** Simulation : les outils d'écriture et à valider ne sont pas exécutés. */
   dryRun?: boolean;
   claudeCall?: ClaudeCall;
+  /** Le message vient du chat : l'agent reçoit la conversation (ctx.conversation). */
+  conversationId?: number;
+  /** Tâche confiée par une autre exécution (délégation). */
+  parentRunId?: number;
+  /** Nombre de délégations en chaîne jusqu'ici (0 pour une exécution lancée par toi). */
+  depth?: number;
 }
+
+/** Au-delà, un agent ne peut plus confier de tâche : évite qu'ils se renvoient la balle sans fin. */
+const MAX_DELEGATION_DEPTH = 2;
 
 export function startRun(agentId: string, options: StartOptions): { runId: number; done: Promise<Run> } {
   const agent = getReadyAgent(agentId);
@@ -41,7 +51,17 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
   const tools = resolveAgentTools(agent);
   const task = options.task?.trim() || settings.task;
   const dryRun = options.dryRun ?? false;
-  const runId = insertRun({ agentId, trigger: options.trigger, task, dryRun });
+  const depth = options.depth ?? 0;
+  // Lue avant l'insertion : une conversation inconnue arrête tout de suite, sans exécution fantôme.
+  const conversation = options.conversationId !== undefined ? conversationFor(options.conversationId) : null;
+  const runId = insertRun({
+    agentId,
+    trigger: options.trigger,
+    task,
+    dryRun,
+    conversationId: options.conversationId,
+    parentRunId: options.parentRunId,
+  });
   const controller = new AbortController();
   running.set(runId, { agentId, controller });
 
@@ -49,9 +69,33 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
   const toolContext: ToolContext = {
     agentId,
     runId,
+    dryRun,
     notes: notesFor(agentId),
     state: stateFor(agentId),
     log: (message, data) => recordEvent(runId, 'log', message, data),
+    // Confier une tâche à un autre agent : une exécution à part entière, rattachée à celle-ci. Elle hérite de la
+    // simulation, et s'arrête si tu arrêtes celle-ci.
+    async delegate(targetId, subTask) {
+      if (targetId === agentId) throw new Error('Un agent ne peut pas se confier une tâche à lui-même.');
+      if (depth >= MAX_DELEGATION_DEPTH) throw new Error('Trop de délégations en chaîne : réponds avec ce que tu as.');
+      const child = startRun(targetId, {
+        trigger: 'agent',
+        task: subTask,
+        dryRun,
+        claudeCall: options.claudeCall,
+        parentRunId: runId,
+        depth: depth + 1,
+      });
+      const target = getAgent(targetId)?.def?.name ?? targetId;
+      recordEvent(runId, 'sous_execution', `Tâche confiée à ${target} (exécution n°${child.runId})`, { runId: child.runId, agentId: targetId });
+      const stop = () => cancelRun(child.runId);
+      controller.signal.addEventListener('abort', stop, { once: true });
+      try {
+        return await child.done;
+      } finally {
+        controller.signal.removeEventListener('abort', stop);
+      }
+    },
   };
   let requests = 0;
 
@@ -81,7 +125,8 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
       });
       return response;
     },
-    toolDefinitions: () => tools.map(toToolDefinition),
+    toolDefinitions: (model = settings.model) => tools.map((tool) => toToolDefinition(tool, model)),
+    conversation,
     runTools: (content) =>
       executeToolCalls(content, { tools, runId, dryRun, signal: controller.signal, toolContext }),
   };
@@ -103,6 +148,7 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
       recordEvent(runId, 'erreur', message, { stack: error instanceof Error ? error.stack : String(error) });
     } finally {
       running.delete(runId);
+      if (options.conversationId !== undefined) touchConversation(options.conversationId);
     }
     return getRun(runId)!;
   })();
@@ -136,6 +182,7 @@ export async function acceptApproval(id: number): Promise<void> {
     const toolContext: ToolContext = {
       agentId: agent.id,
       runId,
+      dryRun: false,
       notes: notesFor(agent.id),
       state: stateFor(agent.id),
       log: (message, data) => runId !== null && recordEvent(runId, 'log', message, data),
@@ -163,6 +210,8 @@ const TRIGGER_LABEL: Record<Trigger, string> = {
   planifie: 'lancé par la planification',
   cli: 'lancé en ligne de commande',
   test: 'test',
+  chat: 'message du chat',
+  agent: 'tâche confiée par un autre agent',
 };
 
 function readIfExists(file: string): string {
