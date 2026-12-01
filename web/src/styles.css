@@ -2125,6 +2125,22 @@ a.button.primary:hover {
   padding: 0;
   border-radius: 10px;
 }
+/* Le micro pendant la dictée : miel, avec un halo qui respire. */
+.chat-composer-box button.dictation.listening {
+  color: var(--honey-ink);
+  background: var(--honey-fill);
+  animation: dictation 1.4s ease-in-out infinite;
+}
+@keyframes dictation {
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--honey) 25%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-composer-box button.dictation.listening {
+    animation: none;
+  }
+}
 .chat-composer-hint {
   margin: 6px 0 0 4px;
   color: var(--faint);

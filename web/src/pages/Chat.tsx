@@ -198,11 +198,72 @@ function Exchange({ message: m, agentName }: { message: ChatMessage; agentName: 
   );
 }
 
+/**
+ * La dictée du navigateur (Web Speech API). Chrome l'a, sur Android comme sur ordinateur : il envoie le son à son
+ * service de reconnaissance (Google) et renvoie le texte. Firefox ne l'a pas : le bouton micro n'apparaît pas.
+ */
+const speechWindow = window as unknown as { SpeechRecognition?: new () => Dictation; webkitSpeechRecognition?: new () => Dictation };
+const SpeechRecognitionApi = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+
+/** Ce qu'on utilise de SpeechRecognition, absente des types DOM de TypeScript. */
+interface Dictation {
+  lang: string;
+  interimResults: boolean;
+  onresult: ((event: SpeechRecognitionEvent) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+
+const DICTATION_ERRORS: Record<string, string> = {
+  'not-allowed': 'Micro refusé : autorise-le pour ce site dans le navigateur.',
+  'service-not-allowed': 'Micro refusé : autorise-le pour ce site dans le navigateur.',
+  'audio-capture': 'Aucun micro trouvé.',
+  network: 'La dictée n’a pas pu joindre le service de reconnaissance du navigateur.',
+};
+
 function Composer({ busy, onSend, autoFocus }: { busy: boolean; onSend: (message: string) => Promise<void>; autoFocus?: boolean }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const area = useRef<HTMLTextAreaElement>(null);
+  const dictation = useRef<Dictation>(undefined);
+  const [listening, setListening] = useState(false);
+
+  // Quitter la page coupe le micro.
+  useEffect(() => () => dictation.current?.abort(), []);
+
+  /**
+   * Un appui écoute jusqu'à la prochaine pause, un second appui arrête plus tôt. Le texte dicté s'ajoute à ce qui est
+   * déjà écrit, et s'affiche au fur et à mesure ; rien ne part sans que tu appuies sur Envoyer.
+   */
+  function toggleDictation() {
+    if (dictation.current) return dictation.current.stop();
+    const recognition = new SpeechRecognitionApi!();
+    recognition.lang = 'fr-FR';
+    recognition.interimResults = true;
+    const before = text.trim() ? `${text.trimEnd()} ` : '';
+    recognition.onresult = (event) => {
+      let spoken = '';
+      for (let i = 0; i < event.results.length; i++) spoken += event.results[i]![0]!.transcript;
+      setText(before + spoken.trimStart());
+    };
+    recognition.onerror = (event) => {
+      // Pas de parole, ou arrêt volontaire : rien à signaler.
+      if (event.error !== 'no-speech' && event.error !== 'aborted') setError(DICTATION_ERRORS[event.error] ?? `Dictée impossible (${event.error}).`);
+    };
+    recognition.onend = () => {
+      dictation.current = undefined;
+      setListening(false);
+      area.current?.focus();
+    };
+    dictation.current = recognition;
+    setError(undefined);
+    setListening(true);
+    recognition.start();
+  }
 
   // La zone grandit avec le texte, jusqu'à une dizaine de lignes.
   useEffect(() => {
@@ -216,6 +277,7 @@ function Composer({ busy, onSend, autoFocus }: { busy: boolean; onSend: (message
   async function submit() {
     const message = text.trim();
     if (!message || disabled) return;
+    dictation.current?.abort();
     setSending(true);
     try {
       await onSend(message);
@@ -238,7 +300,7 @@ function Composer({ busy, onSend, autoFocus }: { busy: boolean; onSend: (message
           rows={1}
           value={text}
           autoFocus={autoFocus}
-          placeholder={busy ? 'Hive répond…' : 'Écris à Hive'}
+          placeholder={listening ? 'Je t’écoute…' : busy ? 'Hive répond…' : 'Écris à Hive'}
           aria-label="Ton message"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -248,6 +310,17 @@ function Composer({ busy, onSend, autoFocus }: { busy: boolean; onSend: (message
             }
           }}
         />
+        {SpeechRecognitionApi && (
+          <button
+            className={`ghost dictation${listening ? ' listening' : ''}`}
+            onClick={toggleDictation}
+            aria-label={listening ? 'Arrêter la dictée' : 'Dicter'}
+            aria-pressed={listening}
+            title={listening ? 'Arrêter la dictée' : 'Dicter (micro)'}
+          >
+            <Icon name="mic" size={18} />
+          </button>
+        )}
         <button className="primary" onClick={submit} disabled={disabled || !text.trim()} aria-label="Envoyer">
           <Icon name="send" size={18} />
         </button>
