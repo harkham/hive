@@ -24,7 +24,13 @@ type Tab = (typeof TABS)[number][0];
 export function ToolsPage({ param, message }: { param?: string; message?: string }) {
   const tab: Tab = param === 'catalogue' || param === 'coffre' ? param : 'installes';
   const notice =
-    param === 'google-ok' ? { ok: true, text: 'Google Drive est connecté.' } : param === 'google-erreur' ? { ok: false, text: message ?? 'Échec de la connexion.' } : null;
+    param === 'google-ok'
+      ? { ok: true, text: 'Google Drive est connecté.' }
+      : param === 'mcp-ok'
+        ? { ok: true, text: 'Le serveur MCP est connecté (OAuth).' }
+        : param === 'google-erreur' || param === 'mcp-erreur'
+          ? { ok: false, text: message ?? 'Échec de la connexion.' }
+          : null;
 
   return (
     <>
@@ -119,6 +125,7 @@ function SourceCard({ source, onChange }: { source: ToolSource; onChange: () => 
       {source.error && <div className="error-box">{source.error}</div>}
       <ErrorBox message={error} />
       {source.id === 'google-drive' && <GoogleSetup onChange={onChange} />}
+      {source.details?.oauth && <McpOAuth id={source.id} oauth={source.details.oauth} onChange={onChange} />}
       {source.tools.length > 0 && (
         <Fold summary={`${source.tools.length} outil${source.tools.length > 1 ? 's' : ''}`}>
           <ul className="tool-list">
@@ -260,6 +267,79 @@ function GoogleSetup({ onChange }: { onChange: () => void }) {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Connexion OAuth d'un serveur MCP distant : l'application que donne le service (identifiant, secret), puis ton accord
+ * sur sa page. Sans application, Hive tente de s'inscrire tout seul, si le service le permet.
+ */
+function McpOAuth({ id, oauth, onChange }: { id: string; oauth: NonNullable<NonNullable<ToolSource['details']>['oauth']>; onChange: () => void }) {
+  const [clientId, setClientId] = useState('');
+  const [clientSecret, setClientSecret] = useState('');
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+
+  async function act(call: () => Promise<unknown>) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await call();
+      onChange();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  }
+
+  return (
+    <Fold summary={oauth.connected ? 'Connexion OAuth : connecté' : oauth.configured ? 'Connexion OAuth : à connecter' : 'Connexion OAuth'}>
+      <p className="muted small">
+        Pour un service qui demande ton autorisation (ex. Runalyze, menu MCP). S’il te demande une adresse de retour, donne-lui :{' '}
+        <code>{oauth.redirectUri}</code>
+      </p>
+      {oauth.configured && (
+        <p className="small">
+          Application enregistrée : <code>{oauth.clientId}</code>
+        </p>
+      )}
+      <div className="row">
+        <input placeholder="Identifiant (client ID)" value={clientId} onChange={(e) => setClientId(e.target.value)} />
+        <input placeholder="Secret (client secret)" type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} />
+        <button
+          disabled={busy || !clientId.trim()}
+          onClick={() =>
+            act(async () => {
+              await toolsApi.saveOAuthClient(id, clientId, clientSecret);
+              setClientId('');
+              setClientSecret('');
+            })
+          }
+        >
+          {oauth.configured ? 'Remplacer' : 'Enregistrer'}
+        </button>
+      </div>
+      <div className="row">
+        <button
+          className="primary"
+          disabled={busy}
+          onClick={() =>
+            act(async () => {
+              const result = await toolsApi.startOAuth(id);
+              if (result.url) window.location.href = result.url; // page d'accord du service, qui revient ensuite ici
+            })
+          }
+        >
+          {oauth.connected ? 'Reconnecter' : 'Connecter avec OAuth'}
+        </button>
+        {oauth.connected && (
+          <button className="ghost" disabled={busy} onClick={() => act(() => toolsApi.disconnectOAuth(id))}>
+            Déconnecter
+          </button>
+        )}
+      </div>
+      <ErrorBox message={error} />
+    </Fold>
   );
 }
 

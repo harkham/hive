@@ -53,8 +53,9 @@ le lobby (sans session : redirection vers la connexion, API comprise), certifica
 
 ## Plateforme
 
-- [ ] **Serveurs MCP qui demandent une connexion OAuth** (beaucoup de serveurs distants du registre) : pas pris en
-      charge, seuls les jetons fixes (en-tête) le sont. Le SDK MCP sait faire l'OAuth côté client : à brancher.
+- [ ] **OAuth des serveurs MCP avec un vrai service** : testé avec un faux Runalyze (ses vrais documents de
+      découverte). À essayer avec Runalyze : l'identifiant et le secret de son menu MCP sont-ils bien une application
+      OAuth, faut-il y déclarer l'adresse de retour, l'écran d'accord, puis le renouvellement après expiration.
 - [ ] Paquets MCP Python (`uvx`) et Docker du registre : non installables (seuls npm et les serveurs distants le sont).
 - [ ] Modifier un serveur MCP installé depuis l'interface (aujourd'hui : supprimer et réinstaller).
 - [ ] Étoiles GitHub dans le tri : vérifiées avec une API GitHub simulée seulement. Ajouter un vrai `github.token` et

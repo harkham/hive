@@ -1,10 +1,12 @@
-// Routes des outils : sources (paquets intégrés + MCP), catalogue, installation, coffre, outils par agent, Google.
+// Routes des outils : sources (paquets intégrés + MCP), catalogue, installation, connexion OAuth des serveurs MCP, coffre,
+// outils par agent, Google.
 import fs from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { config } from './config.ts';
 import { curated } from './core/catalog.ts';
-import { deleteMcpServer, getMcpServer, ID_PATTERN, refreshTools, saveMcpServer } from './core/mcp.ts';
+import { closeClient, deleteMcpServer, getMcpServer, ID_PATTERN, refreshTools, saveMcpServer } from './core/mcp.ts';
+import { disconnectOAuth, finishOAuth, oauthStatus, saveOAuthClient, startOAuth } from './core/mcp-oauth.ts';
 import { browseRegistry, startSync, syncState } from './core/mcp-registry.ts';
 import { declaredTools, getAgent, getReadyAgent } from './core/registry.ts';
 import { accessChoices } from './core/tools.ts';
@@ -117,6 +119,60 @@ export async function registerToolsApi(app: FastifyInstance): Promise<void> {
     const { id } = z.object({ id: z.string() }).parse(req.params);
     await deleteMcpServer(id);
     return { ok: true };
+  });
+
+  // ---- Connexion OAuth d'un serveur MCP distant (src/core/mcp-oauth.ts). Les secrets et les jetons ne sortent jamais.
+  const httpServer = (id: string) => {
+    const server = getMcpServer(id);
+    if (!server) throw Object.assign(new Error(`Serveur MCP inconnu : ${id}`), { statusCode: 404 });
+    if (server.transport !== 'http' || !server.url) throw Object.assign(new Error('OAuth ne concerne que les serveurs distants.'), { statusCode: 400 });
+    return server;
+  };
+  app.get('/api/mcp-servers/:id/oauth', async (req) => {
+    const { id } = z.object({ id: z.string() }).parse(req.params);
+    httpServer(id);
+    return oauthStatus(id);
+  });
+  // L'application donnée par le service (identifiant, et secret s'il y en a un).
+  app.put('/api/mcp-servers/:id/oauth/client', async (req) => {
+    const { id } = z.object({ id: z.string() }).parse(req.params);
+    const { clientId, clientSecret } = z.object({ clientId: z.string().trim().min(1), clientSecret: z.string().trim().optional() }).parse(req.body);
+    httpServer(id);
+    saveOAuthClient(id, clientId, clientSecret || undefined);
+    await closeClient(id);
+    return oauthStatus(id);
+  });
+  // « Connecter » : l'adresse de la page d'accord du service, que l'interface ouvre ; ou déjà connecté.
+  app.post('/api/mcp-servers/:id/oauth/start', async (req) => {
+    const { id } = z.object({ id: z.string() }).parse(req.params);
+    const server = httpServer(id);
+    const url = await startOAuth(id, server.url!);
+    if (url) return { url };
+    await closeClient(id);
+    await refreshTools(id).catch(() => undefined);
+    return { connected: true };
+  });
+  app.post('/api/mcp-servers/:id/oauth/disconnect', async (req) => {
+    const { id } = z.object({ id: z.string() }).parse(req.params);
+    httpServer(id);
+    disconnectOAuth(id);
+    await closeClient(id);
+    return oauthStatus(id);
+  });
+  // Navigation du navigateur : le service y revient après ton accord, puis on retourne sur la page Outils.
+  app.get('/api/oauth/mcp/callback', async (req, reply) => {
+    const { code, state, error, error_description } = z
+      .object({ code: z.string().optional(), state: z.string().default(''), error: z.string().optional(), error_description: z.string().optional() })
+      .parse(req.query);
+    try {
+      if (error || !code) throw new Error(error === 'access_denied' ? 'Connexion refusée.' : (error_description ?? error ?? 'Réponse du service incomplète.'));
+      const serverId = await finishOAuth(state, code, (id) => getMcpServer(id)?.url ?? undefined);
+      await closeClient(serverId);
+      await refreshTools(serverId).catch(() => undefined); // une erreur reste visible sur la carte du serveur
+      return reply.redirect(`${config.publicUrl}/#/outils/mcp-ok`);
+    } catch (e) {
+      return reply.redirect(backToTools('mcp-erreur', e));
+    }
   });
 
   // ---- Coffre (noms seulement : les valeurs ne sortent jamais)

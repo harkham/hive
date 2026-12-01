@@ -296,8 +296,21 @@ et `google-drive`.
 appels passent par `ctx.runTools`, donc par le journal, la simulation et la validation. Un outil MCP activé
 s'exécute : en `lecture` si le serveur le dit en lecture seule (il tourne alors aussi en simulation), en `ecriture`
 sinon. Ces annotations sont déclarées par le serveur lui-même.
-Deux types de serveurs : distant (une adresse, et un jeton si besoin) ou programme lancé par Hive
-(`npx -y paquet@version`).
+Deux types de serveurs : distant (une adresse, avec un jeton ou une connexion OAuth si besoin) ou programme lancé par
+Hive (`npx -y paquet@version`).
+
+**Connexion OAuth** : pour un service distant qui demande ton autorisation plutôt qu'un jeton fixe (Runalyze, et
+beaucoup de serveurs du registre). Sur la carte du serveur, dans la page Outils :
+
+1. saisis l'identifiant et le secret de l'application que te donne le service (Runalyze : menu MCP de tes réglages).
+   S'il demande une adresse de retour, donne-lui `HIVE_URL` + `/api/oauth/mcp/callback`. Sans identifiant, Hive tente
+   de s'inscrire tout seul, si le service le permet ;
+2. « Connecter avec OAuth » ouvre la page d'accord du service, qui revient ensuite sur Hive.
+
+Le SDK MCP fait le protocole (découverte, PKCE, échange du code, renouvellement) ; `src/core/mcp-oauth.ts` lui dit
+où ranger les choses : l'application et les jetons dans le coffre (`mcp.<id>.oauth.*`, effacés avec le serveur), le
+vérificateur en mémoire, à usage unique, 10 minutes au plus. Les jetons se renouvellent seuls ; une connexion qui
+aurait besoin de ton accord (pour un agent planifié, par exemple) échoue avec un message au lieu de rediriger.
 
 ### Le catalogue
 

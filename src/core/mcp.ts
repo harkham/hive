@@ -6,6 +6,7 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { db, now, parseJson } from './db.ts';
+import { backgroundProvider } from './mcp-oauth.ts';
 import { deleteSecretsWithPrefix, resolveTemplate } from './vault.ts';
 
 export interface McpTool {
@@ -132,15 +133,18 @@ async function connect(server: McpServer): Promise<Client> {
     return client;
   }
   const url = new URL(server.url!);
+  // Connexion OAuth (src/core/mcp-oauth.ts) si une application est enregistrée pour ce serveur : le SDK envoie le
+  // jeton et le renouvelle seul. Sinon, seulement les en-têtes configurés.
+  const authProvider = backgroundProvider(server.id);
   try {
     const client = new Client({ name: 'hive', version: '0.1.0' });
-    await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers } }));
+    await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers }, authProvider }));
     return client;
   } catch (streamableError) {
     // Anciens serveurs : transport SSE.
     try {
       const client = new Client({ name: 'hive', version: '0.1.0' });
-      await client.connect(new SSEClientTransport(url, { requestInit: { headers } }));
+      await client.connect(new SSEClientTransport(url, { requestInit: { headers }, authProvider }));
       return client;
     } catch {
       throw streamableError;

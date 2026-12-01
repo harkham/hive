@@ -176,7 +176,14 @@ export interface ToolSource {
   ready: boolean;
   message?: string;
   error?: string | null;
-  details?: { transport: string; target: string; source: string; toolsAt: string | null };
+  details?: {
+    transport: string;
+    target: string;
+    source: string;
+    toolsAt: string | null;
+    /** Serveurs distants : leur connexion OAuth. */
+    oauth?: { configured: boolean; clientId: string | null; connected: boolean; redirectUri: string };
+  };
   tools: SourceTool[];
 }
 
@@ -242,6 +249,10 @@ export const toolsApi = {
   install: (body: InstallRequest) => request<{ last_error: string | null; tools: unknown[] }>('POST', '/api/mcp-servers', body),
   refresh: (id: string) => request<{ tools: number }>('POST', `/api/mcp-servers/${id}/refresh`),
   remove: (id: string) => request<{ ok: boolean }>('DELETE', `/api/mcp-servers/${id}`),
+  saveOAuthClient: (id: string, clientId: string, clientSecret: string) =>
+    request<unknown>('PUT', `/api/mcp-servers/${id}/oauth/client`, { clientId, clientSecret }),
+  startOAuth: (id: string) => request<{ url?: string; connected?: boolean }>('POST', `/api/mcp-servers/${id}/oauth/start`),
+  disconnectOAuth: (id: string) => request<unknown>('POST', `/api/mcp-servers/${id}/oauth/disconnect`),
   vault: () => request<Array<{ name: string; updated_at: string }>>('GET', '/api/vault'),
   setSecret: (name: string, value: string) => request<{ ok: boolean }>('PUT', `/api/vault/${encodeURIComponent(name)}`, { value }),
   deleteSecret: (name: string) => request<{ ok: boolean }>('DELETE', `/api/vault/${encodeURIComponent(name)}`),

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { getPack, packs } from '../tools/packs.ts';
 import { db } from './db.ts';
 import { callMcpTool, getMcpServer, listMcpServers, type McpServer, type McpTool } from './mcp.ts';
+import { oauthStatus } from './mcp-oauth.ts';
 import { declaredTools, getReadyAgent, type ReadyAgent } from './registry.ts';
 import { accessChoices, toToolDefinition } from './tools.ts';
 import type { AnyTool, ToolAccess } from './types.ts';
@@ -34,7 +35,7 @@ export interface ToolSource {
   ready: boolean;
   message?: string;
   error?: string | null;
-  details?: { transport: string; target: string; source: string; toolsAt: string | null };
+  details?: { transport: string; target: string; source: string; toolsAt: string | null; oauth?: ReturnType<typeof oauthStatus> };
   tools: SourceTool[];
 }
 
@@ -93,6 +94,8 @@ export function listSources(): ToolSource[] {
       target: server.transport === 'http' ? server.url! : [server.command, ...server.args].join(' '),
       source: server.source,
       toolsAt: server.tools_at,
+      // Serveurs distants : leur connexion OAuth (jamais les secrets ni les jetons).
+      oauth: server.transport === 'http' ? oauthStatus(server.id) : undefined,
     },
     tools: mcpSourceTools(server),
   }));
