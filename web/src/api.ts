@@ -93,6 +93,7 @@ export interface Overview {
   models: string[];
   sourceEditing: boolean;
   timezone: string;
+  apiKey: 'interface' | 'environnement' | 'aucune';
 }
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -251,4 +252,16 @@ export const registryApi = {
     ),
   status: () => request<RegistrySync>('GET', '/api/registry/status'),
   sync: () => request<RegistrySync>('POST', '/api/registry/sync'),
+};
+
+// ---- Réglages
+export interface ApiKeyStatus {
+  source: 'interface' | 'environnement' | 'aucune';
+  updatedAt: string | null;
+}
+export const settingsApi = {
+  apiKey: () => request<ApiKeyStatus>('GET', '/api/settings/anthropic'),
+  saveApiKey: (apiKey: string) => request<ApiKeyStatus>('PUT', '/api/settings/anthropic', { apiKey }),
+  deleteApiKey: () => request<ApiKeyStatus>('DELETE', '/api/settings/anthropic'),
+  testApiKey: () => request<{ ok: boolean }>('POST', '/api/settings/anthropic/test'),
 };

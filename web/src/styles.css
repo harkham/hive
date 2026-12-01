@@ -1640,6 +1640,33 @@ a.button.primary:hover {
   padding: 16px 0;
 }
 
+/* ---- Réglages */
+.dot {
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--honey-fill);
+}
+.key-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+.key-status .icon {
+  color: var(--faint);
+}
+.key-status.interface .icon,
+.key-status.environnement .icon {
+  color: var(--ok);
+}
+.key-status.aucune .icon {
+  color: var(--honey);
+}
+
 /* ---- Petits écrans */
 @media (max-width: 860px) {
   .layout {

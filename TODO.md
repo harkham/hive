@@ -7,8 +7,8 @@ Tests : `npm test` (10 tests : faux Claude, vrai serveur MCP local, Google simul
 
 ## Pas encore vérifié
 
-- [ ] **Aucun vrai appel à Claude pour l'instant** (pas de clé API sur le Mac au moment de l'écriture). Créer `.env`,
-      lancer `npm run agent -- carnet "Que sais-tu de moi ?"` et vérifier que l'API accepte les paramètres du harnais
+- [ ] **Aucun vrai appel à Claude pour l'instant** (pas de clé API sur le Mac au moment de l'écriture). Saisir la clé
+      dans Réglages (le refus d'une fausse clé par l'API est vérifié), lancer `npm run agent -- carnet "Que sais-tu de moi ?"` et vérifier que l'API accepte les paramètres du harnais
       modèle : `thinking: { type: 'adaptive', display: 'summarized' }`, `output_config.effort`, et la bascule vers un
       modèle de secours si Claude refuse (`betas: ['server-side-fallback-2026-07-01']` + `fallbacks: 'default'`).
       Si un paramètre est refusé, corriger `agents/_modele/agent.ts` et `agents/carnet/agent.ts`.
@@ -31,8 +31,9 @@ Rien n'est écrit pour l'instant. À faire sur le modèle de `parcoursIA/deploy/
       utilisateur non root.
 - [ ] `deploy/k8s.yaml` dans l'espace de noms `site` :
   - Deployment avec `strategy: Recreate` (une seule base SQLite sur un volume RWO), `HOST=0.0.0.0`, `PORT=8080`,
-    `DATA_DIR=/data`, `HIVE_URL=https://hive.fabienjegu.fr`, et depuis le Secret `hive-env` : `ANTHROPIC_API_KEY` et
-    `HIVE_VAULT_KEY` (sinon la clé du coffre est générée sur le volume : la sauvegarder avec) ;
+    `DATA_DIR=/data`, `HIVE_URL=https://hive.fabienjegu.fr`, et depuis le Secret `hive-env` : `HIVE_VAULT_KEY` (sinon la
+    clé du coffre est générée sur le volume : la sauvegarder avec). `ANTHROPIC_API_KEY` devient facultatif : la clé
+    peut être saisie dans Réglages une fois Hive déployé ;
   - serveurs MCP lancés par Hive (`npx`) : l'image doit garder npm, et `HOME` doit être inscriptible (cache npx),
     par exemple `HOME=/data/home` ;
   - PVC `hive-data` (local-path, 1 Gi) ;
@@ -42,7 +43,7 @@ Rien n'est écrit pour l'instant. À faire sur le modèle de `parcoursIA/deploy/
   - Ingress `websecure` avec les middlewares `site-auth-lobby@kubernetescrd,site-security-headers@kubernetescrd`
     et cert-manager ; Ingress HTTP avec `site-redirect-https@kubernetescrd`.
 - [ ] `deploy/deploy.sh` (tar → ssh nipoji → docker build → push localhost:5000 → kubectl apply).
-- [ ] Secret : `kubectl -n site create secret generic hive-env --from-literal=ANTHROPIC_API_KEY=… --from-literal=HIVE_VAULT_KEY=$(openssl rand -base64 32)`
+- [ ] Secret : `kubectl -n site create secret generic hive-env --from-literal=HIVE_VAULT_KEY=$(openssl rand -base64 32)`
 - [ ] Google OAuth en production : ajouter `https://hive.fabienjegu.fr/api/oauth/google/callback` aux URI de redirection
       de l'ID client (le retour de Google passe par le lobby : il faut être connecté au lobby dans ce navigateur).
 - [ ] Vérifier s'il faut une entrée APPS dans `lobby/access.js` (comme pour parcours).

@@ -26,11 +26,12 @@ Il faut Node 24 et une clé API Claude.
 ```bash
 git clone git@github.com:harkham/hive.git && cd hive
 npm install
-cp .env.example .env      # puis colle ta clé dans ANTHROPIC_API_KEY
 npm run dev
 ```
 
-L'interface s'ouvre sur http://localhost:5173 (l'API tourne sur le port 3000). Un agent de démonstration, **Carnet**,
+L'interface s'ouvre sur http://localhost:5173 (l'API tourne sur le port 3000). Colle ta clé API Claude dans
+**Réglages** : elle est vérifiée par un appel gratuit, puis chiffrée dans le coffre. Tu peux aussi la mettre dans
+`.env` (`ANTHROPIC_API_KEY`, voir `.env.example`) ; celle des Réglages passe avant. Un agent de démonstration, **Carnet**,
 est livré : il range ta mémoire et répond à partir de ce que tu y as noté.
 
 ## Comment ça marche
@@ -150,7 +151,7 @@ jetons par un intermédiaire. Pour t'aider à trier :
 
 ## Le coffre
 
-Les secrets (jetons des serveurs MCP, identifiants Google) sont chiffrés en AES-256-GCM dans la base. L'API et
+Les secrets (clé API Claude, jetons des serveurs MCP, identifiants Google) sont chiffrés en AES-256-GCM dans la base. L'API et
 l'interface ne renvoient que leurs noms, et Claude ne les voit jamais. La clé de chiffrement vient de
 `HIVE_VAULT_KEY`, ou de `data/vault.key` créée au premier secret : **sauvegarde-la**, sans elle les secrets sont perdus.
 
@@ -201,7 +202,7 @@ Outils : `drive_chercher`, `drive_lister`, `drive_lire` (Docs, Sheets, fichiers 
 
 | Variable | Rôle | Par défaut |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | clé de l'API Claude | (obligatoire) |
+| `ANTHROPIC_API_KEY` | clé de l'API Claude, si elle n'est pas saisie dans Réglages | (aucune) |
 | `HIVE_VAULT_KEY` | clé du coffre, 32 octets en base64 (`openssl rand -base64 32`) | `data/vault.key` |
 | `HIVE_URL` | adresse publique de l'interface, pour les redirections OAuth | `http://localhost:5173` |
 | `PORT`, `HOST` | écoute de l'API | `3000`, `127.0.0.1` |

@@ -26,6 +26,14 @@ export function AgentsPage({ overview }: { overview?: Overview }) {
       </header>
       <ErrorBox message={error} />
 
+      {overview?.apiKey === 'aucune' && (
+        <a className="attention" href="#/reglages">
+          <Icon name="key" />
+          <span>Ajoute ta clé API Claude pour que les agents puissent travailler</span>
+          <span className="attention-cta">Réglages</span>
+        </a>
+      )}
+
       {pending > 0 && (
         <a className="attention" href="#/validations">
           <Icon name="approve" />

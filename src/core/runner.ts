@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
+import { anthropicClient } from './anthropic.ts';
 import { decideApproval, getApproval } from './approvals.ts';
 import { recordEvent } from './journal.ts';
 import { notesFor } from './notes.ts';
@@ -17,11 +18,9 @@ import type { AgentContext, BetaMessage, ClaudeParams, ToolContext, Trigger } fr
 /** L'appel réel à l'API. Remplaçable (les tests passent une fausse fonction pour ne rien dépenser). */
 export type ClaudeCall = (params: ClaudeParams, signal: AbortSignal) => Promise<BetaMessage>;
 
-let client: Anthropic | undefined;
 export const callClaude: ClaudeCall = (params, signal) => {
-  // Le SDK lit ANTHROPIC_API_KEY dans l'environnement (.env en local, Secret sur le serveur).
-  client ??= new Anthropic();
-  return client.beta.messages.create(params, { signal });
+  // Clé saisie dans Réglages (coffre), sinon ANTHROPIC_API_KEY.
+  return anthropicClient().beta.messages.create(params, { signal });
 };
 
 const running = new Map<number, { agentId: string; controller: AbortController }>();
@@ -171,7 +170,7 @@ function readIfExists(file: string): string {
 }
 
 function explain(error: unknown): string {
-  if (error instanceof Anthropic.AuthenticationError) return 'Clé API refusée : vérifie ANTHROPIC_API_KEY.';
+  if (error instanceof Anthropic.AuthenticationError) return 'Clé API refusée : vérifie-la dans Réglages.';
   if (error instanceof Anthropic.APIError) return `API Claude (${error.status ?? 'réseau'}) : ${error.message}`;
   if (error instanceof Error && /resolve authentication method/i.test(error.message)) {
     return 'Clé API manquante : ajoute ANTHROPIC_API_KEY dans .env (en local) ou dans le Secret agents-env (sur le serveur).';

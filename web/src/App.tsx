@@ -6,6 +6,7 @@ import { ApprovalsPage } from './pages/Approvals';
 import { HistoryPage } from './pages/History';
 import { NotesPage } from './pages/Notes';
 import { RunPage } from './pages/Run';
+import { SettingsPage } from './pages/Settings';
 import { ToolsPage } from './pages/Tools';
 
 export function App() {
@@ -20,6 +21,7 @@ export function App() {
     { href: '#/carnet', label: 'Carnet', icon: 'notes', active: section === 'carnet' },
     { href: '#/outils', label: 'Outils', icon: 'tools', active: section === 'outils' },
     { href: '#/historique', label: 'Historique', icon: 'history', active: section === 'historique' || section === 'runs' },
+    { href: '#/reglages', label: 'Réglages', icon: 'settings', active: section === 'reglages', alert: overview?.apiKey === 'aucune' },
   ] as const;
 
   let page;
@@ -29,6 +31,7 @@ export function App() {
   else if (section === 'carnet') page = <NotesPage />;
   else if (section === 'outils') page = <ToolsPage param={param} message={sub} />;
   else if (section === 'historique') page = <HistoryPage />;
+  else if (section === 'reglages') page = <SettingsPage onChange={reload} />;
   else page = <AgentsPage overview={overview} />;
 
   return (
@@ -43,6 +46,7 @@ export function App() {
             <a key={item.href} href={item.href} className={item.active ? 'active' : ''} aria-current={item.active ? 'page' : undefined}>
               <Icon name={item.icon} />
               <span className="nav-label">{item.label}</span>
+              {'alert' in item && item.alert ? <span className="dot" aria-label="À compléter" /> : null}
               {'count' in item && item.count ? (
                 <span className="count" aria-label={`${item.count} en attente`}>
                   {item.count}

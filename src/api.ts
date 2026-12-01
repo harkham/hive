@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { config } from './config.ts';
+import { apiKeyStatus, deleteApiKey, saveApiKey, testActiveKey } from './core/anthropic.ts';
 import { countPendingApprovals, listApprovals, type Approval } from './core/approvals.ts';
 import { MODELS } from './core/cost.ts';
 import { listEvents } from './core/journal.ts';
@@ -40,7 +41,20 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     models: MODELS,
     sourceEditing: config.sourceEditing,
     timezone: config.timezone,
+    apiKey: apiKeyStatus().source,
   }));
+
+  // ---- Réglages : clé de l'API Claude (rangée dans le coffre, jamais renvoyée)
+  app.get('/api/settings/anthropic', async () => apiKeyStatus());
+  app.put('/api/settings/anthropic', async (req) => {
+    const { apiKey } = z.object({ apiKey: z.string().min(10) }).parse(req.body);
+    return saveApiKey(apiKey);
+  });
+  app.delete('/api/settings/anthropic', async () => deleteApiKey());
+  app.post('/api/settings/anthropic/test', async () => {
+    await testActiveKey();
+    return { ok: true };
+  });
 
   // ---- Agents
   app.get('/api/agents', async () => listAgents().map(summary));
