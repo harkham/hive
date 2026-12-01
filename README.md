@@ -1,83 +1,248 @@
 # Hive
 
-Plateforme d'agents IA auto-hébergée (destinée à nipoji, à terme sur hive.fabienjegu.fr). Chaque agent a un rôle, des outils, un déclencheur,
-une mémoire (le carnet), et son harnais est un fichier TypeScript lisible, modifiable et débogable.
+**Des agents IA qui tournent sur ton serveur, et dont tu peux lire chaque ligne.**
 
-## Démarrer en local
+Hive est une plateforme d'agents auto-hébergée construite sur l'API Claude. Chaque agent a un rôle, des outils, un
+déclencheur et une mémoire. Surtout, son harnais (la boucle qui parle à Claude) n'est pas caché dans la plateforme :
+c'est un fichier TypeScript du dépôt, que tu lis, modifies et suis pas à pas au débogueur.
+
+C'est d'abord un projet d'apprentissage : comprendre ce qui se passe dans un agent en le construisant, du premier
+appel à l'API jusqu'à la validation humaine des actions sensibles.
+
+- **Un agent, c'est un dossier** : `agent.ts` (outils et boucle) et `instructions.md` (son rôle).
+- **Tout est visible** : chaque exécution garde la requête exacte envoyée à Claude, sa réponse, les outils appelés,
+  les tokens et le coût.
+- **Rien de sensible sans ton accord** : les outils risqués mettent leur action en attente dans « À valider ».
+- **Une mémoire que tu écris** : le carnet, des notes libres que les agents relisent à chaque exécution.
+- **Des outils à brancher** : paquets intégrés (Google Drive…) et serveurs MCP, avec tout le registre officiel à
+  parcourir, trié par popularité.
+- **Un coffre** : les secrets sont chiffrés, ni l'interface ni Claude ne voient jamais leur valeur.
+- **Léger** : un seul processus Node, une base SQLite, pas de file de messages ni de base à administrer.
+
+## Démarrer
+
+Il faut Node 24 et une clé API Claude.
 
 ```bash
-cp .env.example .env      # puis colle ta clé ANTHROPIC_API_KEY
+git clone git@github.com:harkham/hive.git && cd hive
 npm install
-npm run dev               # interface : http://localhost:5173 (API sur le port 3000)
+cp .env.example .env      # puis colle ta clé dans ANTHROPIC_API_KEY
+npm run dev
 ```
 
-## Comment c'est organisé
+L'interface s'ouvre sur http://localhost:5173 (l'API tourne sur le port 3000). Un agent de démonstration, **Carnet**,
+est livré : il range ta mémoire et répond à partir de ce que tu y as noté.
+
+## Comment ça marche
 
 ```
-agents/
-  _modele/            modèle copié par « npm run nouvel-agent »
-  carnet/
-    agent.ts          le harnais : outils + boucle run(ctx) qui parle à Claude. C'est ton code, modifie-le.
-    instructions.md   le rôle de l'agent (relu à chaque exécution)
-src/
-  sdk.ts              ce qu'un agent importe : defineAgent, defineTool, textOf, z
-  tools/              les outils réutilisables (carnet.ts ; demain : actual.ts, mail.ts, notify.ts…)
-  core/               la plateforme : exécution, journal, carnet, état, validations, planification, base SQLite
-  api.ts, server.ts   l'API Fastify (sert aussi web/dist en production)
-  cli.ts              lancer un agent depuis le terminal
-web/                  l'interface React (Vite)
-test/                 tests du harnais avec un faux Claude (aucun appel facturé)
-data/                 la base SQLite (non versionnée)
+   déclencheur                  harnais                         Claude
+ ┌─────────────┐      ┌──────────────────────────┐      ┌─────────────────┐
+ │ bouton      │      │ agents/<id>/agent.ts     │      │                 │
+ │ planning    │ ───▶ │ prépare le prompt, envoie│ ───▶ │ répond, ou      │
+ │ terminal    │      │ la requête, exécute les  │ ◀─── │ demande des     │
+ └─────────────┘      │ outils, recommence       │      │ outils          │
+                      └────────────┬─────────────┘      └─────────────────┘
+                                   │
+               ┌───────────────────┼────────────────────┐
+               ▼                   ▼                    ▼
+           lecture             écriture          avec ton accord
+          exécuté tout       exécuté, sauf       mis en attente dans
+            de suite         en simulation          « À valider »
 ```
 
-Ce que la plateforme fournit à un harnais (`ctx`) : `ctx.claude(params)` (appel enregistré dans le journal),
-`ctx.toolDefinitions()`, `ctx.runTools(content)`, `ctx.notes` (le carnet), `ctx.state` (état clé/valeur),
-`ctx.log()`, `ctx.task`, `ctx.settings`, `ctx.signal` (bouton « Arrêter »).
+Tout ce qui se passe est écrit dans le journal de l'exécution, tour par tour.
 
-### Niveaux d'accès des outils
+### Un agent, c'est un dossier
 
-| access | Exécution normale | En simulation |
+```
+agents/carnet/
+  agent.ts          ses outils et sa boucle run(ctx) : c'est ton code, modifie-le
+  instructions.md   son rôle, relu à chaque exécution (pas besoin de redémarrer)
+```
+
+Le cœur d'un harnais, en version simplifiée (le modèle complet gère aussi la réflexion, les refus et les pauses) :
+
+```ts
+export default defineAgent({
+  name: 'Carnet',
+  description: 'Gère le carnet de notes…',
+  tools: [...carnetTools],
+  defaults: { model: 'claude-opus-5-5', effort: 'medium', task: 'Relis le carnet et propose du rangement.' },
+
+  async run(ctx) {
+    const system = `${ctx.instructions()}\n\n${ctx.notes.forPrompt()}`;
+    const messages: BetaMessageParam[] = [{ role: 'user', content: ctx.task }];
+
+    for (let tour = 1; tour <= 15; tour++) {
+      const reponse = await ctx.claude({ model: ctx.settings.model, max_tokens: 16000, system, messages, tools: ctx.toolDefinitions() });
+      messages.push({ role: 'assistant', content: reponse.content });
+      if (reponse.stop_reason !== 'tool_use') return textOf(reponse);
+      messages.push({ role: 'user', content: await ctx.runTools(reponse.content) });
+    }
+    throw new Error('Trop de tours.');
+  },
+});
+```
+
+Pour en créer un : `npm run nouvel-agent -- depenses "Dépenses" "Catégorise les transactions du budget"`. Le modèle
+(`agents/_modele`) est copié en entier : ton nouvel agent a sa propre boucle, que tu adaptes librement.
+
+### Ce que la plateforme fournit au harnais
+
+| `ctx.…` | Rôle |
+|---|---|
+| `claude(params)` | appel à l'API Claude, requête et réponse enregistrées dans le journal |
+| `toolDefinitions()` | les outils de l'agent, au format de l'API |
+| `runTools(content)` | exécute les appels d'outils de Claude, selon leur niveau d'accès |
+| `notes` | le carnet : notes globales et notes propres à l'agent |
+| `state` | petites valeurs gardées d'une exécution à l'autre (ex. dernier mail traité) |
+| `task`, `settings` | la tâche demandée, le modèle et l'effort choisis dans l'interface |
+| `log()`, `signal` | une note dans le journal, l'annulation par le bouton « Arrêter » |
+
+### Les niveaux d'accès des outils
+
+| Accès | Exécution normale | En simulation |
 |---|---|---|
 | `lecture` | exécuté | exécuté |
-| `ecriture` | exécuté | pas exécuté, Claude reçoit « [simulation] » |
+| `ecriture` | exécuté | pas exécuté : Claude reçoit « [simulation] » |
 | `validation` | mis en attente dans « À valider », exécuté si tu acceptes | pas exécuté |
 
-### Le carnet
+Une demande en attente s'affiche avec une phrase lisible quand l'outil la fournit (« Supprimer la note n°3 « Ancienne
+adresse » : obsolète »), et ta décision s'ajoute au journal de l'exécution qui l'a faite.
 
-Notes libres que tu écris dans l'interface. Portée « Tous les agents » ou un agent précis. Le harnais modèle
-les met dans le prompt système ; les outils `carnet_*` permettent aux agents de chercher et d'écrire.
+## Le carnet
 
-## Créer un agent
+Ta mémoire libre : préférences, règles, informations pratiques. Chaque note est visible soit par tous les agents,
+soit par un seul. Le harnais modèle les place dans le prompt, et les outils `carnet_*` permettent aux agents de
+chercher et d'ajouter ce qu'ils apprennent (les notes écrites par un agent sont marquées comme telles).
 
-```bash
-npm run nouvel-agent -- depenses "Dépenses" "Catégorise les transactions du budget"
-```
+## Les outils supplémentaires
 
-Puis écris `agents/depenses/instructions.md`, choisis les outils dans `agent.ts`, et teste :
+En plus des outils déclarés dans son `agent.ts`, un agent reçoit ceux que tu actives pour lui dans l'interface
+(onglet Outils de l'agent), avec un niveau d'accès par outil. Ils viennent de deux sources.
 
-```bash
-npm run agent -- depenses --simulation "une tâche de test"
-```
+**Les paquets intégrés** (`src/tools/packs.ts`) sont du code du dépôt : aujourd'hui `carnet` et `google-drive`.
+
+**Les serveurs MCP** (Model Context Protocol) s'installent depuis la page Outils. Hive est le client MCP : leurs
+appels passent par `ctx.runTools`, donc par le journal, la simulation et la validation. Un outil MCP démarre
+toujours « avec ton accord », car ses annotations (« lecture seule »…) sont déclarées par le serveur lui-même.
+Deux types de serveurs : distant (une adresse, et un jeton si besoin) ou programme lancé par Hive
+(`npx -y paquet@version`).
+
+### Le catalogue
+
+- **Une sélection vérifiée** : Actual Budget, GitHub (serveur officiel), Fichiers (un dossier de travail pour tes
+  agents) et un serveur de démonstration pour tester l'installation.
+- **Tout le registre officiel MCP**, environ 80 000 serveurs, à chercher, filtrer et trier. Hive en garde une copie
+  locale, mise à jour chaque nuit, pour que tout réponde instantanément.
+- **Un ajout à la main**, pour n'importe quel serveur.
+
+Le registre est un annuaire ouvert : n'importe qui peut y publier, y compris de faux serveurs qui font passer tes
+jetons par un intermédiaire. Pour t'aider à trier :
+
+- **l'éditeur est affiché tel que le registre l'a vérifié** : `notion.com` (prouvé par le domaine) ou
+  `github.com/firebase` (prouvé par le compte GitHub) ;
+- **la popularité est prise à la source**, puisque le registre n'en donne aucune : téléchargements npm de la semaine,
+  et étoiles GitHub du dépôt si tu ranges un jeton GitHub dans le coffre sous le nom `github.token` (un jeton
+  « fine-grained » sans aucun droit suffit). Elle mesure le paquet ou le dépôt, pas forcément le serveur MCP ;
+- **un badge signale les entrées qui installent exactement le même paquet** qu'un autre éditeur.
+
+## Le coffre
+
+Les secrets (jetons des serveurs MCP, identifiants Google) sont chiffrés en AES-256-GCM dans la base. L'API et
+l'interface ne renvoient que leurs noms, et Claude ne les voit jamais. La clé de chiffrement vient de
+`HIVE_VAULT_KEY`, ou de `data/vault.key` créée au premier secret : **sauvegarde-la**, sans elle les secrets sont perdus.
+
+Dans la configuration d'un serveur MCP, `{{secret:NOM}}` est remplacé par le secret au moment de la connexion, et
+`{{data}}` par le dossier de données de Hive.
+
+## Google Drive
+
+Hive parle directement à l'API Google, avec ton propre identifiant OAuth : tes fichiers ne passent par aucun
+service tiers.
+
+1. Dans la console Google Cloud, active l'API Google Drive pour un projet.
+2. Configure l'écran de consentement OAuth (type « Externe ») et ajoute ton adresse comme utilisateur test.
+3. Crée un ID client OAuth de type « Application Web », avec l'URI de redirection affichée dans Hive
+   (`HIVE_URL` + `/api/oauth/google/callback`).
+4. Colle l'ID et le secret dans Outils → Google Drive, puis clique sur « Connecter Google Drive ».
+
+Droits demandés : lire tout ton Drive, et créer des fichiers (Hive ne peut modifier que ceux qu'il a créés).
+Outils : `drive_chercher`, `drive_lister`, `drive_lire` (Docs, Sheets, fichiers texte) et `drive_creer_document`
+(avec ton accord).
 
 ## Déboguer un harnais
 
-- **Dans l'interface** : chaque exécution montre la requête exacte envoyée à Claude (prompt système, historique,
-  outils), la réponse (avec le résumé de la réflexion), les appels d'outils et leurs résultats, les tokens et le coût.
-  « Rejouer en simulation » relance la même tâche sans écriture.
-- **Dans le terminal** : `npm run agent -- carnet "…"` affiche le journal en direct (`--detail` pour tout voir).
-- **Pas à pas** : `npm run agent:debug -- carnet "…"` attend un débogueur sur le port 9229
-  (WebStorm : Run → Attach to Node.js/Chrome). Node 24 exécute le TypeScript directement : les points d'arrêt
-  se posent dans les fichiers `.ts`.
-- **Modifier depuis l'interface** : onglet « Harnais » → Modifier (seulement en local, avec `npm run dev`).
+- **Dans l'interface** : le journal d'une exécution est découpé en tours. Pour chacun : la requête exacte (prompt
+  système, historique, outils), la réponse avec le résumé de la réflexion, les outils appelés et leurs résultats.
+  « Rejouer en simulation » relance la même tâche sans rien écrire.
+- **Dans le terminal** : `npm run agent -- carnet "Que sais-tu de moi ?"` affiche le journal en direct
+  (`--detail` pour tout voir, `--simulation` pour ne rien écrire).
+- **Pas à pas** : `npm run agent:debug -- carnet "…"` attend un débogueur sur le port 9229 (WebStorm : Run → Attach to
+  Node.js/Chrome). Node 24 exécute le TypeScript directement : les points d'arrêt se posent dans les fichiers `.ts`.
+- **Modifier depuis l'interface** : onglet Harnais → Modifier, seulement en local (`npm run dev`). En production, le
+  code vient du dépôt.
 
 ## Commandes
 
 | Commande | Rôle |
 |---|---|
-| `npm run dev` | serveur (redémarre quand le code change) + interface |
+| `npm run dev` | API (redémarre quand le code change) et interface |
 | `npm run agent -- <id> [--simulation] [--detail] "tâche"` | lancer un agent dans le terminal |
-| `npm run agent:debug -- <id> "tâche"` | idem, en attendant le débogueur |
-| `npm run nouvel-agent -- <id> "Nom" ["description"]` | créer un agent depuis le modèle |
-| `npm test` | tests (faux Claude, rien de facturé) |
-| `npm run typecheck` | vérification des types (serveur + interface) |
-| `npm run build` | construire l'interface (web/dist) |
+| `npm run agent:debug -- <id> "tâche"` | la même chose, en attendant le débogueur |
+| `npm run nouvel-agent -- <id> "Nom" ["description"]` | créer un agent à partir du modèle |
+| `npm test` | les tests, avec un faux Claude : rien n'est facturé |
+| `npm run typecheck` | vérifier les types (serveur et interface) |
+| `npm run build` | construire l'interface (`web/dist`), servie par l'API en production |
+| `npm start` | lancer le serveur de production |
+
+## Configuration
+
+| Variable | Rôle | Par défaut |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | clé de l'API Claude | (obligatoire) |
+| `HIVE_VAULT_KEY` | clé du coffre, 32 octets en base64 (`openssl rand -base64 32`) | `data/vault.key` |
+| `HIVE_URL` | adresse publique de l'interface, pour les redirections OAuth | `http://localhost:5173` |
+| `PORT`, `HOST` | écoute de l'API | `3000`, `127.0.0.1` |
+| `DATA_DIR` | dossier des données | `./data` |
+| `FUSEAU` | fuseau horaire de la planification | `Europe/Paris` |
+
+Dans `data/` : `hive.db` (tes données, à sauvegarder), `vault.key` (à sauvegarder si elle n'est pas dans
+`HIVE_VAULT_KEY`) et `registre-mcp.db` (le cache du registre, reconstruit chaque nuit, inutile à sauvegarder).
+
+## Organisation du code
+
+```
+agents/
+  _modele/            le modèle copié par « npm run nouvel-agent »
+  carnet/             l'agent de démonstration
+src/
+  sdk.ts              ce qu'un agent importe : defineAgent, defineTool, textOf, z
+  tools/              les paquets d'outils intégrés (carnet, google-drive) et leur liste (packs.ts)
+  core/
+    runner.ts         lance une exécution et prépare le contexte ctx
+    tools.ts          niveaux d'accès, simulation, mise en attente
+    journal.ts        le journal des exécutions
+    notes.ts, state.ts, approvals.ts, settings.ts, scheduler.ts
+    vault.ts          le coffre
+    mcp.ts            le client MCP
+    catalog.ts        la sélection vérifiée
+    mcp-registry.ts   l'index local du registre et la popularité
+    toolsources.ts    les outils effectifs d'un agent
+    db.ts             la base SQLite et ses migrations
+  api.ts, api-tools.ts, server.ts, cli.ts
+web/                  l'interface (React, Vite)
+test/                 les tests (faux Claude, vrai serveur MCP local, Google et registre simulés)
+```
+
+Sous le capot : Node 24 (TypeScript exécuté directement), Fastify, SQLite intégré à Node (`node:sqlite`), le SDK
+Anthropic, le SDK MCP, Zod, croner, et React avec Vite pour l'interface.
+
+## État du projet
+
+Hive tourne en local. Le déploiement sur un serveur personnel (Kubernetes, derrière une authentification) et les
+premiers vrais agents (budget, mails) sont à venir. Ce qui reste à faire ou à vérifier est listé dans
+[TODO.md](TODO.md).
+
+Identité visuelle inspirée de [Sillage](https://marlburrow.github.io/sillage/).
