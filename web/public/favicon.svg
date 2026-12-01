@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Le logo de Hive : une alvéole pleine dans une alvéole. Fond bleu nuit pour rester lisible sur un onglet clair. -->
+  <path d="M16 1.8 28.4 9v14.2L16 30.2 3.6 23.2V9z" fill="#0b1322" stroke="#f4b740" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M16 10.2l5.4 3.1v6.3L16 22.8l-5.4-3.2v-6.3z" fill="#f4b740"/>
+</svg>
