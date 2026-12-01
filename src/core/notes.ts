@@ -102,6 +102,17 @@ export function updateNote(
   return getNote(id)!;
 }
 
+/**
+ * Adopter une note écrite par un agent : elle devient la tienne, épinglée. Les agents qui la lisent l'appliquent alors
+ * comme une de tes règles (elle est en entier dans leur prompt).
+ */
+export function adoptNote(id: number): Note {
+  const note = getNote(id);
+  if (!note) throw new Error(`Note n°${id} introuvable`);
+  db().prepare("UPDATE notes SET author = 'moi', pinned = 1, updated_at = ? WHERE id = ?").run(now(), id);
+  return getNote(id)!;
+}
+
 export function deleteNote(id: number): void {
   const { changes } = db().prepare('DELETE FROM notes WHERE id = ?').run(id);
   if (!changes) throw new Error(`Note n°${id} introuvable`);

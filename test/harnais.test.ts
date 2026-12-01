@@ -13,7 +13,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hive-test-'));
 const { loadAgents } = await import('../src/core/registry.ts');
 const { startRun, acceptApproval } = await import('../src/core/runner.ts');
 const { listEvents } = await import('../src/core/journal.ts');
-const { createNote, getNote, listNotes, notesFor, updateNote } = await import('../src/core/notes.ts');
+const { adoptNote, createNote, getNote, listNotes, notesFor, updateNote } = await import('../src/core/notes.ts');
 const { listApprovals } = await import('../src/core/approvals.ts');
 const { setAgentToolSettings } = await import('../src/core/toolsources.ts');
 
@@ -126,6 +126,17 @@ test('par défaut, un outil s’exécute sans rien demander : l’activer, c’e
   assert.equal(run.status, 'termine', run.error ?? '');
   assert.equal(getNote(note.id), undefined);
   assert.ok(!listApprovals('en_attente').some((a) => a.tool === 'carnet_supprimer'));
+});
+
+test('adopter une note écrite par un agent : elle devient la tienne, épinglée, et entre en entier dans son prompt', () => {
+  const note = createNote({ scope: 'agents', agents: ['carnet'], title: 'Ton à adopter', content: 'Tutoie l’utilisateur.', author: 'carnet' });
+  assert.equal(note.pinned, false);
+  assert.ok(!notesFor('carnet').forPrompt().includes('Tutoie l’utilisateur.'), 'non épinglée : seulement son titre');
+  const adopted = adoptNote(note.id);
+  assert.equal(adopted.author, 'moi');
+  assert.equal(adopted.pinned, true);
+  assert.deepEqual(adopted.agents, ['carnet'], 'elle garde ses lecteurs');
+  assert.ok(notesFor('carnet').forPrompt().includes('Tutoie l’utilisateur.'));
 });
 
 test('en simulation, rien n’est écrit', async () => {

@@ -1282,6 +1282,30 @@ pre.plain {
   font-stretch: 106%;
   font-weight: 620;
 }
+.note-item.by-agent {
+  /* Une note écrite par un agent : un liseré de sa couleur, les tiennes restent sobres. */
+  box-shadow: inset 3px 0 0 var(--claude);
+}
+.note-origin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--claude) 10%, var(--surface));
+  font-size: 13.5px;
+}
+.note-origin span {
+  display: inline;
+}
+.note-origin .icon {
+  margin-right: 6px;
+  vertical-align: -2px;
+  color: var(--claude);
+}
 .note-item.active,
 .note-item.active:hover:not(:disabled) {
   border-color: var(--honey);

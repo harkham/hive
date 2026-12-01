@@ -4,7 +4,8 @@ import { useMemo, useState } from 'react';
 import { api, type Note, type NoteInput } from '../api';
 import { ago, dateTime, ErrorBox, Icon, useData } from '../lib';
 
-type Draft = NoteInput & { id?: number };
+// author : 'moi' ou l'agent qui l'a écrite (absent pour une nouvelle note).
+type Draft = NoteInput & { id?: number; author?: string };
 // Une nouvelle note est épinglée et lue par tous : ce que tu écris est en général une règle ou une préférence.
 const EMPTY: Draft = { title: '', content: '', scope: 'global', agents: [], pinned: true };
 
@@ -19,7 +20,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
 export function NotesPage() {
   const { data: notes, error, reload } = useData(api.notes, []);
   const { data: agents } = useData(api.agents, []);
-  // 'toutes', 'epinglees', 'global' ou 'agent:<id>' (ce que lit cet agent)
+  // 'toutes', 'epinglees', 'global', 'par-moi', 'par-agents' ou 'agent:<id>' (ce que lit cet agent)
   const [filter, setFilter] = useState('toutes');
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<Draft>();
@@ -36,6 +37,8 @@ export function NotesPage() {
           (filter === 'toutes' ||
             (filter === 'epinglees' && n.pinned) ||
             (filter === 'global' && n.scope === 'global') ||
+            (filter === 'par-moi' && n.author === 'moi') ||
+            (filter === 'par-agents' && n.author !== 'moi') ||
             (filterAgent !== undefined && readBy(n, filterAgent))) &&
           (!query || `${n.title}\n${n.content}`.toLowerCase().includes(query.toLowerCase())),
       ),
@@ -64,6 +67,17 @@ export function NotesPage() {
       };
       const saved = draft.id ? await api.updateNote(draft.id, body) : await api.createNote(body);
       setDraft(toDraft(saved));
+      setSaveError(undefined);
+      await reload();
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function adopt() {
+    if (!draft?.id) return;
+    try {
+      setDraft(toDraft(await api.adoptNote(draft.id)));
       setSaveError(undefined);
       await reload();
     } catch (e) {
@@ -121,6 +135,8 @@ export function NotesPage() {
               <option value="toutes">Toutes</option>
               <option value="epinglees">Épinglées</option>
               <option value="global">Pour tous les agents</option>
+              <option value="par-moi">Écrites par moi</option>
+              <option value="par-agents">Écrites par les agents</option>
               {(agents ?? []).map((a) => (
                 <option key={a.id} value={`agent:${a.id}`}>
                   Lues par {a.name}
@@ -129,7 +145,11 @@ export function NotesPage() {
             </select>
           </div>
           {visible.map((note) => (
-            <button key={note.id} className={`note-item ${draft?.id === note.id ? 'active' : ''}`} onClick={() => setDraft(toDraft(note))}>
+            <button
+              key={note.id}
+              className={`note-item${note.author !== 'moi' ? ' by-agent' : ''}${draft?.id === note.id ? ' active' : ''}`}
+              onClick={() => setDraft(toDraft(note))}
+            >
               <strong>{note.title}</strong>
               <span className="muted">{note.content.slice(0, 120) || '(vide)'}</span>
               <span className="note-meta">
@@ -142,7 +162,12 @@ export function NotesPage() {
                 <span className="badge muted" title="Les agents qui lisent cette note">
                   {note.scope === 'global' ? 'Tous les agents' : note.agents.map(agentName).join(', ')}
                 </span>
-                {note.author !== 'moi' && <span className="badge claude">Écrite par {agentName(note.author)}</span>}
+                {note.author !== 'moi' && (
+                  <span className="badge claude">
+                    <Icon name="agents" size={12} />
+                    Écrite par {agentName(note.author)}
+                  </span>
+                )}
                 <span title={dateTime(note.updated_at)}>{ago(note.updated_at)}</span>
               </span>
             </button>
@@ -154,6 +179,16 @@ export function NotesPage() {
 
         {draft ? (
           <div className="panel note-editor">
+            {draft.author && draft.author !== 'moi' && (
+              <div className="note-origin">
+                <span>
+                  <Icon name="agents" size={15} />
+                  Écrite par <strong>{agentName(draft.author)}</strong>. Adopte-la pour en faire une de tes règles : elle devient la tienne,
+                  épinglée, et les agents qui la lisent l’appliquent.
+                </span>
+                <button onClick={adopt}>Adopter</button>
+              </div>
+            )}
             <input
               className="title-input"
               placeholder="Titre"
@@ -224,6 +259,7 @@ export function NotesPage() {
 
 const toDraft = (note: Note): Draft => ({
   id: note.id,
+  author: note.author,
   title: note.title,
   content: note.content,
   scope: note.scope,

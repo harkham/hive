@@ -149,6 +149,7 @@ export const api = {
   createNote: (note: NoteInput) => request<Note>('POST', '/api/notes', note),
   updateNote: (id: number, note: Partial<NoteInput>) => request<Note>('PUT', `/api/notes/${id}`, note),
   deleteNote: (id: number) => request<{ ok: boolean }>('DELETE', `/api/notes/${id}`),
+  adoptNote: (id: number) => request<Note>('POST', `/api/notes/${id}/adopter`),
   approvals: (status?: Approval['status']) => request<Approval[]>('GET', `/api/approvals${status ? `?status=${status}` : ''}`),
   accept: (id: number) => request<{ ok: boolean }>('POST', `/api/approvals/${id}/accept`),
   reject: (id: number) => request<{ ok: boolean }>('POST', `/api/approvals/${id}/reject`),

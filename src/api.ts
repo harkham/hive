@@ -7,7 +7,7 @@ import { apiKeyStatus, deleteApiKey, saveApiKey, testActiveKey } from './core/an
 import { countPendingApprovals, listApprovals, type Approval } from './core/approvals.ts';
 import { MODELS } from './core/cost.ts';
 import { listEvents } from './core/journal.ts';
-import { createNote, deleteNote, getNote, listNotes, updateNote } from './core/notes.ts';
+import { adoptNote, createNote, deleteNote, getNote, listNotes, updateNote } from './core/notes.ts';
 import { CHAT_AGENT } from './api-chat.ts';
 import {
   agentFilePath,
@@ -237,6 +237,12 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
   app.delete('/api/notes/:id', async (req) => {
     deleteNote(Id.parse(req.params).id);
     return { ok: true };
+  });
+  // Une note écrite par un agent devient la tienne, épinglée.
+  app.post('/api/notes/:id/adopter', async (req) => {
+    const { id } = Id.parse(req.params);
+    if (!getNote(id)) throw notFound(`Note n°${id} introuvable`);
+    return adoptNote(id);
   });
 
   // ---- À valider
