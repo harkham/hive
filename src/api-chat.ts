@@ -11,12 +11,12 @@ import {
   MAX_TOTAL_BYTES,
   uploadFiles,
 } from './core/attachments.ts';
-import { createConversation, deleteConversation, getConversation, listConversations } from './core/conversations.ts';
+import { aboutRun, createConversation, deleteConversation, getConversation, listConversations } from './core/conversations.ts';
 import { listEvents } from './core/journal.ts';
 import { markConversationViewed } from './core/notifications.ts';
 import { getAgent } from './core/registry.ts';
 import { startRun } from './core/runner.ts';
-import { childRuns, conversationRuns, type Run } from './core/runs.ts';
+import { childRuns, conversationRuns, getRun, type Run } from './core/runs.ts';
 import type { Attachment } from './core/types.ts';
 
 /** L'agent qui répond dans le chat. */
@@ -31,6 +31,8 @@ const Message = z.object({
     .max(MAX_FILES)
     .default([]),
 });
+/** Une nouvelle conversation peut partir d'un rapport (« Discuter ») : l'exécution dont elle parle. */
+const NewConversation = Message.extend({ aboutRunId: z.number().int().optional() });
 /** Les fichiers en base64 (un tiers de plus) et le texte : au-delà, Fastify refuse le message (1 Mo par défaut). */
 const BODY_LIMIT = Math.ceil((MAX_TOTAL_BYTES * 4) / 3) + 1024 * 1024;
 const httpError = (statusCode: number, message: string) => Object.assign(new Error(message), { statusCode });
@@ -127,15 +129,28 @@ export async function registerChatApi(app: FastifyInstance): Promise<void> {
     // La page est à l'écran : pas besoin de notifier la réponse qui arrive.
     if ((req.query as { visible?: string }).visible === '1') markConversationViewed(id);
     const messages = conversationRuns(id).map(messageView);
-    return { conversation, agent: chatAgent(), messages, busy: messages.some((m) => m.status === 'en_cours') };
+    const about = aboutRun(conversation.about_run_id);
+    return {
+      conversation,
+      agent: chatAgent(),
+      // Sans le texte du rapport : la page affiche d'où vient la conversation, avec un lien vers l'exécution.
+      about: about && { runId: about.runId, agentId: about.agentId, agentName: about.agentName, task: about.task, startedAt: about.startedAt },
+      messages,
+      busy: messages.some((m) => m.status === 'en_cours'),
+    };
   });
 
   // Nouvelle conversation, avec son premier message.
   app.post('/api/conversations', { bodyLimit: BODY_LIMIT }, async (req) => {
-    const { message, files } = Message.parse(req.body);
+    const { message, files, aboutRunId } = NewConversation.parse(req.body);
     const agent = chatAgent();
+    if (aboutRunId !== undefined) {
+      const run = getRun(aboutRunId);
+      if (!run) throw httpError(404, `Exécution n°${aboutRunId} introuvable`);
+      if (run.status !== 'termine' || !run.result) throw httpError(400, `L’exécution n°${aboutRunId} n’a pas de rapport.`);
+    }
     return withFiles(files, (attachments) => {
-      const conversation = createConversation(agent.id, message);
+      const conversation = createConversation(agent.id, message, aboutRunId);
       const { runId } = startRun(agent.id, { trigger: 'chat', task: message, conversationId: conversation.id, attachments });
       return { id: conversation.id, runId };
     });

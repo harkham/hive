@@ -18,6 +18,7 @@ import {
   type Attachment,
   type BetaContentBlockParam,
   type BetaMessage,
+  type ConversationAbout,
   type BetaMessageParam,
   type BetaTextBlockParam,
 } from '../../src/sdk.ts';
@@ -50,12 +51,15 @@ export default defineHarness({
         cache_control: { type: 'ephemeral' },
       },
     ];
-    // La conversation jusqu'ici (vide au premier message, ou hors du chat), puis ton nouveau message : les fichiers
-    // joints d'abord (cités par leur file_id, l'API les a déjà), puis ton texte. Ils restent dans l'historique, les
-    // messages suivants peuvent donc encore s'y rapporter.
+    // La conversation jusqu'ici (vide au premier message, ou hors du chat), puis ton nouveau message : le rapport dont
+    // elle parle si elle a été ouverte avec « Discuter » (tant qu'il n'est pas encore dans l'historique : le premier
+    // message a pu échouer), les fichiers joints (cités par leur file_id, l'API les a déjà), puis ton texte. Ils restent
+    // dans l'historique, les messages suivants peuvent donc encore s'y rapporter.
+    const about = ctx.conversation?.history.length === 0 ? ctx.conversation.about : null;
+    const joined = [...(about ? [reportBlock(about)] : []), ...ctx.attachments.map(attachmentBlock)];
     const message: BetaMessageParam = {
       role: 'user',
-      content: ctx.attachments.length === 0 ? ctx.task : [...ctx.attachments.map(attachmentBlock), { type: 'text', text: ctx.task }],
+      content: joined.length === 0 ? ctx.task : [...joined, { type: 'text', text: ctx.task }],
     };
     const messages: BetaMessageParam[] = [...(ctx.conversation?.history ?? []), message];
 
@@ -108,6 +112,17 @@ export default defineHarness({
     throw new Error(`Arrêt après ${MAX_TOURS} tours sans réponse finale.`);
   },
 });
+
+/** Le rapport d'un agent (le résultat d'une exécution), joint comme un document texte : son titre dit d'où il vient. */
+function reportBlock(about: ConversationAbout): BetaContentBlockParam {
+  const date = new Date(about.startedAt).toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' });
+  return {
+    type: 'document',
+    source: { type: 'text', media_type: 'text/plain', data: about.report },
+    title: `Rapport de ${about.agentName} (exécution n°${about.runId})`,
+    context: `Produit le ${date}, pour la tâche : ${about.task}`,
+  };
+}
 
 /** Un fichier joint, tel que l'API le lit : une image, ou un document (PDF, texte) qui porte son nom. */
 function attachmentBlock(file: Attachment): BetaContentBlockParam {

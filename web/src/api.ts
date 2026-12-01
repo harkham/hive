@@ -318,6 +318,7 @@ export interface Conversation {
   id: number;
   agent_id: string;
   title: string;
+  about_run_id: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -338,9 +339,18 @@ export interface ChatMessage {
   activity: string[];
   delegations: Array<{ runId: number; agentId: string; agentName: string; status: RunStatus }>;
 }
+/** Le rapport dont parle une conversation ouverte avec « Discuter ». */
+export interface ConversationAbout {
+  runId: number;
+  agentId: string;
+  agentName: string;
+  task: string;
+  startedAt: string;
+}
 export interface ConversationDetail {
   conversation: Conversation;
   agent: { id: string; name: string };
+  about: ConversationAbout | null;
   messages: ChatMessage[];
   busy: boolean;
 }
@@ -355,7 +365,9 @@ export const chatApi = {
   // visible : la page est à l'écran (une réponse qui arrive n'a pas besoin de notification).
   conversation: (id: number, visible = false) =>
     request<ConversationDetail>('GET', `/api/conversations/${id}${visible ? '?visible=1' : ''}`),
-  start: (message: string, files: ChatFile[] = []) => request<{ id: number; runId: number }>('POST', '/api/conversations', { message, files }),
+  // aboutRunId : la conversation part d'un rapport (« Discuter »), joint au message.
+  start: (message: string, files: ChatFile[] = [], aboutRunId?: number) =>
+    request<{ id: number; runId: number }>('POST', '/api/conversations', { message, files, aboutRunId }),
   send: (id: number, message: string, files: ChatFile[] = []) =>
     request<{ runId: number }>('POST', `/api/conversations/${id}/messages`, { message, files }),
   remove: (id: number) => request<{ ok: boolean }>('DELETE', `/api/conversations/${id}`),

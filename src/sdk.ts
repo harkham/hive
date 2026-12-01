@@ -16,6 +16,7 @@ export type {
   BetaTextBlockParam,
   BetaTool,
   BetaToolUnion,
+  ConversationAbout,
   ConversationApi,
   BetaToolResultBlockParam,
   ClaudeParams,

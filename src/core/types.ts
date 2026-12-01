@@ -164,9 +164,22 @@ export interface Attachment {
   size: number;
 }
 
+/** Le rapport dont parle une conversation ouverte avec « Discuter » : une exécution terminée et son résultat. */
+export interface ConversationAbout {
+  runId: number;
+  agentId: string;
+  agentName: string;
+  task: string;
+  /** Le résultat de l'exécution. */
+  report: string;
+  startedAt: string;
+}
+
 /** Une conversation du chat, vue par le harnais. */
 export interface ConversationApi {
   id: number;
+  /** Ouverte depuis un rapport : à joindre au message tant que l'historique est vide (le premier message a pu échouer). */
+  about: ConversationAbout | null;
   /** Les messages échangés jusqu'ici, au format de l'API (réflexions et résultats d'outils compris). */
   history: BetaMessageParam[];
   /** Remplace l'historique : à appeler à la fin d'une réponse réussie, avec tous les messages. */

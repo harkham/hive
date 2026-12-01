@@ -186,6 +186,11 @@ const migrations: string[] = [
   );
   CREATE INDEX attachments_run ON attachments(run_id);
   `,
+  `
+  -- Une conversation ouverte depuis un rapport (« Discuter ») : l'exécution dont elle parle. Son résultat est joint au
+  -- message tant que la conversation n'a pas d'historique.
+  ALTER TABLE conversations ADD COLUMN about_run_id INTEGER REFERENCES runs(id) ON DELETE SET NULL;
+  `,
 ];
 
 let database: DatabaseSync | undefined;

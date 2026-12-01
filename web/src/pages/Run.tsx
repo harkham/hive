@@ -79,6 +79,13 @@ export function RunPage({ id }: { id: number }) {
             </button>
           ) : (
             <>
+              {/* Un rapport terminé : en discuter avec Hive, qui l'aura sous les yeux. (Un message du chat a déjà sa conversation.) */}
+              {run.status === 'termine' && run.result && !run.conversation_id && (
+                <a className="button" href={`#/chat/rapport/${run.id}`}>
+                  <Icon name="chat" size={16} />
+                  Discuter
+                </a>
+              )}
               <button onClick={() => relaunch(true)}>Rejouer en simulation</button>
               <button className="primary" onClick={() => relaunch(false)}>
                 <Icon name="play" size={16} />

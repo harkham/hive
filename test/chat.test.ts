@@ -343,3 +343,64 @@ test('routes du chat : fichier refusé ou conversation occupée, rien n’est en
     await app.close();
   }
 });
+
+test('« Discuter » : le rapport est joint tant que la conversation n’a pas d’historique, même après un premier échec', async () => {
+  // Un rapport : une exécution de Carnet terminée avec un résultat.
+  const report = await startRun('carnet', {
+    trigger: 'test',
+    task: 'Fais le point sur le carnet',
+    claudeCall: fakeClaude([reply('end_turn', [{ type: 'text', text: 'Trois notes, dont une en double.' }])]).call,
+  }).done;
+  assert.equal(report.status, 'termine');
+  const conversation = createConversation('hive', 'Laquelle est en double ?', report.id);
+  assert.equal(conversationFor(conversation.id).about?.report, 'Trois notes, dont une en double.');
+
+  // Le premier message échoue : rien n'est gardé, le rapport sera joint de nouveau.
+  const failing = await startRun('hive', {
+    trigger: 'chat',
+    task: 'Laquelle est en double ?',
+    conversationId: conversation.id,
+    claudeCall: async () => {
+      throw new Error('boum');
+    },
+  }).done;
+  assert.equal(failing.status, 'erreur');
+
+  const fake = fakeClaude([reply('end_turn', [{ type: 'text', text: 'La note « Ville ».' }]), reply('end_turn', [{ type: 'text', text: 'Oui.' }])]);
+  const ask = (task: string) => startRun('hive', { trigger: 'chat', task, conversationId: conversation.id, claudeCall: fake.call }).done;
+  assert.equal((await ask('Laquelle est en double ?')).status, 'termine');
+  const first = fake.requests[0]!.messages[0]!.content as Array<Record<string, any>>;
+  assert.equal(first[0]!.type, 'document');
+  assert.deepEqual(first[0]!.source, { type: 'text', media_type: 'text/plain', data: 'Trois notes, dont une en double.' });
+  assert.equal(first[0]!.title, `Rapport de Carnet (exécution n°${report.id})`);
+  assert.match(first[0]!.context, /Fais le point sur le carnet/);
+  assert.deepEqual(first.at(-1), { type: 'text', text: 'Laquelle est en double ?' });
+
+  // Message suivant : le rapport est dans l'historique, il n'est pas joint une deuxième fois.
+  assert.equal((await ask('Tu es sûr ?')).status, 'termine');
+  const second = fake.requests[1]!.messages;
+  assert.equal((second[0]!.content as Array<Record<string, any>>)[0]!.type, 'document');
+  assert.equal(second.at(-1)!.content, 'Tu es sûr ?');
+});
+
+test('route « Discuter » : une exécution inconnue ou sans rapport est refusée, rien n’est créé', async () => {
+  const { default: Fastify } = await import('fastify');
+  const { registerChatApi } = await import('../src/api-chat.ts');
+  const { listConversations } = await import('../src/core/conversations.ts');
+  const app = Fastify();
+  await registerChatApi(app);
+  const failed = await startRun('carnet', {
+    trigger: 'test',
+    task: 'x',
+    claudeCall: async () => {
+      throw new Error('boum');
+    },
+  }).done;
+  const before = listConversations().length;
+  let res = await app.inject({ method: 'POST', url: '/api/conversations', payload: { message: 'Et alors ?', aboutRunId: 999_999 } });
+  assert.equal(res.statusCode, 404);
+  res = await app.inject({ method: 'POST', url: '/api/conversations', payload: { message: 'Et alors ?', aboutRunId: failed.id } });
+  assert.equal(res.statusCode, 400);
+  assert.match(res.json().message, /n’a pas de rapport/);
+  assert.equal(listConversations().length, before);
+});

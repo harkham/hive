@@ -33,6 +33,8 @@ export function App() {
   else if (section === 'runs' && param) page = <RunPage id={Number(param)} />;
   else if (section === 'validations') page = <ApprovalsPage onChange={reload} />;
   else if (section === 'carnet') page = <NotesPage />;
+  // #/chat/rapport/<n°> : une nouvelle conversation à propos du rapport d'une exécution (« Discuter »).
+  else if (section === 'chat' && param === 'rapport' && sub) page = <ChatPage aboutRunId={Number(sub)} overview={overview} />;
   else if (section === 'chat') page = <ChatPage id={param ? Number(param) : undefined} overview={overview} />;
   else if (section === 'outils') page = <ToolsPage param={param} message={sub} />;
   else if (section === 'historique') page = <HistoryPage />;

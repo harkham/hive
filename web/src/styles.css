@@ -1449,6 +1449,15 @@ a.button {
   text-decoration: none;
   font-weight: 650;
 }
+/* Un lien en forme de bouton ordinaire, bordé comme un bouton (« Discuter » à côté de « Rejouer en simulation »). */
+a.button:not(.primary, .ghost) {
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-weight: 560;
+}
+a.button:not(.primary, .ghost):hover {
+  background: var(--raised);
+}
 a.button.primary {
   background: var(--honey-fill);
   color: var(--honey-ink);
@@ -2301,6 +2310,46 @@ a.button.primary:hover {
   justify-items: start;
   gap: 10px;
   padding: 8px 0 28px;
+}
+/* Une conversation ouverte avec « Discuter » : le rapport dont elle parle, qui mène à son exécution. */
+.chat-about {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  max-width: 640px;
+  margin-bottom: 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--honey);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13.5px;
+  text-align: left;
+  text-decoration: none;
+}
+.chat-about:hover {
+  background: var(--raised);
+}
+.chat-about .icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--honey);
+}
+.chat-about-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.chat-about-task {
+  overflow: hidden;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chat-report-intro .chat-about {
+  margin: 4px 0 0;
 }
 .chat-welcome h2 {
   margin: 8px 0 0;

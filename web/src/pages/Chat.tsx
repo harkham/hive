@@ -1,11 +1,11 @@
 // Le chat principal : tu parles à Hive (agent « hive », harnais « chat »), qui répond avec le carnet et le web et confie le reste à tes
 // agents. Chaque message est une exécution (lien « Journal ») ; les tâches confiées apparaissent sous la réponse.
 import { useEffect, useRef, useState } from 'react';
-import { api, chatApi, type ChatMessage, type ConversationDetail, type Overview } from '../api';
+import { api, chatApi, type ChatMessage, type ConversationAbout, type ConversationDetail, type Overview } from '../api';
 import { Markdown } from '../markdown';
 import { ago, duration, ErrorBox, go, HexGlyph, Icon, Logo, useData, usd } from '../lib';
 
-export function ChatPage({ id, overview }: { id?: number; overview?: Overview }) {
+export function ChatPage({ id, aboutRunId, overview }: { id?: number; aboutRunId?: number; overview?: Overview }) {
   const { data: conversations, reload: reloadList } = useData(chatApi.conversations, [id]);
   const [detail, setDetail] = useState<ConversationDetail>();
   const [error, setError] = useState<string>();
@@ -45,7 +45,7 @@ export function ChatPage({ id, overview }: { id?: number; overview?: Overview })
   async function send(message: string, attached: File[]) {
     const files = await Promise.all(attached.map(async (file) => ({ name: file.name, type: file.type, data: await base64Of(file) })));
     if (id === undefined) {
-      const started = await chatApi.start(message, files);
+      const started = await chatApi.start(message, files, aboutRunId);
       go(`/chat/${started.id}`);
     } else {
       await chatApi.send(id, message, files);
@@ -109,7 +109,15 @@ export function ChatPage({ id, overview }: { id?: number; overview?: Overview })
         </nav>
 
         <section className="chat-thread" aria-live="polite">
-          {id === undefined ? <Welcome /> : detail ? <Thread detail={detail} onDelete={remove} /> : null}
+          {id === undefined ? (
+            aboutRunId !== undefined ? (
+              <ReportIntro runId={aboutRunId} />
+            ) : (
+              <Welcome />
+            )
+          ) : detail ? (
+            <Thread detail={detail} onDelete={remove} />
+          ) : null}
           <ErrorBox message={error} />
           {overview?.apiKey === 'aucune' && (
             <a className="attention" href="#/reglages">
@@ -118,7 +126,13 @@ export function ChatPage({ id, overview }: { id?: number; overview?: Overview })
               <span className="attention-cta">Réglages</span>
             </a>
           )}
-          <Composer busy={busy} onSend={send} autoFocus key={id ?? 'nouvelle'} />
+          <Composer
+            busy={busy}
+            onSend={send}
+            autoFocus
+            key={id ?? `nouvelle-${aboutRunId ?? ''}`}
+            placeholder={id === undefined && aboutRunId !== undefined ? 'Pose ta question sur ce rapport' : undefined}
+          />
         </section>
       </div>
     </div>
@@ -165,6 +179,38 @@ function Welcome() {
   );
 }
 
+/** Une conversation à propos d'un rapport : d'où il vient, avec un lien vers l'exécution (son journal, sa réponse). */
+function AboutReport({ about }: { about: ConversationAbout }) {
+  return (
+    <a className="chat-about" href={`#/runs/${about.runId}`}>
+      <Icon name="history" size={16} />
+      <span className="chat-about-text">
+        <span>
+          Rapport de <strong>{about.agentName}</strong>, {ago(about.startedAt)}
+        </span>
+        <span className="chat-about-task">{about.task}</span>
+      </span>
+    </a>
+  );
+}
+
+/** Nouvelle conversation ouverte avec « Discuter » : le rapport dont elle parle, que Hive aura sous les yeux. */
+function ReportIntro({ runId }: { runId: number }) {
+  const { data, error } = useData(() => api.run(runId, Number.MAX_SAFE_INTEGER), [runId]);
+  const { data: agents } = useData(api.agents, []);
+  if (error) return <ErrorBox message={error} />;
+  if (!data) return null;
+  const { run } = data;
+  const agentName = agents?.find((a) => a.id === run.agent_id)?.name ?? run.agent_id;
+  return (
+    <div className="chat-welcome chat-report-intro">
+      <h2>Discuter du rapport</h2>
+      <AboutReport about={{ runId: run.id, agentId: run.agent_id, agentName, task: run.task, startedAt: run.started_at }} />
+      <p>Hive l’aura sous les yeux, et peut redemander des précisions à {agentName}.</p>
+    </div>
+  );
+}
+
 function Thread({ detail, onDelete }: { detail: ConversationDetail; onDelete: () => void }) {
   const end = useRef<HTMLDivElement>(null);
   const last = detail.messages.at(-1);
@@ -179,6 +225,7 @@ function Thread({ detail, onDelete }: { detail: ConversationDetail; onDelete: ()
         <h2>{detail.conversation.title}</h2>
         <DeleteButton onDelete={onDelete} />
       </div>
+      {detail.about && <AboutReport about={detail.about} />}
       <ol className="chat-messages">
         {detail.messages.map((m) => (
           <Exchange key={m.runId} message={m} agentName={detail.agent.name} />
@@ -311,10 +358,13 @@ function Composer({
   busy,
   onSend,
   autoFocus,
+  placeholder,
 }: {
   busy: boolean;
   onSend: (message: string, files: File[]) => Promise<void>;
   autoFocus?: boolean;
+  /** À la place de « Écris à Hive ». */
+  placeholder?: string;
 }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -476,7 +526,7 @@ function Composer({
                   ? 'Hive répond…'
                   : files.length > 0
                     ? 'Que doit faire Hive de ces fichiers ?'
-                    : 'Écris à Hive'
+                    : (placeholder ?? 'Écris à Hive')
           }
           aria-label="Ton message"
           onChange={(e) => setText(e.target.value)}
