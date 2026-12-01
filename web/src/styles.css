@@ -318,6 +318,37 @@ code,
   white-space: pre-wrap;
   color: var(--ink);
 }
+/* En-tête d'un agent : resserré (titre plus petit, description sur deux lignes, une ligne d'état). */
+.agent-head {
+  margin-bottom: 18px;
+}
+.agent-head .crumb {
+  margin-bottom: 6px;
+}
+.agent-head h1 {
+  font-size: clamp(1.7rem, 4vw, 2.3rem);
+}
+.agent-head .lead {
+  display: -webkit-box;
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: 0.95rem;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.agent-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin-top: 8px;
+  color: var(--faint);
+  font-size: 12.5px;
+}
+.agent-meta strong {
+  color: var(--muted);
+  font-weight: 600;
+}
 .crumb {
   display: inline-flex;
   align-items: center;

@@ -3,6 +3,32 @@ import { useState } from 'react';
 import { api, type Approval } from '../api';
 import { ago, dateTime, ErrorBox, Fold, Json, useData } from '../lib';
 
+/**
+ * Le résultat d'une action en quelques mots : le JSON brut d'un outil (« [{"items":[{"id":… ») devient « 10 éléments »,
+ * un objet ses premiers champs, un texte sa première ligne. Le détail complet reste dans l'infobulle et le journal.
+ */
+function readableResult(result: string | null): string {
+  if (!result) return '—';
+  const count = (n: number) => `${n} élément${n > 1 ? 's' : ''}`;
+  try {
+    const value = JSON.parse(result) as unknown;
+    if (Array.isArray(value)) return count(value.length);
+    if (value && typeof value === 'object') {
+      const entries = Object.entries(value as Record<string, unknown>);
+      const list = entries.find(([, v]) => Array.isArray(v));
+      if (list) return count((list[1] as unknown[]).length);
+      return entries
+        .filter(([, v]) => v !== null && typeof v !== 'object')
+        .slice(0, 3)
+        .map(([k, v]) => `${k} : ${String(v)}`)
+        .join(', ') || 'Fait';
+    }
+    return String(value);
+  } catch {
+    return result.split('\n')[0]!;
+  }
+}
+
 const STATUS_LABEL: Record<Approval['status'], [string, string]> = {
   en_attente: ['En attente', 'info'],
   acceptee: ['Acceptée', 'ok'],
@@ -12,6 +38,8 @@ const STATUS_LABEL: Record<Approval['status'], [string, string]> = {
 
 export function ApprovalsPage({ onChange }: { onChange: () => void }) {
   const { data: approvals, error, reload } = useData(() => api.approvals(), [], 5000);
+  const { data: agents } = useData(api.agents, []);
+  const agentName = (id: string) => agents?.find((a) => a.id === id)?.name ?? id;
   const [busy, setBusy] = useState<number>();
   const [actionError, setActionError] = useState<string>();
 
@@ -46,7 +74,7 @@ export function ApprovalsPage({ onChange }: { onChange: () => void }) {
         <article key={a.id} className="approval">
           <header className="approval-head">
             <span>
-              <strong>{a.agent_id}</strong> demande <code>{a.tool}</code>
+              <strong>{agentName(a.agent_id)}</strong> demande <code>{a.tool}</code>
             </span>
             <span className="muted" title={dateTime(a.created_at)}>
               {ago(a.created_at)}
@@ -93,13 +121,13 @@ export function ApprovalsPage({ onChange }: { onChange: () => void }) {
                 {done.map((a) => (
                   <tr key={a.id}>
                     <td className="mono">{a.id}</td>
-                    <td>{a.agent_id}</td>
+                    <td>{agentName(a.agent_id)}</td>
                     <td title={a.tool}>{a.summary ?? <code>{a.tool}</code>}</td>
                     <td>
                       <span className={`badge ${STATUS_LABEL[a.status][1]}`}>{STATUS_LABEL[a.status][0]}</span>
                     </td>
                     <td className="ellipsis" title={a.result ?? ''}>
-                      {a.result ?? '—'}
+                      {a.run_id ? <a href={`#/runs/${a.run_id}`}>{readableResult(a.result)}</a> : readableResult(a.result)}
                     </td>
                     <td title={dateTime(a.decided_at)}>{ago(a.decided_at)}</td>
                   </tr>

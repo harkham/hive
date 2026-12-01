@@ -48,19 +48,33 @@ export function AgentPage({ id, tab: tabParam, overview }: { id: string; tab?: s
 
   return (
     <>
-      <header className="page-head hex-field">
+      <header className="page-head hex-field agent-head">
         <div>
           <a className="crumb" href="#/">
             <Icon name="back" size={16} />
             Agents
           </a>
           <h1>{agent.name}</h1>
-          <p className="lead">{agent.description}</p>
-          {agent.harnessName && (
-            <p className="muted small">
-              Harnais : <strong>{agent.harnessName}</strong> (<code>harnais/{agent.harness}/harnais.ts</code>)
-            </p>
-          )}
+          <p className="lead" title={agent.description}>
+            {agent.description}
+          </p>
+          <p className="agent-meta">
+            {agent.running && <span className="badge info">Au travail</span>}
+            {agent.settings?.enabled && agent.settings.schedule ? (
+              <span>
+                {agent.settings.watch ? 'Seulement s’il y a du nouveau' : 'Planifié'}
+                {agent.nextRun && <>, prochain lancement {ago(agent.nextRun)}</>}
+              </span>
+            ) : (
+              !agent.error && <span>À la demande</span>
+            )}
+            {agent.settings && <span>{agent.settings.model.replace('claude-', '')}</span>}
+            {agent.harnessName && (
+              <span title={`harnais/${agent.harness}/harnais.ts`}>
+                Harnais <strong>{agent.harnessName}</strong>
+              </span>
+            )}
+          </p>
         </div>
       </header>
 
@@ -147,8 +161,19 @@ function LaunchTab({ agent }: { agent: AgentDetail }) {
   );
 }
 
-export function RunsTable({ runs, showAgent }: { runs: import('../api').Run[]; showAgent?: boolean }) {
-  if (runs.length === 0) return <p className="muted empty-line">Aucune exécution pour l’instant. Lance l’agent pour voir son journal ici.</p>;
+export function RunsTable({
+  runs,
+  showAgent,
+  agentName = (id) => id,
+  empty = 'Aucune exécution pour l’instant. Lance l’agent pour voir son journal ici.',
+}: {
+  runs: import('../api').Run[];
+  showAgent?: boolean;
+  /** Le nom d'un agent d'après son identifiant (colonne Agent). */
+  agentName?: (id: string) => string;
+  empty?: string;
+}) {
+  if (runs.length === 0) return <p className="muted empty-line">{empty}</p>;
   return (
     <div className="table-wrap">
       <table className="table">
@@ -174,7 +199,7 @@ export function RunsTable({ runs, showAgent }: { runs: import('../api').Run[]; s
               className="clickable"
             >
               <td className="mono muted">{run.id}</td>
-              {showAgent && <td>{run.agent_id}</td>}
+              {showAgent && <td>{agentName(run.agent_id)}</td>}
               <td>
                 <StatusBadge status={run.status} />
                 {run.dry_run ? <span className="badge muted">Simulation</span> : null}
@@ -789,7 +814,11 @@ function SourceGroup({
           <span className="source-chevron" aria-hidden />
           <span className="source-name">{source.name}</span>
           <span className="source-count">
-            {tools.length === 0 ? 'déjà dans le harnais' : `${active.length} / ${tools.length} activé${active.length > 1 ? 's' : ''}`}
+            {tools.length === 0
+              ? source.tools.length === 0
+                ? 'aucun outil'
+                : 'déjà dans le harnais'
+              : `${active.length} / ${tools.length} activé${active.length > 1 ? 's' : ''}`}
           </span>
           {info && <span className={`source-info ${state}`}>{info}</span>}
         </button>
@@ -838,7 +867,7 @@ function SourceGroup({
       {open && (
         <div className="source-body" id={bodyId}>
           {tools.length === 0 ? (
-            <p className="muted small">Tous ses outils sont déjà dans le harnais.</p>
+            <p className="muted small">{source.tools.length === 0 ? 'Cette source ne propose aucun outil pour l’instant.' : 'Tous ses outils sont déjà dans le harnais.'}</p>
           ) : (
             <ul className="source-tool-list" aria-label={`Outils de ${source.name}`}>
               {children}

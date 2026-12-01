@@ -80,7 +80,7 @@ export const TRIGGER_LABEL: Record<string, string> = {
 export const tokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)} k` : String(n));
 
 // ---- Composants
-const STATUS: Record<RunStatus, { label: string; tone: string }> = {
+export const STATUS: Record<RunStatus, { label: string; tone: string }> = {
   en_cours: { label: 'En cours', tone: 'info' },
   termine: { label: 'Terminé', tone: 'ok' },
   erreur: { label: 'Erreur', tone: 'bad' },
