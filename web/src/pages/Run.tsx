@@ -1,7 +1,7 @@
-// Inspecteur d'une exécution : tout ce qui s'est passé, dans l'ordre, avec les requêtes exactes envoyées à Claude.
+// Inspecteur d'une exécution : tout ce qui s'est passé, tour par tour, avec les requêtes exactes envoyées à Claude.
 import { useEffect, useRef, useState } from 'react';
 import { api, type Run, type RunEvent } from '../api';
-import { dateTime, duration, ErrorBox, Fold, go, Json, StatusBadge, tokens, usd } from '../lib';
+import { dateTime, duration, ErrorBox, Fold, go, Icon, Json, StatusBadge, tokens, usd } from '../lib';
 
 export function RunPage({ id }: { id: number }) {
   const [run, setRun] = useState<Run>();
@@ -15,8 +15,8 @@ export function RunPage({ id }: { id: number }) {
     setRun(undefined);
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
-    // Charge les nouveaux événements toutes les secondes tant que l'exécution tourne
-    // (et encore un peu après : une validation acceptée plus tard s'ajoute au journal).
+    // Nouveaux événements chaque seconde tant que l'exécution tourne, puis toutes les 10 s
+    // (une demande acceptée plus tard s'ajoute encore au journal).
     const poll = async () => {
       try {
         const data = await api.run(id, lastId.current);
@@ -48,26 +48,30 @@ export function RunPage({ id }: { id: number }) {
 
   return (
     <>
-      <header className="page-head">
+      <header className="page-head hex-field">
         <div>
           <a className="crumb" href={`#/agents/${run.agent_id}`}>
-            ← {run.agent_id}
+            <Icon name="back" size={16} />
+            {run.agent_id}
           </a>
           <h1>
-            Exécution n°{run.id} <StatusBadge status={run.status} />
-            {run.dry_run ? <span className="badge muted">simulation</span> : null}
+            Exécution {run.id}
+            <StatusBadge status={run.status} />
+            {run.dry_run ? <span className="badge muted">Simulation</span> : null}
           </h1>
-          <p className="task">{run.task}</p>
+          <p className="lead task">{run.task}</p>
         </div>
-        <div className="row">
+        <div className="head-actions">
           {run.status === 'en_cours' ? (
             <button className="danger" onClick={() => api.cancelRun(run.id)}>
+              <Icon name="stop" size={16} />
               Arrêter
             </button>
           ) : (
             <>
               <button onClick={() => relaunch(true)}>Rejouer en simulation</button>
               <button className="primary" onClick={() => relaunch(false)}>
+                <Icon name="play" size={16} />
                 Relancer
               </button>
             </>
@@ -75,7 +79,7 @@ export function RunPage({ id }: { id: number }) {
         </div>
       </header>
 
-      <dl className="facts wide">
+      <dl className="facts">
         <div>
           <dt>Début</dt>
           <dd>{dateTime(run.started_at)}</dd>
@@ -85,14 +89,16 @@ export function RunPage({ id }: { id: number }) {
           <dd>{duration(run.started_at, run.ended_at)}</dd>
         </div>
         <div>
-          <dt>Déclencheur</dt>
-          <dd>{run.trigger}</dd>
+          <dt>Lancée</dt>
+          <dd>{TRIGGER[run.trigger] ?? run.trigger}</dd>
         </div>
         <div>
-          <dt>Tokens entrée / sortie</dt>
-          <dd>
-            {tokens(run.input_tokens + run.cache_read_tokens + run.cache_write_tokens)} / {tokens(run.output_tokens)}
-          </dd>
+          <dt>Tokens lus</dt>
+          <dd>{tokens(run.input_tokens + run.cache_read_tokens + run.cache_write_tokens)}</dd>
+        </div>
+        <div>
+          <dt>Tokens écrits</dt>
+          <dd>{tokens(run.output_tokens)}</dd>
         </div>
         <div>
           <dt>Coût estimé</dt>
@@ -101,44 +107,97 @@ export function RunPage({ id }: { id: number }) {
       </dl>
 
       {run.result && (
-        <section className="panel result">
-          <h2>Résultat</h2>
+        <section className="outcome">
+          <h2>Réponse finale</h2>
           <div className="prose">{run.result}</div>
         </section>
       )}
       {run.error && <div className="error-box">{run.error}</div>}
 
       <h2 className="section-title">Journal</h2>
-      <ol className="timeline">
-        {events.map((event) => (
-          <EventItem key={event.id} event={event} />
-        ))}
-        {run.status === 'en_cours' && <li className="event pending">…</li>}
-      </ol>
+      <Timeline events={events} running={run.status === 'en_cours'} />
     </>
+  );
+}
+
+const TRIGGER: Record<string, string> = { manuel: 'Depuis l’interface', planifie: 'Par la planification', cli: 'En ligne de commande', test: 'Test' };
+
+/** Découpe le journal en tours : un tour commence à chaque requête envoyée à Claude. */
+function groupByTurn(events: RunEvent[]): Array<{ turn: number | null; events: RunEvent[] }> {
+  const groups: Array<{ turn: number | null; events: RunEvent[] }> = [];
+  let turn = 0;
+  for (const event of events) {
+    if (event.type === 'requete_claude') groups.push({ turn: ++turn, events: [] });
+    else if (groups.length === 0 || ((event.type === 'fin' || event.type === 'erreur') && groups.at(-1)!.turn !== null)) {
+      groups.push({ turn: null, events: [] });
+    }
+    groups.at(-1)!.events.push(event);
+  }
+  return groups;
+}
+
+function Timeline({ events, running }: { events: RunEvent[]; running: boolean }) {
+  return (
+    <div className="timeline">
+      {groupByTurn(events).map((group, i) => (
+        <section key={i} className={group.turn ? 'turn' : 'turn plain'}>
+          {group.turn && <TurnHeader turn={group.turn} events={group.events} />}
+          <ol>
+            {group.events.map((event) => (
+              <EventItem key={event.id} event={event} />
+            ))}
+          </ol>
+        </section>
+      ))}
+      {running && (
+        <p className="waiting">
+          <span className="hex-glyph running" aria-hidden />
+          L’agent travaille…
+        </p>
+      )}
+    </div>
+  );
+}
+
+function TurnHeader({ turn, events }: { turn: number; events: RunEvent[] }) {
+  const response = events.find((e) => e.type === 'reponse_claude')?.data as Record<string, any> | undefined;
+  const tools = events.filter((e) => e.type === 'appel_outil').length;
+  return (
+    <header className="turn-head">
+      <h3>Tour {turn}</h3>
+      {response && (
+        <span className="turn-meta">
+          <span>{(response.duration_ms / 1000).toFixed(1)} s</span>
+          <span>{tokens(response.usage?.input_tokens ?? 0)} lus</span>
+          <span>{tokens(response.usage?.output_tokens ?? 0)} écrits</span>
+          {tools > 0 && <span>{tools} outil{tools > 1 ? 's' : ''}</span>}
+        </span>
+      )}
+    </header>
   );
 }
 
 const TYPE_LABEL: Record<string, string> = {
   debut: 'Début',
-  log: 'Log',
-  requete_claude: 'Requête',
-  reponse_claude: 'Claude',
-  appel_outil: 'Outil',
+  log: 'Note du harnais',
+  requete_claude: 'Envoyé à Claude',
+  reponse_claude: 'Claude répond',
+  appel_outil: 'Appel d’outil',
   resultat_outil: 'Résultat',
   validation: 'Validation',
   erreur: 'Erreur',
-  fin: 'Fin',
+  fin: 'Terminé',
 };
 
 function EventItem({ event }: { event: RunEvent }) {
   const data = (event.data ?? {}) as Record<string, any>;
+  const isToolError = event.type === 'resultat_outil' && data.isError;
   return (
-    <li className={`event ${event.type}`}>
+    <li className={`event ${event.type}${isToolError ? ' failed' : ''}`}>
       <div className="event-head">
         <span className="event-type">{TYPE_LABEL[event.type] ?? event.type}</span>
-        <span className="event-title">{event.title}</span>
-        <time>{new Date(event.at).toLocaleTimeString('fr-FR')}</time>
+        <span className="event-title">{titleOf(event, data)}</span>
+        <time dateTime={event.at}>{new Date(event.at).toLocaleTimeString('fr-FR')}</time>
       </div>
       <div className="event-body">
         <EventBody type={event.type} data={data} />
@@ -147,13 +206,37 @@ function EventItem({ event }: { event: RunEvent }) {
   );
 }
 
+function titleOf(event: RunEvent, data: Record<string, any>): string {
+  switch (event.type) {
+    case 'requete_claude':
+      return data.model ?? '';
+    case 'reponse_claude':
+      return STOP[data.stop_reason] ?? data.stop_reason ?? '';
+    case 'debut':
+      return data.task ? '' : event.title;
+    case 'fin':
+      return '';
+    default:
+      return event.title;
+  }
+}
+
+const STOP: Record<string, string> = {
+  tool_use: 'veut utiliser des outils',
+  end_turn: 'a fini',
+  max_tokens: 'coupé : limite de longueur atteinte',
+  refusal: 'refuse la demande',
+  pause_turn: 'fait une pause',
+};
+
 function EventBody({ type, data }: { type: string; data: Record<string, any> }) {
   switch (type) {
     case 'debut':
       return (
-        <p className="muted">
-          {data.settings?.model} · effort {data.settings?.effort}
-          {data.dryRun ? ' · simulation' : ''}
+        <p className="meta">
+          <span>{data.settings?.model}</span>
+          <span>effort {data.settings?.effort}</span>
+          {data.dryRun && <span>simulation</span>}
         </p>
       );
     case 'requete_claude':
@@ -162,26 +245,31 @@ function EventBody({ type, data }: { type: string; data: Record<string, any> }) 
       return (
         <>
           <Blocks blocks={data.content ?? []} />
-          <p className="meta">
-            {data.model} · arrêt : <code>{data.stop_reason}</code> · {tokens(data.usage?.input_tokens ?? 0)} en entrée
-            {data.usage?.cache_read_input_tokens ? ` (+${tokens(data.usage.cache_read_input_tokens)} en cache)` : ''},{' '}
-            {tokens(data.usage?.output_tokens ?? 0)} en sortie · {data.duration_ms} ms
-            {data.request_id ? ` · ${data.request_id}` : ''}
-          </p>
           {data.stop_details && <Json value={data.stop_details} />}
           <Fold summary="Réponse brute (JSON)">
+            <p className="meta">
+              <span>{data.model}</span>
+              <span>arrêt : {data.stop_reason}</span>
+              {data.usage?.cache_read_input_tokens ? <span>{tokens(data.usage.cache_read_input_tokens)} lus depuis le cache</span> : null}
+              {data.request_id && <span className="mono">{data.request_id}</span>}
+            </p>
             <Json value={data} />
           </Fold>
         </>
       );
     case 'appel_outil':
-      return <Json value={data.input} />;
+      // Les paramètres sont déjà visibles dans la réponse de Claude juste au-dessus.
+      return (
+        <Fold summary="Paramètres reçus par l’outil">
+          <Json value={data.input} />
+        </Fold>
+      );
     case 'resultat_outil':
-      return <pre className={`plain ${data.isError ? 'bad-text' : ''}`}>{data.result}</pre>;
+      return <pre className="plain">{data.result}</pre>;
     case 'validation':
       return data.approvalId ? (
         <p>
-          <a href="#/validations">Voir dans « À valider »</a>
+          <a href="#/validations">Décider dans « À valider »</a>
         </p>
       ) : data.result || data.error ? (
         <pre className="plain">{data.result ?? data.error}</pre>
@@ -192,38 +280,42 @@ function EventBody({ type, data }: { type: string; data: Record<string, any> }) 
           <pre className="plain">{data.stack}</pre>
         </Fold>
       ) : null;
-    case 'fin':
-      return null;
     default:
-      return Object.keys(data).length ? <Json value={data} /> : null;
+      return Object.keys(data).length && type !== 'fin' ? <Json value={data} /> : null;
   }
 }
 
-/** La requête envoyée à Claude, découpée pour être lisible (et le JSON brut à côté). */
+/** La requête envoyée à Claude, découpée pour être lisible, et le JSON brut à côté. */
 function RequestView({ params }: { params: Record<string, any> }) {
   const messages: any[] = params.messages ?? [];
-  const last = messages.at(-1);
+  const first = messages.length === 1 && typeof messages[0]?.content === 'string' ? messages[0].content : null;
   return (
     <>
       <p className="meta">
-        {messages.length} message{messages.length > 1 ? 's' : ''} · {(params.tools ?? []).length} outil(s) · max_tokens {params.max_tokens}
-        {params.output_config?.effort ? ` · effort ${params.output_config.effort}` : ''}
+        <span>
+          {messages.length} message{messages.length > 1 ? 's' : ''}
+        </span>
+        <span>{(params.tools ?? []).length} outils</span>
+        <span>max_tokens {params.max_tokens}</span>
+        {params.output_config?.effort && <span>effort {params.output_config.effort}</span>}
       </p>
-      <Fold summary="Prompt système">
-        <pre className="plain">{typeof params.system === 'string' ? params.system : JSON.stringify(params.system, null, 2)}</pre>
-      </Fold>
-      <Fold summary={`Historique complet (${messages.length} messages)`}>
-        {messages.map((m, i) => (
-          <div key={i} className="message">
-            <span className="role">{m.role}</span>
-            {typeof m.content === 'string' ? <pre className="plain">{m.content}</pre> : <Blocks blocks={m.content} />}
-          </div>
-        ))}
-      </Fold>
-      {last && messages.length === 1 && typeof last.content === 'string' && <pre className="plain">{last.content}</pre>}
-      <Fold summary="Requête brute (JSON)">
-        <Json value={params} />
-      </Fold>
+      {first && <div className="block user-message">{first}</div>}
+      <div className="folds">
+        <Fold summary="Prompt système">
+          <pre className="plain">{typeof params.system === 'string' ? params.system : JSON.stringify(params.system, null, 2)}</pre>
+        </Fold>
+        <Fold summary={`Historique complet (${messages.length})`}>
+          {messages.map((m, i) => (
+            <div key={i} className="message">
+              <span className="role">{m.role === 'user' ? 'Utilisateur ou outils' : 'Claude'}</span>
+              {typeof m.content === 'string' ? <pre className="plain">{m.content}</pre> : <Blocks blocks={m.content} />}
+            </div>
+          ))}
+        </Fold>
+        <Fold summary="Requête brute (JSON)">
+          <Json value={params} />
+        </Fold>
+      </div>
     </>
   );
 }
@@ -242,28 +334,28 @@ function Blocks({ blocks }: { blocks: any[] }) {
           case 'thinking':
             return block.thinking ? (
               <div key={i} className="block thinking">
-                <span className="block-label">réflexion (résumé)</span>
+                <span className="block-label">Réflexion, en résumé</span>
                 {block.thinking}
               </div>
             ) : null;
           case 'tool_use':
             return (
               <div key={i} className="block tool-use">
-                <span className="block-label">→ {block.name}</span>
-                <code>{JSON.stringify(block.input)}</code>
+                <code className="tool-call">{block.name}</code>
+                <code className="tool-args">{JSON.stringify(block.input)}</code>
               </div>
             );
           case 'tool_result':
             return (
-              <div key={i} className={`block tool-result ${block.is_error ? 'bad-text' : ''}`}>
-                <span className="block-label">← résultat</span>
+              <div key={i} className={`block tool-result${block.is_error ? ' failed' : ''}`}>
+                <span className="block-label">Résultat{block.is_error ? ' en erreur' : ''}</span>
                 <pre className="plain">{typeof block.content === 'string' ? block.content : JSON.stringify(block.content, null, 2)}</pre>
               </div>
             );
           case 'fallback':
             return (
               <div key={i} className="block warn-text">
-                Modèle de secours : {block.from?.model} → {block.to?.model}
+                Modèle de secours : {block.from?.model} a refusé, {block.to?.model} a continué.
               </div>
             );
           default:

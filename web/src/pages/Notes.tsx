@@ -48,12 +48,12 @@ export function NotesPage() {
 
   return (
     <>
-      <header className="page-head">
+      <header className="page-head hex-field">
         <div>
           <h1>Carnet</h1>
-          <p className="muted">
-            Note ici ce que tes agents doivent savoir : préférences, règles, informations pratiques. Les notes « Tous les agents » sont
-            lues par chaque agent, les autres seulement par l’agent concerné.
+          <p className="lead">
+            Ce que tes agents doivent savoir : tes préférences, tes règles, les infos pratiques. Ils le relisent à chaque exécution et peuvent
+            y ajouter ce qu’ils apprennent.
           </p>
         </div>
         <button className="primary" onClick={() => setDraft({ ...EMPTY })}>
@@ -80,13 +80,15 @@ export function NotesPage() {
               <strong>{note.title}</strong>
               <span className="muted">{note.content.slice(0, 120) || '(vide)'}</span>
               <span className="note-meta">
-                <span className="badge muted">{note.scope === 'global' ? 'global' : note.scope}</span>
-                {note.author !== 'moi' && <span className="badge info">écrite par {note.author}</span>}
+                <span className="badge muted">{note.scope === 'global' ? 'Tous les agents' : note.scope}</span>
+                {note.author !== 'moi' && <span className="badge claude">Écrite par {note.author}</span>}
                 <span title={dateTime(note.updated_at)}>{ago(note.updated_at)}</span>
               </span>
             </button>
           ))}
-          {notes && visible.length === 0 && <p className="muted">Aucune note.</p>}
+          {notes && visible.length === 0 && (
+            <p className="muted empty-line">{notes.length === 0 ? 'Le carnet est vide. Commence par ce que tout agent devrait savoir sur toi.' : 'Aucune note ne correspond.'}</p>
+          )}
         </div>
 
         {draft ? (
@@ -127,7 +129,9 @@ export function NotesPage() {
             </div>
           </div>
         ) : (
-          <div className="panel empty">Choisis une note ou crée-en une.</div>
+          <div className="note-editor placeholder hex-field">
+            <p>Choisis une note à gauche, ou crée-en une.</p>
+          </div>
         )}
       </div>
     </>

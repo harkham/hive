@@ -10,9 +10,11 @@ import {
   ErrorBox,
   Fold,
   go,
+  Icon,
   Json,
   languageOf,
   StatusBadge,
+  TRIGGER_LABEL,
   usd,
   useData,
 } from '../lib';
@@ -36,13 +38,14 @@ export function AgentPage({ id, tab: tabParam, overview }: { id: string; tab?: s
 
   return (
     <>
-      <header className="page-head">
+      <header className="page-head hex-field">
         <div>
           <a className="crumb" href="#/">
-            ← Agents
+            <Icon name="back" size={16} />
+            Agents
           </a>
           <h1>{agent.name}</h1>
-          <p className="muted">{agent.description}</p>
+          <p className="lead">{agent.description}</p>
         </div>
       </header>
 
@@ -87,22 +90,30 @@ function LaunchTab({ agent }: { agent: AgentDetail }) {
 
   return (
     <>
-      <section className="panel">
-        <label className="field">
-          <span>Tâche</span>
-          <textarea
-            rows={3}
-            value={task}
-            onChange={(e) => setTask(e.target.value)}
-            placeholder={`Vide = tâche par défaut : ${agent.settings?.task}`}
-            onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === 'Enter' && launch()}
-          />
+      <section className="composer">
+        <label htmlFor="task" className="composer-label">
+          Que doit faire {agent.name} ?
         </label>
-        <div className="row">
-          <label className="check" title="Les outils d'écriture et à valider ne sont pas exécutés : Claude reçoit « [simulation] ».">
-            <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} /> Simulation (aucune écriture)
+        <textarea
+          id="task"
+          rows={3}
+          value={task}
+          onChange={(e) => setTask(e.target.value)}
+          placeholder={agent.settings?.task}
+          onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === 'Enter' && launch()}
+        />
+        <div className="composer-bar">
+          <label className="switch">
+            <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} />
+            <span className="switch-track" aria-hidden />
+            <span>
+              Simulation
+              <small>Les outils qui écrivent ne s’exécutent pas</small>
+            </span>
           </label>
+          <span className="composer-hint">Laisse vide pour la tâche habituelle. ⌘ Entrée pour lancer.</span>
           <button className="primary" onClick={launch}>
+            <Icon name="play" size={16} />
             Lancer
           </button>
         </div>
@@ -116,7 +127,7 @@ function LaunchTab({ agent }: { agent: AgentDetail }) {
 }
 
 export function RunsTable({ runs, showAgent }: { runs: import('../api').Run[]; showAgent?: boolean }) {
-  if (runs.length === 0) return <p className="muted">Aucune exécution pour l’instant.</p>;
+  if (runs.length === 0) return <p className="muted empty-line">Aucune exécution pour l’instant. Lance l’agent pour voir son journal ici.</p>;
   return (
     <div className="table-wrap">
       <table className="table">
@@ -126,7 +137,7 @@ export function RunsTable({ runs, showAgent }: { runs: import('../api').Run[]; s
             {showAgent && <th>Agent</th>}
             <th>Statut</th>
             <th>Tâche</th>
-            <th>Déclencheur</th>
+            <th>Lancée depuis</th>
             <th>Début</th>
             <th>Durée</th>
             <th className="num">Coût</th>
@@ -134,17 +145,23 @@ export function RunsTable({ runs, showAgent }: { runs: import('../api').Run[]; s
         </thead>
         <tbody>
           {runs.map((run) => (
-            <tr key={run.id} onClick={() => go(`/runs/${run.id}`)} className="clickable">
-              <td className="mono">{run.id}</td>
+            <tr
+              key={run.id}
+              onClick={() => go(`/runs/${run.id}`)}
+              onKeyDown={(e) => e.key === 'Enter' && go(`/runs/${run.id}`)}
+              tabIndex={0}
+              className="clickable"
+            >
+              <td className="mono muted">{run.id}</td>
               {showAgent && <td>{run.agent_id}</td>}
               <td>
                 <StatusBadge status={run.status} />
-                {run.dry_run ? <span className="badge muted">simulation</span> : null}
+                {run.dry_run ? <span className="badge muted">Simulation</span> : null}
               </td>
               <td className="ellipsis" title={run.task}>
                 {run.task}
               </td>
-              <td>{run.trigger}</td>
+              <td>{TRIGGER_LABEL[run.trigger] ?? run.trigger}</td>
               <td title={dateTime(run.started_at)}>{ago(run.started_at)}</td>
               <td>{duration(run.started_at, run.ended_at)}</td>
               <td className="num">{usd(run.cost_usd)}</td>
@@ -254,11 +271,16 @@ function SettingsTab({ agent, models, onSaved }: { agent: AgentDetail; models: s
   return (
     <section className="panel form">
       <h2>Déclencheur</h2>
-      <label className="check">
-        <input type="checkbox" checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> Planification active
+      <label className="switch">
+        <input type="checkbox" checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
+        <span className="switch-track" aria-hidden />
+        <span>
+          Lancer automatiquement
+          <small>Selon l’horaire ci-dessous</small>
+        </span>
       </label>
       <div className="field">
-        <span>Quand (expression cron, fuseau Europe/Paris)</span>
+        <span>Horaire (expression cron, heure de Paris)</span>
         <div className="row">
           <input
             className="mono"
@@ -276,12 +298,16 @@ function SettingsTab({ agent, models, onSaved }: { agent: AgentDetail; models: s
           </select>
         </div>
         {preview && 'next' in preview && (
-          <small className="muted">Prochaines : {preview.next.map((d) => dateTime(d)).join(' · ')}</small>
+          <ul className="next-runs" aria-label="Prochaines exécutions">
+            {preview.next.map((d) => (
+              <li key={d}>{dateTime(d)}</li>
+            ))}
+          </ul>
         )}
         {preview && 'error' in preview && <small className="bad-text">{preview.error}</small>}
       </div>
       <label className="field">
-        <span>Tâche donnée lors d’une exécution planifiée (et par défaut)</span>
+        <span>Tâche habituelle (exécutions planifiées, ou champ laissé vide)</span>
         <textarea rows={3} value={form.task} onChange={(e) => set({ task: e.target.value })} />
       </label>
 
@@ -317,8 +343,8 @@ function SettingsTab({ agent, models, onSaved }: { agent: AgentDetail; models: s
 function ToolsTab({ agent }: { agent: AgentDetail }) {
   return (
     <section>
-      <p className="muted">
-        Outils déclarés dans <code>agents/{agent.id}/agent.ts</code>, tels que Claude les reçoit.
+      <p className="muted intro">
+        Déclarés dans <code>agents/{agent.id}/agent.ts</code>. Description et paramètres tels que Claude les reçoit.
       </p>
       {agent.tools.map((tool) => (
         <div key={tool.name} className="panel tool">

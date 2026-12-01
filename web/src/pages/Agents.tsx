@@ -1,68 +1,94 @@
-// Accueil : la liste des agents, leur état et leur prochaine exécution.
-import { api, type Overview } from '../api';
-import { ago, ErrorBox, StatusBadge, useData } from '../lib';
+// Accueil : la liste des agents, ce qu'ils ont fait et ce qu'ils feront.
+import { api, type AgentSummary, type Overview } from '../api';
+import { ago, dateTime, ErrorBox, HexGlyph, Icon, StatusBadge, useData, type AgentState } from '../lib';
+
+const stateOf = (agent: AgentSummary): AgentState =>
+  agent.error ? 'error' : agent.running ? 'running' : agent.settings?.enabled && agent.settings.schedule ? 'scheduled' : 'manual';
+
+const STATE_LABEL: Record<AgentState, string> = {
+  running: 'Au travail',
+  scheduled: 'Planifié',
+  manual: 'À la demande',
+  error: 'Ne se charge pas',
+};
 
 export function AgentsPage({ overview }: { overview?: Overview }) {
   const { data: agents, error } = useData(api.agents, [], 4000);
+  const pending = overview?.pendingApprovals ?? 0;
 
   return (
     <>
-      <header className="page-head">
+      <header className="page-head hex-field">
         <div>
           <h1>Agents</h1>
-          <p className="muted">
-            Chaque agent est un dossier <code>agents/&lt;id&gt;/</code> : son harnais (<code>agent.ts</code>) et son rôle (
-            <code>instructions.md</code>).
-          </p>
+          <p className="lead">Ils tournent sur ton serveur, chacun avec son rôle, ses outils et ce que tu leur as appris dans le carnet.</p>
         </div>
       </header>
       <ErrorBox message={error} />
-      {overview?.pendingApprovals ? (
-        <a className="banner" href="#/validations">
-          {overview.pendingApprovals} action{overview.pendingApprovals > 1 ? 's attendent' : ' attend'} ta validation →
-        </a>
-      ) : null}
 
-      <div className="cards">
-        {agents?.map((agent) => (
-          <a key={agent.id} className="card agent-card" href={`#/agents/${agent.id}`}>
-            <div className="card-top">
-              <h2>{agent.name}</h2>
-              {agent.error ? (
-                <span className="badge bad">Ne se charge pas</span>
-              ) : agent.running ? (
-                <span className="badge info pulse">En cours</span>
-              ) : agent.settings?.enabled && agent.settings.schedule ? (
-                <span className="badge ok">Planifié</span>
-              ) : (
-                <span className="badge muted">Manuel</span>
-              )}
-            </div>
-            <p className="muted">{agent.error ? agent.error.split('\n')[0] : agent.description}</p>
-            {!agent.error && (
-              <dl className="facts">
-                <div>
-                  <dt>Dernière exécution</dt>
-                  <dd>{agent.lastRun ? <><StatusBadge status={agent.lastRun.status} /> {ago(agent.lastRun.started_at)}</> : 'jamais'}</dd>
-                </div>
-                <div>
-                  <dt>Prochaine</dt>
-                  <dd>{agent.nextRun ? ago(agent.nextRun) : '—'}</dd>
-                </div>
-                <div>
-                  <dt>Modèle</dt>
-                  <dd>{agent.settings?.model.replace('claude-', '')}</dd>
-                </div>
-              </dl>
-            )}
-          </a>
-        ))}
-        {agents?.length === 0 && (
-          <div className="card empty">
-            Aucun agent. Crée le premier avec <code>npm run nouvel-agent -- mon-agent "Mon agent"</code>.
+      {pending > 0 && (
+        <a className="attention" href="#/validations">
+          <Icon name="approve" />
+          <span>
+            {pending} action{pending > 1 ? 's attendent' : ' attend'} ta décision
+          </span>
+          <span className="attention-cta">Voir</span>
+        </a>
+      )}
+
+      {agents && agents.length > 0 && (
+        <div className="roster" role="table" aria-label="Agents">
+          <div className="roster-head" role="row">
+            <span role="columnheader">Agent</span>
+            <span role="columnheader">Dernière exécution</span>
+            <span role="columnheader">Prochaine</span>
+            <span role="columnheader">Modèle</span>
           </div>
-        )}
-      </div>
+          {agents.map((agent) => {
+            const state = stateOf(agent);
+            return (
+              <a key={agent.id} className={`roster-row ${state}`} href={`#/agents/${agent.id}`} role="row">
+                <span className="roster-id" role="cell">
+                  <HexGlyph state={state} size={18} />
+                  <span>
+                    <strong>{agent.name}</strong>
+                    <small>{STATE_LABEL[state]}</small>
+                  </span>
+                </span>
+                <span className="roster-desc" role="cell">
+                  {agent.error ? agent.error.split('\n')[0] : agent.description}
+                </span>
+                <span className="roster-cell" role="cell" data-label="Dernière exécution">
+                  {agent.lastRun ? (
+                    <>
+                      <StatusBadge status={agent.lastRun.status} />
+                      <span className="muted" title={dateTime(agent.lastRun.started_at)}>
+                        {ago(agent.lastRun.started_at)}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="muted">Jamais lancé</span>
+                  )}
+                </span>
+                <span className="roster-cell" role="cell" data-label="Prochaine">
+                  {agent.nextRun ? <span title={dateTime(agent.nextRun)}>{ago(agent.nextRun)}</span> : <span className="muted">Aucune</span>}
+                </span>
+                <span className="roster-cell" role="cell" data-label="Modèle">
+                  {agent.settings?.model.replace('claude-', '') ?? '—'}
+                </span>
+              </a>
+            );
+          })}
+        </div>
+      )}
+
+      {agents?.length === 0 && (
+        <div className="empty-state hex-field">
+          <h2>Aucun agent pour l’instant</h2>
+          <p>Crée le premier depuis le dossier du projet :</p>
+          <pre className="code">npm run nouvel-agent -- mon-agent "Mon agent"</pre>
+        </div>
+      )}
     </>
   );
 }

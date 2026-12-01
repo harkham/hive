@@ -33,26 +33,26 @@ export function ApprovalsPage({ onChange }: { onChange: () => void }) {
 
   return (
     <>
-      <header className="page-head">
+      <header className="page-head hex-field">
         <div>
           <h1>À valider</h1>
-          <p className="muted">
-            Les outils marqués <span className="badge info">validation</span> ne s’exécutent pas tout seuls : la demande attend ici.
-          </p>
+          <p className="lead">Certaines actions ne partent jamais sans ton accord. L’agent les demande, elles attendent ici, et s’exécutent seulement si tu acceptes.</p>
         </div>
       </header>
       <ErrorBox message={error ?? actionError} />
 
-      {pending.length === 0 && <p className="muted">Rien en attente.</p>}
+      {approvals && pending.length === 0 && <p className="muted empty-line">Rien n’attend ta décision.</p>}
       {pending.map((a) => (
-        <div key={a.id} className="panel approval">
-          <div className="row between">
-            <div>
-              <strong>{a.agent_id}</strong> veut utiliser <code>{a.tool}</code>
-              <span className="muted"> · {ago(a.created_at)}</span>
-            </div>
-            {a.run_id && <a href={`#/runs/${a.run_id}`}>Exécution n°{a.run_id}</a>}
-          </div>
+        <article key={a.id} className="approval">
+          <header className="approval-head">
+            <span>
+              <strong>{a.agent_id}</strong> demande <code>{a.tool}</code>
+            </span>
+            <span className="muted" title={dateTime(a.created_at)}>
+              {ago(a.created_at)}
+            </span>
+            {a.run_id && <a href={`#/runs/${a.run_id}`}>Voir l’exécution {a.run_id}</a>}
+          </header>
           {a.summary ? (
             <>
               <p className="approval-summary">{a.summary}</p>
@@ -71,12 +71,12 @@ export function ApprovalsPage({ onChange }: { onChange: () => void }) {
               Refuser
             </button>
           </div>
-        </div>
+        </article>
       ))}
 
       {done.length > 0 && (
         <>
-          <h2 className="section-title">Déjà traitées</h2>
+          <h2 className="section-title">Décisions passées</h2>
           <div className="table-wrap">
             <table className="table">
               <thead>

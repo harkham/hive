@@ -68,6 +68,12 @@ export function duration(start: string, end: string | null): string {
   return ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`;
 }
 export const usd = (n: number) => (n === 0 ? '0 $' : n < 0.01 ? `${(n * 100).toFixed(2)} ¢` : `${n.toFixed(2)} $`);
+export const TRIGGER_LABEL: Record<string, string> = {
+  manuel: 'Interface',
+  planifie: 'Planification',
+  cli: 'Terminal',
+  test: 'Test',
+};
 export const tokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)} k` : String(n));
 
 // ---- Composants
@@ -84,9 +90,9 @@ export function StatusBadge({ status }: { status: RunStatus }) {
 }
 
 const ACCESS: Record<string, { label: string; tone: string; hint: string }> = {
-  lecture: { label: 'lecture', tone: 'muted', hint: 'Exécuté directement, même en simulation' },
-  ecriture: { label: 'écriture', tone: 'warn', hint: 'Exécuté directement, sauf en simulation' },
-  validation: { label: 'validation', tone: 'info', hint: 'Mis en attente dans « À valider »' },
+  lecture: { label: 'Lecture', tone: 'muted', hint: 'Exécuté directement, même en simulation' },
+  ecriture: { label: 'Écriture', tone: 'write', hint: 'Exécuté directement, sauf en simulation' },
+  validation: { label: 'Avec ton accord', tone: 'honey', hint: 'Mis en attente dans « À valider »' },
 };
 export function AccessBadge({ access }: { access: string }) {
   const a = ACCESS[access] ?? { label: access, tone: 'muted', hint: '' };
@@ -124,3 +130,73 @@ export function ErrorBox({ message }: { message?: string }) {
 }
 
 export const languageOf = (file: string) => (file.endsWith('.ts') ? 'typescript' : file.endsWith('.json') ? 'json' : 'markdown');
+
+// ---- Icônes (traits fins, dessinées pour Hive)
+const ICONS = {
+  agents: 'M12 2.8 19.8 7.3v9.4L12 21.2l-7.8-4.5V7.3z M12 8.6l3 1.7v3.4L12 15.4l-3-1.7v-3.4z',
+  approve: 'M12 3 4.5 6v5.5c0 4.6 3.2 8.2 7.5 9.5 4.3-1.3 7.5-4.9 7.5-9.5V6z M8.8 12.2l2.2 2.2 4.4-4.6',
+  notes: 'M6 3.5h10.5A1.5 1.5 0 0 1 18 5v15.5H7.5A1.5 1.5 0 0 1 6 19z M9.5 8h5 M9.5 11.5h5 M18 20.5H7.5A1.5 1.5 0 0 1 6 19',
+  history: 'M12 20.5a8.5 8.5 0 1 0-8.5-8.5 M3.5 12V7.5 M3.5 12h4.5 M12 7.5V12l3 2',
+  back: 'M14.5 6 8.5 12l6 6',
+  sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M12 2.5v2 M12 19.5v2 M4.6 4.6l1.4 1.4 M18 18l1.4 1.4 M2.5 12h2 M19.5 12h2 M4.6 19.4 6 18 M18 6l1.4-1.4',
+  moon: 'M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z',
+  play: 'M8 5.5v13l10.5-6.5z',
+  stop: 'M7 7h10v10H7z',
+} as const;
+
+export function Icon({ name, size = 18 }: { name: keyof typeof ICONS; size?: number }) {
+  return (
+    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+      <path d={ICONS[name]} />
+    </svg>
+  );
+}
+
+/** Le logo : une alvéole pleine dans une alvéole. */
+export function Logo({ size = 26 }: { size?: number }) {
+  return (
+    <svg className="logo" width={size} height={size} viewBox="0 0 32 32" aria-hidden>
+      <path d="M16 2.5 27.7 9.25v13.5L16 29.5 4.3 22.75V9.25z" fill="none" stroke="var(--honey)" strokeWidth="2" strokeLinejoin="round" />
+      <path d="M16 10l5.2 3v6L16 22l-5.2-3v-6z" fill="var(--honey)" />
+    </svg>
+  );
+}
+
+/** L'état d'un agent, en alvéole : pleine quand il travaille, contour quand il attend. */
+export type AgentState = 'running' | 'scheduled' | 'manual' | 'error';
+export function HexGlyph({ state, size = 14 }: { state: AgentState; size?: number }) {
+  return (
+    <svg className={`hex-glyph ${state}`} width={size} height={size} viewBox="0 0 16 16" aria-hidden>
+      <path d="M8 1.2 14 4.6v6.8L8 14.8 2 11.4V4.6z" />
+    </svg>
+  );
+}
+
+// ---- Thème : celui du système par défaut, ou celui choisi (gardé dans ce navigateur)
+type Theme = 'light' | 'dark';
+const systemTheme = (): Theme => (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+function storedTheme(): Theme | null {
+  try {
+    const value = localStorage.getItem('hive-theme');
+    return value === 'light' || value === 'dark' ? value : null;
+  } catch {
+    return null;
+  }
+}
+export function useTheme(): [Theme, () => void] {
+  const [theme, setTheme] = useState<Theme>(() => storedTheme() ?? systemTheme());
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+  const toggle = () =>
+    setTheme((current) => {
+      const next = current === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem('hive-theme', next);
+      } catch {
+        // stockage indisponible (navigation privée) : le choix ne vaut que pour cette page
+      }
+      return next;
+    });
+  return [theme, toggle];
+}
