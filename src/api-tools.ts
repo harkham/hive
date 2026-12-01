@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { config } from './config.ts';
 import { curated } from './core/catalog.ts';
 import { closeClient, deleteMcpServer, getMcpServer, ID_PATTERN, refreshTools, saveMcpServer } from './core/mcp.ts';
+import { forgetFranceTravailClient, franceTravailStatus, saveFranceTravailClient, testFranceTravail } from './tools/france-travail.ts';
 import { disconnectOAuth, finishOAuth, oauthStatus, saveOAuthClient, startOAuth } from './core/mcp-oauth.ts';
 import { browseRegistry, startSync, syncState } from './core/mcp-registry.ts';
 import { declaredTools, getAgent, getReadyAgent } from './core/registry.ts';
@@ -207,6 +208,19 @@ export async function registerToolsApi(app: FastifyInstance): Promise<void> {
     getReadyAgent(id);
     setAgentToolSettings(id, tools);
     return { ok: true };
+  });
+
+  // ---- France Travail (API Offres d'emploi) : ton application francetravail.io ; la clé ne ressort jamais.
+  app.get('/api/francetravail/status', async () => franceTravailStatus());
+  app.put('/api/francetravail/client', async (req) => {
+    const { clientId, clientSecret } = z.object({ clientId: z.string().trim().min(10), clientSecret: z.string().trim().min(10) }).parse(req.body);
+    saveFranceTravailClient(clientId, clientSecret);
+    return { ...franceTravailStatus(), test: await testFranceTravail() };
+  });
+  app.post('/api/francetravail/test', async () => testFranceTravail());
+  app.delete('/api/francetravail/client', async () => {
+    forgetFranceTravailClient();
+    return franceTravailStatus();
   });
 
   // ---- Google Drive
