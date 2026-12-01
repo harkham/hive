@@ -1,8 +1,8 @@
 // Réglages : la clé de l'API Claude (rangée dans le coffre, jamais réaffichée), l'app et les notifications sur ce téléphone,
 // et la voix de la conversation vocale. Une ligne par réglage, qu'on déplie pour le changer.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { backupApi, costsApi, pushApi, settingsApi, type PushTopic } from '../api';
-import { ago, dateTime, ErrorBox, useData, usd } from '../lib';
+import { ago, dateTime, ErrorBox, SettingRow, useData, usd, type RowState } from '../lib';
 import { currentSubscription, deviceIdOf, deviceLabel, pushSupported, subscribe, useInstall } from '../push';
 import { useFrenchVoices, usePiperVoices, useVoicePrefs, VoiceFields, voiceSummary } from '../voice';
 
@@ -12,43 +12,6 @@ const KEY_INFO = {
   environnement: 'Lue dans l’environnement du serveur (ANTHROPIC_API_KEY)',
   aucune: 'Aucune clé : les agents ne peuvent pas appeler Claude',
 } as const;
-
-type RowState = 'ok' | 'honey' | 'bad' | 'neutre';
-
-/** Un réglage sur une ligne (état, nom, ce qui compte), qu'on déplie pour le changer : comme les outils installés. */
-function SettingRow({
-  id,
-  state,
-  name,
-  info,
-  defaultOpen = false,
-  children,
-}: {
-  id: string;
-  state: RowState;
-  name: string;
-  info: string;
-  defaultOpen?: boolean;
-  children: ReactNode;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <div className={`source-row${open ? ' open' : ''}`}>
-      <button type="button" className="source-row-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-        <span className={`source-dot ${state}`} aria-hidden />
-        <span className="source-name">{name}</span>
-        <span className={`source-info ${state}`}>{info}</span>
-        <span className="source-count" />
-        <span className="source-chevron" aria-hidden />
-      </button>
-      {open && (
-        <div className="source-body" id={id}>
-          {children}
-        </div>
-      )}
-    </div>
-  );
-}
 
 export function SettingsPage({ onChange }: { onChange: () => void }) {
   const { data: status, reload } = useData(settingsApi.apiKey, []);

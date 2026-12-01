@@ -23,11 +23,13 @@ import {
   Icon,
   Json,
   languageOf,
+  SettingRow,
   StatusBadge,
   TRIGGER_LABEL,
   usd,
   useData,
 } from '../lib';
+import { describeCron } from '../cron-text';
 
 const TABS = [
   ['lancer', 'Lancer'],
@@ -99,7 +101,6 @@ export function AgentPage({ id, tab: tabParam, overview }: { id: string; tab?: s
       {tab === 'reglages' && !agent.error && (
         <>
           <SettingsTab agent={agent} models={overview?.models ?? []} onSaved={reload} />
-          <IdentityPanel agent={agent} onSaved={reload} />
         </>
       )}
       {tab === 'outils' && !agent.error && <ToolsTab agent={agent} />}
@@ -298,136 +299,246 @@ const PRESETS: Array<[string, string]> = [
   ['Le 1er du mois à 9 h', '0 9 1 * *'],
 ];
 
-function SettingsTab({ agent, models, onSaved }: { agent: AgentDetail; models: string[]; onSaved: () => void }) {
-  const [form, setForm] = useState<Settings>(agent.settings!);
-  // Les réglages enregistrés : « Vérifier maintenant » utilise ceux-là, pas ce qui est en cours de saisie.
-  const [saved, setSaved] = useState<Settings>(agent.settings!);
-  // Les paramètres de l'outil surveillé, tels que tu les tapes (du JSON, pas toujours valide pendant la saisie).
-  const [watchInput, setWatchInput] = useState(JSON.stringify(agent.settings!.watch?.input ?? {}));
-  const [preview, setPreview] = useState<{ next: string[] } | { error: string }>();
-  const [message, setMessage] = useState<string>();
-  const set = (patch: Partial<Settings>) => setForm((f) => ({ ...f, ...patch }));
+// « Réflexion faible », « réflexion moyenne »… (l'effort, dit au féminin de « réflexion »).
+const EFFORT_LABEL: Record<Settings['effort'], string> = { low: 'faible', medium: 'moyenne', high: 'élevée', xhigh: 'très élevée', max: 'maximale' };
 
-  useEffect(() => {
-    if (!form.schedule) return setPreview(undefined);
-    const timer = setTimeout(() => api.previewSchedule(form.schedule!).then(setPreview), 300);
-    return () => clearTimeout(timer);
-  }, [form.schedule]);
-
-  async function save() {
+/** Enregistre ce qu'une ligne a changé, et dit ce qu'il en est à côté du bouton. */
+function useSaver(onSaved: () => void) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>();
+  async function run(action: () => Promise<unknown>, success = 'Enregistré.') {
+    setBusy(true);
+    setMessage(undefined);
     try {
-      let watch = form.watch;
-      if (watch) {
-        try {
-          watch = { ...watch, input: JSON.parse(watchInput || '{}') };
-        } catch {
-          return setMessage('Les paramètres de l’outil surveillé ne sont pas du JSON valide.');
-        }
-      }
-      const next = await api.saveSettings(agent.id, { ...form, watch });
-      setForm(next);
-      setSaved(next);
-      setWatchInput(JSON.stringify(next.watch?.input ?? {}));
-      setMessage('Réglages enregistrés.');
+      await action();
+      setMessage({ ok: true, text: success });
       onSaved();
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e));
+      setMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
     }
+    setBusy(false);
   }
+  const feedback = message && <span className={message.ok ? 'muted small' : 'bad-text small'}>{message.text}</span>;
+  return { busy, run, feedback };
+}
+
+/** L'onglet Réglages : une ligne par réglage, ce qui compte en une phrase, qu'on déplie pour le changer. */
+function SettingsTab({ agent, models, onSaved }: { agent: AgentDetail; models: string[]; onSaved: () => void }) {
+  return (
+    <div className="source-list">
+      <TriggerRow agent={agent} onSaved={onSaved} />
+      <TaskRow agent={agent} onSaved={onSaved} />
+      <ModelRow agent={agent} models={models} onSaved={onSaved} />
+      <BudgetRow agent={agent} onSaved={onSaved} />
+      <IdentityRow agent={agent} onSaved={onSaved} />
+      {agent.id !== 'hive' && (
+        <SettingRow id="agent-suppression" state="neutre" name="Supprimer" info="Son dossier, ses réglages et ses outils ; ses exécutions restent dans l’Historique">
+          <DeleteAgent agent={agent} />
+        </SettingRow>
+      )}
+    </div>
+  );
+}
+
+/** Quand l'agent travaille seul : l'horaire (dit en français), et « seulement s'il y a du nouveau ». */
+function TriggerRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => void }) {
+  const settings = agent.settings!;
+  const [enabled, setEnabled] = useState(settings.enabled);
+  const [schedule, setSchedule] = useState(settings.schedule ?? '');
+  const [watch, setWatch] = useState(settings.watch);
+  // Les réglages enregistrés : « Vérifier maintenant » utilise ceux-là, pas ce qui est en cours de saisie.
+  const [saved, setSaved] = useState<Settings>(settings);
+  // Les paramètres de l'outil surveillé, tels que tu les tapes (du JSON, pas toujours valide pendant la saisie).
+  const [watchInput, setWatchInput] = useState(JSON.stringify(settings.watch?.input ?? {}));
+  const [preview, setPreview] = useState<{ next: string[] } | { error: string }>();
+  const { busy, run, feedback } = useSaver(onSaved);
+
+  useEffect(() => {
+    if (!schedule.trim()) return setPreview(undefined);
+    const timer = setTimeout(() => api.previewSchedule(schedule.trim()).then(setPreview), 300);
+    return () => clearTimeout(timer);
+  }, [schedule]);
+
+  const auto = settings.enabled && !!settings.schedule;
+  const info = auto
+    ? `${describeCron(settings.schedule!)}${settings.watch ? ', seulement s’il y a du nouveau' : ''}${agent.nextRun ? `, prochain ${ago(agent.nextRun)}` : ''}`
+    : 'À la demande : onglet Lancer, ou tâche confiée par Hive';
+
+  const save = () =>
+    run(async () => {
+      let next = watch;
+      if (next) {
+        try {
+          next = { ...next, input: JSON.parse(watchInput || '{}') };
+        } catch {
+          throw new Error('Les paramètres de l’outil surveillé ne sont pas du JSON valide.');
+        }
+      }
+      const result = await api.saveSettings(agent.id, { enabled, schedule: schedule.trim() || null, watch: next });
+      setSaved(result);
+      setWatchInput(JSON.stringify(result.watch?.input ?? {}));
+    });
 
   return (
-    <section className="panel form">
-      <h2>Déclencheur</h2>
+    <SettingRow id="agent-lancement" state={auto ? 'ok' : 'neutre'} name="Lancement" info={info}>
       <label className="switch">
-        <input type="checkbox" checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
+        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
         <span className="switch-track" aria-hidden />
-        <span>
-          Lancer automatiquement
-          <small>Selon l’horaire ci-dessous</small>
-        </span>
+        <span>Lancer automatiquement, selon l’horaire</span>
       </label>
-      <div className="field">
-        <span>Horaire (expression cron, heure de Paris)</span>
-        <div className="row">
-          <input
-            className="mono"
-            value={form.schedule ?? ''}
-            placeholder="ex. 0 8 * * *"
-            onChange={(e) => set({ schedule: e.target.value || null })}
-          />
-          <select value="" onChange={(e) => e.target.value && set({ schedule: e.target.value })}>
-            <option value="">Exemples…</option>
-            {PRESETS.map(([label, value]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        {preview && 'next' in preview && (
-          <ul className="next-runs" aria-label="Prochaines exécutions">
-            {preview.next.map((d) => (
-              <li key={d}>{dateTime(d)}</li>
-            ))}
-          </ul>
-        )}
-        {preview && 'error' in preview && <small className="bad-text">{preview.error}</small>}
+      <div className="row">
+        <input
+          className="mono wide-input"
+          value={schedule}
+          placeholder="Horaire cron, ex. 0 8 * * *"
+          aria-label="Horaire (expression cron, heure de Paris)"
+          onChange={(e) => setSchedule(e.target.value)}
+        />
+        <select className="presets-select" value="" onChange={(e) => e.target.value && setSchedule(e.target.value)} aria-label="Exemples d’horaires">
+          <option value="">Exemples…</option>
+          {PRESETS.map(([label, value]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
       </div>
+      {schedule.trim() && (
+        <p className="muted small">
+          {preview && 'error' in preview ? (
+            <span className="bad-text">{preview.error}</span>
+          ) : (
+            <>
+              {describeCron(schedule)}
+              {preview && 'next' in preview && preview.next.length > 0 && ` : ${preview.next.map((d) => dateTime(d)).join(', ')}`}
+            </>
+          )}
+        </p>
+      )}
       <WatchSettings
         agentId={agent.id}
-        watch={form.watch}
+        watch={watch}
         input={watchInput}
-        unsaved={JSON.stringify(form.watch?.tool ?? null) !== JSON.stringify(saved.watch?.tool ?? null) || (!!saved.watch && watchInput !== JSON.stringify(saved.watch.input))}
-        onChange={(watch) => set({ watch })}
+        unsaved={JSON.stringify(watch?.tool ?? null) !== JSON.stringify(saved.watch?.tool ?? null) || (!!saved.watch && watchInput !== JSON.stringify(saved.watch.input))}
+        onChange={setWatch}
         onInput={setWatchInput}
       />
-      <label className="field">
-        <span>Tâche habituelle (exécutions planifiées, ou champ laissé vide)</span>
-        <textarea rows={3} value={form.task} onChange={(e) => set({ task: e.target.value })} />
-      </label>
-
-      <h2>Modèle</h2>
       <div className="row">
-        <label className="field">
-          <span>Modèle</span>
-          <select value={form.model} onChange={(e) => set({ model: e.target.value })}>
-            {[...new Set([...models, form.model])].map((m) => (
-              <option key={m}>{m}</option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>Effort (profondeur de réflexion)</span>
-          <select value={form.effort} onChange={(e) => set({ effort: e.target.value as Settings['effort'] })}>
-            {['low', 'medium', 'high', 'xhigh', 'max'].map((m) => (
-              <option key={m}>{m}</option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <label className="field">
-        <span>Plafond mensuel (en dollars)</span>
-        <input
-          type="number"
-          min={0.5}
-          step={0.5}
-          inputMode="decimal"
-          placeholder="Sans plafond"
-          value={form.monthlyBudget ?? ''}
-          onChange={(e) => set({ monthlyBudget: e.target.value === '' ? null : Number(e.target.value) })}
-        />
-        <small className="muted">
-          Ce mois-ci : {usd(agent.spentMonth ?? 0)}
-          {form.monthlyBudget ? ` sur ${usd(form.monthlyBudget)}` : ''}. Au-delà, l’agent ne travaille plus jusqu’au 1er du mois, et tu es prévenu.
-        </small>
-      </label>
-      <div className="row">
-        <button className="primary" onClick={save}>
+        <button className="primary" onClick={save} disabled={busy}>
           Enregistrer
         </button>
-        {message && <span className="muted">{message}</span>}
+        {feedback}
       </div>
-    </section>
+    </SettingRow>
+  );
+}
+
+/** La tâche des lancements automatiques (et de l'onglet Lancer quand on n'écrit rien). */
+function TaskRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => void }) {
+  const [task, setTask] = useState(agent.settings!.task);
+  const { busy, run, feedback } = useSaver(onSaved);
+  return (
+    <SettingRow id="agent-tache" state="neutre" name="Tâche habituelle" info={agent.settings!.task || 'Aucune'}>
+      <textarea rows={3} value={task} onChange={(e) => setTask(e.target.value)} aria-label="Tâche habituelle" />
+      <div className="row">
+        <button className="primary" onClick={() => run(() => api.saveSettings(agent.id, { task }))} disabled={busy || !task.trim()}>
+          Enregistrer
+        </button>
+        {feedback ?? <span className="muted small">Celle des lancements automatiques, et de l’onglet Lancer quand tu n’écris rien.</span>}
+      </div>
+    </SettingRow>
+  );
+}
+
+function ModelRow({ agent, models, onSaved }: { agent: AgentDetail; models: string[]; onSaved: () => void }) {
+  const settings = agent.settings!;
+  const [model, setModel] = useState(settings.model);
+  const [effort, setEffort] = useState(settings.effort);
+  const { busy, run, feedback } = useSaver(onSaved);
+  return (
+    <SettingRow id="agent-modele" state="neutre" name="Modèle" info={`${settings.model.replace('claude-', '')}, réflexion ${EFFORT_LABEL[settings.effort]}`}>
+      <div className="row">
+        <select value={model} onChange={(e) => setModel(e.target.value)} aria-label="Modèle">
+          {[...new Set([...models, model])].map((m) => (
+            <option key={m}>{m}</option>
+          ))}
+        </select>
+        <select value={effort} onChange={(e) => setEffort(e.target.value as Settings['effort'])} aria-label="Effort (profondeur de réflexion)">
+          {(Object.keys(EFFORT_LABEL) as Array<Settings['effort']>).map((e) => (
+            <option key={e} value={e}>
+              Réflexion {EFFORT_LABEL[e]}
+            </option>
+          ))}
+        </select>
+        <button className="primary" onClick={() => run(() => api.saveSettings(agent.id, { model, effort }))} disabled={busy}>
+          Enregistrer
+        </button>
+        {feedback}
+      </div>
+    </SettingRow>
+  );
+}
+
+/** Le plafond de dépenses du mois, face à ce que l'agent a déjà coûté. */
+function BudgetRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => void }) {
+  const budget = agent.settings!.monthlyBudget;
+  const spent = agent.spentMonth ?? 0;
+  const [value, setValue] = useState(budget?.toString() ?? '');
+  const { busy, run, feedback } = useSaver(onSaved);
+  const state = budget !== null && spent >= budget ? 'bad' : budget !== null && spent >= budget * 0.8 ? 'honey' : 'neutre';
+  const save = () =>
+    run(async () => {
+      const amount = value.trim() === '' ? null : Number(value.replace(',', '.'));
+      if (amount !== null && !(amount > 0)) throw new Error('Un montant en dollars, plus grand que zéro (ou vide : sans plafond).');
+      await api.saveSettings(agent.id, { monthlyBudget: amount });
+    });
+  return (
+    <SettingRow
+      id="agent-plafond"
+      state={state}
+      name="Plafond"
+      info={budget !== null ? `${usd(spent)} sur ${usd(budget)} ce mois-ci` : `Sans plafond, ${usd(spent)} ce mois-ci`}
+    >
+      <div className="row">
+        <input
+          className="budget-input"
+          inputMode="decimal"
+          placeholder="Sans plafond"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          aria-label="Plafond mensuel en dollars"
+        />
+        <span className="muted">$ par mois</span>
+        <button className="primary" onClick={save} disabled={busy}>
+          Enregistrer
+        </button>
+        {feedback}
+      </div>
+      <p className="muted small">Au-delà, l’agent ne travaille plus jusqu’au 1er du mois, et tu es prévenu. Vide : sans plafond.</p>
+    </SettingRow>
+  );
+}
+
+/** Nom et description : ce que lit Hive pour décider de lui confier une tâche. */
+function IdentityRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => void }) {
+  const [name, setName] = useState(agent.name);
+  const [description, setDescription] = useState(agent.description);
+  const { busy, run, feedback } = useSaver(onSaved);
+  return (
+    <SettingRow id="agent-identite" state="neutre" name="Identité" info={agent.description}>
+      <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Nom" placeholder="Nom" />
+      <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} aria-label="Description" placeholder="Description" />
+      <div className="row">
+        <button
+          className="primary"
+          onClick={() => run(() => api.updateAgent(agent.id, { name, description }))}
+          disabled={busy || !name.trim() || !description.trim()}
+        >
+          Enregistrer
+        </button>
+        {feedback ?? <span className="muted small">La description est ce que lit Hive pour décider de lui confier une tâche.</span>}
+      </div>
+    </SettingRow>
   );
 }
 
@@ -558,45 +669,6 @@ function WatchSettings({
         </div>
       )}
     </div>
-  );
-}
-
-/** Nom et description (ce que lit Hive pour lui confier une tâche), et la suppression de l'agent. */
-function IdentityPanel({ agent, onSaved }: { agent: AgentDetail; onSaved: () => void }) {
-  const [name, setName] = useState(agent.name);
-  const [description, setDescription] = useState(agent.description);
-  const [message, setMessage] = useState<string>();
-
-  async function save() {
-    try {
-      await api.updateAgent(agent.id, { name, description });
-      setMessage('Enregistré.');
-      onSaved();
-    } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e));
-    }
-  }
-
-  return (
-    <section className="panel form">
-      <h2>Identité</h2>
-      <label className="field">
-        <span>Nom</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <label className="field">
-        <span>Description</span>
-        <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
-        <small>Ce que lit Hive pour décider de lui confier une tâche.</small>
-      </label>
-      <div className="row">
-        <button className="primary" onClick={save} disabled={!name.trim() || !description.trim()}>
-          Enregistrer
-        </button>
-        {message && <span className="muted">{message}</span>}
-      </div>
-      <DeleteAgent agent={agent} />
-    </section>
   );
 }
 

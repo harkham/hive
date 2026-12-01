@@ -60,26 +60,29 @@ export function NewAgentPage() {
       </header>
       <ErrorBox message={loadError} />
 
-      <form className="panel form" onSubmit={submit}>
-        <label className="field">
-          <span>Nom</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="ex. Tri des mails" required autoFocus />
-        </label>
-        <label className="field">
-          <span>Identifiant</span>
-          <input className="mono" value={id} onChange={(e) => setCustomId(e.target.value)} placeholder="tri-des-mails" required />
-          <small>
-            Minuscules, chiffres et tirets. Il sert dans l’adresse de sa page et dans le nom de l’outil qui lui confie une tâche (
-            <code>agent_{id.replaceAll('-', '_') || '…'}</code>). Il ne change plus ensuite.
-          </small>
-        </label>
-        <label className="field">
-          <span>Description</span>
-          <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} required />
-          <small>Ce que lit Hive pour décider de lui confier une tâche : dis ce qu’il sait faire.</small>
-        </label>
-        <label className="field">
-          <span>Harnais (sa boucle, dans le dépôt)</span>
+      <form className="panel form compact-form" onSubmit={submit}>
+        {/* Deux champs par ligne quand la place le permet : tout le formulaire tient presque sur un écran. */}
+        <div className="row form-pair">
+          <label className="field">
+            <span>Nom</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="ex. Tri des mails" required autoFocus />
+          </label>
+          <label className="field">
+            <span>Identifiant (ne change plus ensuite)</span>
+            <input className="mono" value={id} onChange={(e) => setCustomId(e.target.value)} placeholder="tri-des-mails" required />
+            <small>
+              Minuscules, chiffres et tirets : son adresse, et l’outil <code>agent_{id.replaceAll('-', '_') || '…'}</code>.
+            </small>
+          </label>
+        </div>
+        <div className="row form-pair">
+          <label className="field">
+            <span>Description</span>
+            <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} required />
+            <small>Ce que lit Hive pour décider de lui confier une tâche.</small>
+          </label>
+          <label className="field">
+            <span>Harnais (sa boucle, dans le dépôt)</span>
           <select value={harness} onChange={(e) => setHarness(e.target.value)}>
             {(data?.harnesses ?? []).map((h) => (
               <option key={h.id} value={h.id} disabled={!!h.error}>
@@ -88,15 +91,16 @@ export function NewAgentPage() {
               </option>
             ))}
           </select>
-          {chosen && (
-            <small>
-              {chosen.description} Code : <code>harnais/{chosen.id}/harnais.ts</code>.
-            </small>
-          )}
-        </label>
+            {chosen && (
+              <small>
+                {chosen.description} Code : <code>harnais/{chosen.id}/harnais.ts</code>.
+              </small>
+            )}
+          </label>
+        </div>
         <label className="field">
           <span>Rôle</span>
-          <textarea className="editor" rows={14} value={role} onChange={(e) => setCustomRole(e.target.value)} required spellCheck={false} />
+          <textarea className="editor" rows={11} value={role} onChange={(e) => setCustomRole(e.target.value)} required spellCheck={false} />
           <small>Son instructions.md : relu à chaque exécution, modifiable ensuite dans l’onglet Harnais.</small>
         </label>
         <ErrorBox message={error} />

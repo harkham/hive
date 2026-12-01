@@ -220,3 +220,41 @@ export function useTheme(): [Theme, () => void] {
     });
   return [theme, toggle];
 }
+
+// ---- Réglages en lignes (page Réglages, onglet Réglages d'un agent)
+export type RowState = 'ok' | 'honey' | 'bad' | 'neutre';
+
+/** Un réglage sur une ligne (état, nom, ce qui compte), qu'on déplie pour le changer : comme les outils installés. */
+export function SettingRow({
+  id,
+  state,
+  name,
+  info,
+  defaultOpen = false,
+  children,
+}: {
+  id: string;
+  state: RowState;
+  name: string;
+  info: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className={`source-row${open ? ' open' : ''}`}>
+      <button type="button" className="source-row-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <span className={`source-dot ${state}`} aria-hidden />
+        <span className="source-name">{name}</span>
+        <span className={`source-info ${state}`}>{info}</span>
+        <span className="source-count" />
+        <span className="source-chevron" aria-hidden />
+      </button>
+      {open && (
+        <div className="source-body" id={id}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}

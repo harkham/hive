@@ -103,8 +103,8 @@ export function NotesPage() {
         <div>
           <h1>Carnet</h1>
           <p className="lead">
-            Ce que tes agents doivent savoir : tes préférences, tes règles, les infos pratiques. Chaque note est lue par tous les agents ou
-            seulement par ceux que tu choisis. Ils lisent en entier les notes épinglées et ouvrent les autres quand elles concernent leur tâche.
+            Ce que tes agents doivent savoir : tes règles, tes préférences, les infos pratiques. Les notes épinglées sont lues en entier à
+            chaque exécution, les autres par leur titre.
           </p>
           {notes && notes.length > 0 && (
             <p className="carnet-budget">
@@ -127,9 +127,10 @@ export function NotesPage() {
       </header>
       <ErrorBox message={error} />
 
-      <div className="split">
+      {/* Sur téléphone, la note ouverte prend la place de la liste (classe editing). */}
+      <div className={`split carnet${draft ? ' editing' : ''}`}>
         <div className="note-list">
-          <div className="row">
+          <div className="row note-toolbar">
             <input placeholder="Chercher…" value={query} onChange={(e) => setQuery(e.target.value)} />
             <select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filtrer les notes">
               <option value="toutes">Toutes</option>
@@ -144,34 +145,52 @@ export function NotesPage() {
               ))}
             </select>
           </div>
-          {visible.map((note) => (
-            <button
-              key={note.id}
-              className={`note-item${note.author !== 'moi' ? ' by-agent' : ''}${draft?.id === note.id ? ' active' : ''}`}
-              onClick={() => setDraft(toDraft(note))}
-            >
-              <strong>{note.title}</strong>
-              <span className="muted">{note.content.slice(0, 120) || '(vide)'}</span>
-              <span className="note-meta">
-                {note.pinned && (
-                  <span className="badge honey" title="Lue en entier par les agents à chaque exécution">
-                    <Icon name="pin" size={12} />
-                    Épinglée
+          {/* Deux groupes : ce que les agents lisent en entier, puis ce qu'ils ne voient que par le titre. */}
+          {[
+            { key: 'epinglees', label: 'Épinglées', hint: 'lues en entier', notes: visible.filter((n) => n.pinned) },
+            { key: 'autres', label: 'Autres', hint: 'lues par le titre', notes: visible.filter((n) => !n.pinned) },
+          ]
+            .filter((group) => group.notes.length > 0)
+            .map((group) => (
+              <section key={group.key} className="note-group">
+                <h2>
+                  {group.key === 'epinglees' && <Icon name="pin" size={14} />}
+                  {group.label}
+                  <span>
+                    {group.notes.length}, {group.hint}
                   </span>
-                )}
-                <span className="badge muted" title="Les agents qui lisent cette note">
-                  {note.scope === 'global' ? 'Tous les agents' : note.agents.map(agentName).join(', ')}
-                </span>
-                {note.author !== 'moi' && (
-                  <span className="badge claude">
-                    <Icon name="agents" size={12} />
-                    Écrite par {agentName(note.author)}
-                  </span>
-                )}
-                <span title={dateTime(note.updated_at)}>{ago(note.updated_at)}</span>
-              </span>
-            </button>
-          ))}
+                </h2>
+                <div className="note-rows">
+                  {group.notes.map((note) => (
+                    <button
+                      key={note.id}
+                      className={`note-row${note.author !== 'moi' ? ' by-agent' : ''}${draft?.id === note.id ? ' active' : ''}`}
+                      onClick={() => {
+                        setDraft(toDraft(note));
+                        // Sur téléphone, la note prend la place de la liste : on la montre depuis le haut.
+                        if (window.matchMedia('(max-width: 860px)').matches) window.scrollTo(0, 0);
+                      }}
+                    >
+                      <span className="note-row-title">
+                        {note.author !== 'moi' && (
+                          <span className="note-row-agent" title={`Écrite par ${agentName(note.author)}`}>
+                            <Icon name="agents" size={13} />
+                          </span>
+                        )}
+                        {note.title}
+                      </span>
+                      <span className="note-row-when" title={dateTime(note.updated_at)}>
+                        {ago(note.updated_at)}
+                      </span>
+                      <span className="note-row-excerpt">{note.content.replace(/\s+/g, ' ').slice(0, 160) || '(vide)'}</span>
+                      <span className="note-row-readers" title="Les agents qui lisent cette note">
+                        {note.scope === 'global' ? 'Tous les agents' : note.agents.map(agentName).join(', ')}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
           {notes && visible.length === 0 && (
             <p className="muted empty-line">{notes.length === 0 ? 'Le carnet est vide. Commence par ce que tout agent devrait savoir sur toi.' : 'Aucune note ne correspond.'}</p>
           )}
@@ -179,6 +198,10 @@ export function NotesPage() {
 
         {draft ? (
           <div className="panel note-editor">
+            <button className="ghost note-back" onClick={() => setDraft(undefined)}>
+              <Icon name="back" size={16} />
+              Toutes les notes
+            </button>
             {draft.author && draft.author !== 'moi' && (
               <div className="note-origin">
                 <span>
@@ -196,21 +219,21 @@ export function NotesPage() {
               onChange={(e) => setDraft({ ...draft, title: e.target.value })}
             />
             <textarea
-              rows={14}
+              rows={9}
               placeholder="Contenu (Markdown)"
               value={draft.content}
               onChange={(e) => setDraft({ ...draft, content: e.target.value })}
               onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === 's' && (e.preventDefault(), save())}
             />
-            <fieldset className="visibility">
-              <legend>Lue par</legend>
-              <label className="check">
+            <div className="visibility" role="radiogroup" aria-label="Lue par">
+              <span className="visibility-label">Lue par</span>
+              <label className="check" title="Tous les agents, y compris ceux que tu créeras plus tard">
                 <input type="radio" name="scope" checked={draft.scope === 'global'} onChange={() => setDraft({ ...draft, scope: 'global' })} />
-                <span>Tous les agents, y compris ceux que tu créeras plus tard</span>
+                <span>Tous les agents</span>
               </label>
               <label className="check">
                 <input type="radio" name="scope" checked={draft.scope === 'agents'} onChange={() => setDraft({ ...draft, scope: 'agents' })} />
-                <span>Seulement certains agents</span>
+                <span>Certains</span>
               </label>
               {draft.scope === 'agents' && (
                 <div className="agent-picks">
@@ -223,16 +246,12 @@ export function NotesPage() {
                   {missingAgents && <small className="picks-warning">Coche au moins un agent.</small>}
                 </div>
               )}
-            </fieldset>
+            </div>
             <label className="check pin-check">
               <input type="checkbox" checked={draft.pinned} onChange={(e) => setDraft({ ...draft, pinned: e.target.checked })} />
               <span>
-                <strong>Épinglée</strong>
-                <small>
-                  {draft.pinned
-                    ? 'Ces agents la lisent en entier à chaque exécution.'
-                    : 'Ces agents n’en voient que le titre et l’ouvrent si elle concerne leur tâche.'}
-                </small>
+                <strong>Épinglée</strong>{' '}
+                <small>{draft.pinned ? ': lue en entier à chaque exécution' : ': non, seul le titre est vu (la note est ouverte si besoin)'}</small>
               </span>
             </label>
             <ErrorBox message={saveError} />
@@ -247,11 +266,7 @@ export function NotesPage() {
               )}
             </div>
           </div>
-        ) : (
-          <div className="note-editor placeholder hex-field">
-            <p>Choisis une note à gauche, ou crée-en une.</p>
-          </div>
-        )}
+        ) : null}
       </div>
     </>
   );
