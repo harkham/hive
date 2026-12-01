@@ -2,7 +2,7 @@
 
 État au 1er décembre 2026 : la plateforme tourne en local et sur https://hive.fabienjegu.fr (privé), avec un agent de démonstration (`carnet`), un coffre
 pour les secrets, des outils extensibles (paquets intégrés + serveurs MCP, catalogue) et Google Drive.
-Tests : `npm test` (63 tests : faux Claude, vrai serveur MCP local, Google, registre et API Files simulés) et
+Tests : `npm test` (71 tests : faux Claude, vrai serveur MCP local, Google, registre et API Files simulés) et
 `npm run typecheck` passent. Le catalogue permet de parcourir tout le registre officiel MCP, trié par popularité.
 
 ## Pas encore vérifié

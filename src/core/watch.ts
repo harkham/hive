@@ -2,6 +2,7 @@
 // lecture de l'agent (ex. runalyze__get_activities), sans Claude, donc sans coût. Il garde l'empreinte du résultat : si
 // elle a changé depuis la dernière fois, l'agent est lancé avec sa tâche habituelle ; sinon, rien ne se passe.
 import crypto from 'node:crypto';
+import { budgetMessage, budgetReached, budgetStatus } from './budget.ts';
 import { db, now, parseJson } from './db.ts';
 import { notesFor } from './notes.ts';
 import { getReadyAgent, type ReadyAgent } from './registry.ts';
@@ -20,9 +21,10 @@ export interface WatchState {
   /**
    * reference : premier résultat, gardé comme point de départ (rien n'est lancé) ;
    * rien : même résultat que la dernière fois ; lance : du nouveau, l'agent est lancé ;
-   * occupe : du nouveau, mais l'agent travaillait déjà (réessayé à la prochaine échéance) ; erreur : l'outil a échoué.
+   * occupe : du nouveau, mais l'agent travaillait déjà (réessayé à la prochaine échéance) ; plafond : du nouveau, mais
+   * l'agent a atteint son plafond de dépenses (gardé pour plus tard) ; erreur : l'outil a échoué.
    */
-  outcome: 'reference' | 'rien' | 'lance' | 'occupe' | 'erreur';
+  outcome: 'reference' | 'rien' | 'lance' | 'occupe' | 'plafond' | 'erreur';
   message?: string;
   runId?: number;
 }
@@ -98,6 +100,11 @@ export async function checkWatch(agentId: string, options: Pick<StartOptions, 'c
       state = { seen, checkedAt, outcome: 'rien' };
     } else if (isAgentRunning(agentId)) {
       state = { seen: previous.seen, checkedAt, outcome: 'occupe' };
+    } else if (budgetStatus(agent).over) {
+      // La référence n'avance pas : la nouveauté sera traitée quand le plafond le permettra.
+      const budget = budgetStatus(agent);
+      budgetReached(agent, budget);
+      state = { seen: previous.seen, checkedAt, outcome: 'plafond', message: budgetMessage(budget) };
     } else {
       const shown = result.length > MAX_RESULT_CHARS ? `${result.slice(0, MAX_RESULT_CHARS)}\n[… coupé]` : result;
       // La tâche de l'exécution reste la tâche habituelle ; le résultat de l'outil est seulement ajouté pour le harnais.

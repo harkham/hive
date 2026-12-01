@@ -129,6 +129,11 @@ flowchart RL
   ne lance l'agent que si elle a changé, en lui donnant le nouveau résultat. Le premier résultat sert de référence ;
   une vérification en échec ne lance rien et s'affiche dans les réglages ; du nouveau pendant que l'agent travaille
   est repris à l'échéance suivante (`src/core/watch.ts`).
+- **Un plafond de dépenses** (onglet Réglages de l'agent, en dollars par mois) : au-delà, l'agent ne travaille plus
+  jusqu'au 1er du mois suivant. C'est vérifié avant chaque requête à Claude (une exécution en cours s'arrête aussi, au
+  plus une requête de dépassement) et à chaque échéance (aucune exécution n'est alors créée), avec une notification par
+  agent et par mois (`src/core/budget.ts`). Réglages → « Dépenses Claude » montre ce que chaque agent a coûté depuis le
+  1er, face à son plafond.
 - **Au premier démarrage** (`data/agents` absent), les agents livrés avec Hive (`agents/` du dépôt : Hive et Carnet)
   y sont copiés. Ensuite, ce sont des agents comme les autres (un agent supprimé ne revient pas).
 

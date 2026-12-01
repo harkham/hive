@@ -94,10 +94,30 @@ export function markInterruptedRuns(): void {
   db().prepare("UPDATE runs SET status = 'interrompu', ended_at = ? WHERE status = 'en_cours'").run(now());
 }
 
+/** Le 1er du mois à minuit (heure du serveur) : le début des comptes du mois. */
+export function monthStart(): string {
+  const today = new Date();
+  return new Date(today.getFullYear(), today.getMonth(), 1).toISOString();
+}
+
+/** Ce que chaque agent a coûté depuis le début du mois (une tâche confiée compte pour l'agent qui l'a faite). */
+export function monthCosts(): Map<string, { cost: number; runs: number }> {
+  const rows = db()
+    .prepare('SELECT agent_id, coalesce(sum(cost_usd), 0) AS cost, count(*) AS runs FROM runs WHERE started_at >= ? GROUP BY agent_id')
+    .all(monthStart()) as Array<{ agent_id: string; cost: number; runs: number }>;
+  return new Map(rows.map((r) => [r.agent_id, { cost: r.cost, runs: r.runs }]));
+}
+
+export function agentMonthCost(agentId: string): number {
+  return (
+    db().prepare('SELECT coalesce(sum(cost_usd), 0) AS cost FROM runs WHERE agent_id = ? AND started_at >= ?').get(agentId, monthStart()) as { cost: number }
+  ).cost;
+}
+
 export function stats(): { runsToday: number; errorsToday: number; costMonth: number } {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const month = new Date(today.getFullYear(), today.getMonth(), 1);
+  const month = new Date(monthStart());
   const day = db()
     .prepare("SELECT count(*) AS runs, sum(status = 'erreur') AS errors FROM runs WHERE started_at >= ?")
     .get(today.toISOString()) as { runs: number; errors: number | null };

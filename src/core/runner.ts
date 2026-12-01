@@ -5,6 +5,7 @@ import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { anthropicClient } from './anthropic.ts';
 import { decideApproval, getApproval } from './approvals.ts';
+import { budgetReached, budgetStatus } from './budget.ts';
 import { saveAttachments } from './attachments.ts';
 import { conversationFor, touchConversation } from './conversations.ts';
 import { recordEvent } from './journal.ts';
@@ -118,6 +119,9 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
     signal: controller.signal,
     instructions: () => readIfExists(path.join(agent.dir, 'instructions.md')),
     async claude(params) {
+      // Plafond de dépenses atteint : plus aucune requête ce mois-ci (une exécution en cours s'arrête aussi).
+      const budget = budgetStatus(agent);
+      if (budget.over) throw new Error(budgetReached(agent, budget));
       requests++;
       recordEvent(runId, 'requete_claude', `Requête n°${requests} → ${params.model}`, withoutBase64(params));
       const started = performance.now();

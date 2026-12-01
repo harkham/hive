@@ -27,7 +27,7 @@ import {
   type ReadyAgent,
 } from './core/registry.ts';
 import { acceptApproval, cancelRun, isAgentRunning, rejectApproval, startRun } from './core/runner.ts';
-import { getRun, lastRun, listRuns, stats } from './core/runs.ts';
+import { agentMonthCost, getRun, lastRun, listRuns, monthCosts, monthStart, stats } from './core/runs.ts';
 import { nextRunOf, previewSchedule, refreshSchedules } from './core/scheduler.ts';
 import { getSettings, saveSettings } from './core/settings.ts';
 import { listState } from './core/state.ts';
@@ -48,6 +48,7 @@ function summary(agent: LoadedAgent) {
     description: agent.def.description,
     ...harness,
     settings: getSettings(agent as ReadyAgent),
+    spentMonth: agentMonthCost(agent.id),
     running: isAgentRunning(agent.id),
     lastRun: lastRun(agent.id) ?? null,
     nextRun: nextRunOf(agent.id),
@@ -154,6 +155,7 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
         effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']),
         task: z.string(),
         watch: z.object({ tool: z.string(), input: z.record(z.string(), z.unknown()) }).nullable(),
+        monthlyBudget: z.number().positive().max(10_000).nullable(),
       })
       .partial()
       .parse(req.body);
@@ -186,6 +188,17 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
 
   // « Vérifier maintenant » : la même vérification qu'à une échéance (elle lance l'agent s'il y a du nouveau).
   app.post('/api/agents/:id/watch/check', async (req) => checkWatch(AgentParam.parse(req.params).id));
+
+  // Ce que chaque agent a coûté depuis le 1er du mois, face à son plafond (Réglages).
+  app.get('/api/couts', async () => {
+    const costs = monthCosts();
+    const agents = listAgents()
+      .filter((a): a is ReadyAgent => !!a.def)
+      .map((a) => ({ id: a.id, name: a.def.name, spent: costs.get(a.id)?.cost ?? 0, runs: costs.get(a.id)?.runs ?? 0, budget: getSettings(a).monthlyBudget }))
+      .filter((a) => a.runs > 0 || a.budget !== null)
+      .sort((a, b) => b.spent - a.spent);
+    return { since: monthStart(), total: [...costs.values()].reduce((sum, c) => sum + c.cost, 0), agents };
+  });
 
   // Sauvegarde dans un dossier Google Drive (Réglages).
   const backupView = () => ({ ...backupState(), next: nextBackup(), googleConnected: googleStatus().connected });

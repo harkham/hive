@@ -2,7 +2,8 @@
 // Recalculé au démarrage et à chaque changement de réglages.
 import { Cron } from 'croner';
 import { config } from '../config.ts';
-import { listAgents, type ReadyAgent } from './registry.ts';
+import { budgetReached, budgetStatus } from './budget.ts';
+import { getReadyAgent, listAgents, type ReadyAgent } from './registry.ts';
 import { isAgentRunning, startRun } from './runner.ts';
 import { getSettings } from './settings.ts';
 import { checkWatch } from './watch.ts';
@@ -17,21 +18,33 @@ export function refreshSchedules(): void {
     const settings = getSettings(agent as ReadyAgent);
     if (!settings.enabled || !settings.schedule) continue;
     try {
-      const job = new Cron(settings.schedule, { timezone: config.timezone, protect: true }, () => {
-        // Pas deux exécutions planifiées du même agent en même temps.
-        if (isAgentRunning(agent.id)) return;
-        try {
-          // Seulement s'il y a du nouveau : Hive appelle l'outil surveillé, et ne lance l'agent que si le résultat a changé.
-          if (settings.watch) void checkWatch(agent.id).catch((error) => console.error(`[nouveauté] ${agent.id} : ${error instanceof Error ? error.message : error}`));
-          else startRun(agent.id, { trigger: 'planifie' });
-        } catch (error) {
-          console.error(`[planification] ${agent.id} : ${error instanceof Error ? error.message : error}`);
-        }
-      });
+      const job = new Cron(settings.schedule, { timezone: config.timezone, protect: true }, () => onSchedule(agent.id));
       jobs.set(agent.id, job);
     } catch (error) {
       console.error(`[planification] ${agent.id} : ${error instanceof Error ? error.message : error}`);
     }
+  }
+}
+
+/**
+ * Une échéance de la planification : rien si l'agent travaille déjà (pas deux exécutions planifiées en même temps) ou
+ * a atteint son plafond de dépenses (une notification par mois) ; sinon, la vérification « seulement s'il y a du
+ * nouveau », ou le lancement.
+ */
+export function onSchedule(agentId: string): void {
+  if (isAgentRunning(agentId)) return;
+  try {
+    const agent = getReadyAgent(agentId);
+    const budget = budgetStatus(agent);
+    if (budget.over) {
+      budgetReached(agent, budget);
+      return;
+    }
+    // Seulement s'il y a du nouveau : Hive appelle l'outil surveillé, et ne lance l'agent que si le résultat a changé.
+    if (getSettings(agent).watch) void checkWatch(agentId).catch((error) => console.error(`[nouveauté] ${agentId} : ${error instanceof Error ? error.message : error}`));
+    else startRun(agentId, { trigger: 'planifie' });
+  } catch (error) {
+    console.error(`[planification] ${agentId} : ${error instanceof Error ? error.message : error}`);
   }
 }
 

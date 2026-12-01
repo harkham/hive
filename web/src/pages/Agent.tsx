@@ -405,6 +405,22 @@ function SettingsTab({ agent, models, onSaved }: { agent: AgentDetail; models: s
           </select>
         </label>
       </div>
+      <label className="field">
+        <span>Plafond mensuel (en dollars)</span>
+        <input
+          type="number"
+          min={0.5}
+          step={0.5}
+          inputMode="decimal"
+          placeholder="Sans plafond"
+          value={form.monthlyBudget ?? ''}
+          onChange={(e) => set({ monthlyBudget: e.target.value === '' ? null : Number(e.target.value) })}
+        />
+        <small className="muted">
+          Ce mois-ci : {usd(agent.spentMonth ?? 0)}
+          {form.monthlyBudget ? ` sur ${usd(form.monthlyBudget)}` : ''}. Au-delà, l’agent ne travaille plus jusqu’au 1er du mois, et tu es prévenu.
+        </small>
+      </label>
       <div className="row">
         <button className="primary" onClick={save}>
           Enregistrer
@@ -420,6 +436,7 @@ const WATCH_OUTCOME: Record<WatchState['outcome'], string> = {
   rien: 'rien de nouveau',
   lance: 'du nouveau, l’agent a été lancé',
   occupe: 'du nouveau, mais l’agent travaillait déjà : réessayé à la prochaine échéance',
+  plafond: 'du nouveau, mais l’agent a atteint son plafond de dépenses : gardé pour plus tard',
   erreur: 'l’outil a échoué',
 };
 

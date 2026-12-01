@@ -2882,6 +2882,50 @@ a.button.primary:hover {
   display: grid;
   gap: 10px;
 }
+/* Dépenses Claude du mois : une ligne par agent, sa barre face à son plafond. */
+.cost-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+}
+.cost-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.cost-list a {
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-decoration: none;
+}
+.cost-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--sunken);
+}
+.cost-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--ok);
+}
+.cost-bar span.honey {
+  background: var(--honey-fill);
+}
+.cost-bar span.bad {
+  background: var(--bad);
+}
+.cost-value {
+  white-space: nowrap;
+}
 .device-list {
   display: grid;
   gap: 6px;

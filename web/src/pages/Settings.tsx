@@ -1,8 +1,8 @@
 // Réglages : la clé de l'API Claude (rangée dans le coffre, jamais réaffichée), l'app et les notifications sur ce téléphone,
 // et la voix de la conversation vocale. Une ligne par réglage, qu'on déplie pour le changer.
 import { useEffect, useState, type ReactNode } from 'react';
-import { backupApi, pushApi, settingsApi, type PushTopic } from '../api';
-import { ago, dateTime, ErrorBox, useData } from '../lib';
+import { backupApi, costsApi, pushApi, settingsApi, type PushTopic } from '../api';
+import { ago, dateTime, ErrorBox, useData, usd } from '../lib';
 import { currentSubscription, deviceIdOf, deviceLabel, pushSupported, subscribe, useInstall } from '../push';
 import { useFrenchVoices, usePiperVoices, useVoicePrefs, VoiceFields, voiceSummary } from '../voice';
 
@@ -121,12 +121,55 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
               )}
             </div>
           </SettingRow>
+          <CostsRow />
           <BackupRow />
           <PhoneRows />
           <VoiceRow />
         </div>
       )}
     </>
+  );
+}
+
+/** Ce que chaque agent a coûté depuis le 1er du mois, face à son plafond (réglé dans les réglages de l'agent). */
+function CostsRow() {
+  const { data } = useData(costsApi.month, []);
+  if (!data) return null;
+  const over = data.agents.filter((a) => a.budget !== null && a.spent >= a.budget);
+  const near = data.agents.filter((a) => a.budget !== null && a.spent >= a.budget * 0.8 && a.spent < a.budget);
+  const month = new Date(data.since).toLocaleDateString('fr-FR', { month: 'long' });
+  const top = data.agents[0];
+  const [state, info]: [RowState, string] = over.length
+    ? ['bad', `Plafond atteint : ${over.map((a) => a.name).join(', ')}`]
+    : [near.length ? 'honey' : 'neutre', `${usd(data.total)} depuis le 1er ${month}${top && top.spent > 0 ? `, surtout ${top.name} (${usd(top.spent)})` : ''}`];
+  return (
+    <SettingRow id="reglage-couts" state={state} name="Dépenses Claude" info={info}>
+      {data.agents.length === 0 ? (
+        <p className="muted small">Aucune dépense ce mois-ci.</p>
+      ) : (
+        <ul className="cost-list">
+          {data.agents.map((a) => {
+            const ratio = a.budget ? Math.min(1, a.spent / a.budget) : null;
+            return (
+              <li key={a.id}>
+                <a href={`#/agents/${a.id}/reglages`}>{a.name}</a>
+                <span className="cost-bar" aria-hidden>
+                  {ratio !== null && <span className={ratio >= 1 ? 'bad' : ratio >= 0.8 ? 'honey' : ''} style={{ width: `${Math.max(ratio * 100, 2)}%` }} />}
+                </span>
+                <span className="cost-value">
+                  {usd(a.spent)}
+                  <span className="muted">{a.budget !== null ? ` sur ${usd(a.budget)}` : ', sans plafond'}</span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="muted small">
+        Estimé d’après les tokens et les recherches web de chaque exécution, aux tarifs de l’API Claude. Le plafond d’un agent se règle dans son
+        onglet Réglages : au-delà, il ne travaille plus jusqu’au 1er du mois, et tu es prévenu.
+      </p>
+    </SettingRow>
   );
 }
 

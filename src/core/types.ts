@@ -75,6 +75,8 @@ export interface AgentSettings {
   task: string;
   /** Seulement s'il y a du nouveau : l'outil que Hive appelle à chaque échéance (null : lancé à chaque échéance). */
   watch: WatchConfig | null;
+  /** Plafond de dépenses en dollars par mois (null : sans plafond). */
+  monthlyBudget: number | null;
 }
 
 /** Un outil en lecture de l'agent et ses paramètres : Hive l'appelle lui-même, et lance l'agent si le résultat change. */

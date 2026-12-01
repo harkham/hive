@@ -11,13 +11,15 @@ export interface Settings {
   task: string;
   /** Seulement s'il y a du nouveau : l'outil que Hive appelle à chaque échéance, et ses paramètres. */
   watch: { tool: string; input: Record<string, unknown> } | null;
+  /** Plafond de dépenses en dollars par mois (null : sans plafond). */
+  monthlyBudget: number | null;
 }
 
 /** La dernière vérification de l'outil surveillé (voir src/core/watch.ts). */
 export interface WatchState {
   seen: string | null;
   checkedAt: string;
-  outcome: 'reference' | 'rien' | 'lance' | 'occupe' | 'erreur';
+  outcome: 'reference' | 'rien' | 'lance' | 'occupe' | 'plafond' | 'erreur';
   message?: string;
   runId?: number;
 }
@@ -56,6 +58,8 @@ export interface AgentSummary {
   harnessName: string | null;
   error?: string;
   settings?: Settings;
+  /** Ce qu'il a coûté depuis le 1er du mois. */
+  spentMonth?: number;
   running?: boolean;
   lastRun?: Run | null;
   nextRun?: string | null;
@@ -391,6 +395,14 @@ export const chatApi = {
     request<{ runId: number }>('POST', `/api/conversations/${id}/messages`, { message, files, voice }),
   remove: (id: number) => request<{ ok: boolean }>('DELETE', `/api/conversations/${id}`),
 };
+
+// ---- Dépenses Claude du mois, par agent
+export interface CostsView {
+  since: string;
+  total: number;
+  agents: Array<{ id: string; name: string; spent: number; runs: number; budget: number | null }>;
+}
+export const costsApi = { month: () => request<CostsView>('GET', '/api/couts') };
 
 // ---- Sauvegarde dans Google Drive
 export interface BackupView {

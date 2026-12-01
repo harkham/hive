@@ -197,6 +197,11 @@ const migrations: string[] = [
   ALTER TABLE agent_settings ADD COLUMN watch TEXT;
   ALTER TABLE agent_settings ADD COLUMN watch_state TEXT;
   `,
+  `
+  -- Plafond de dépenses d'un agent, en dollars par mois (NULL : sans plafond). Au-delà, il ne travaille plus jusqu'au
+  -- 1er du mois suivant.
+  ALTER TABLE agent_settings ADD COLUMN monthly_budget REAL;
+  `,
 ];
 
 let database: DatabaseSync | undefined;
