@@ -651,3 +651,71 @@ export const pushApi = {
   remove: (id: string) => request<{ ok: boolean }>('DELETE', `/api/push/devices/${id}`),
   test: (id: string) => request<{ sent: number }>('POST', '/api/push/test', { id }),
 };
+
+// ---- Développement (src/api-dev.ts) : l'abonnement Claude Code, GitHub, les projets et les serveurs SSH
+export interface UsageWindow {
+  /** La part utilisée, de 0 à 1. */
+  utilization: number;
+  resetsAt: string | null;
+}
+export interface DevView {
+  abonnement: {
+    token: boolean;
+    /** La version de Claude Code sur le serveur, ou null s'il n'y est pas installé. */
+    installe: string | null;
+    settings: { weekLimit: number; sessionLimit: number | null };
+    usage: { week: UsageWindow | null; session: UsageWindow | null; at: string } | null;
+    /** Le seuil dépassé, en une phrase (null : il reste de la marge). */
+    depasse: string | null;
+  };
+  github: { connecte: boolean; compte: string | null };
+  projets: DevProjet[];
+  serveurs: DevServeur[];
+}
+export interface DevProjet {
+  agentId: string;
+  name: string;
+  depot: { repo: string; defaultBranch: string; connectedAt: string } | null;
+  espace: { ready: boolean; remote: string | null; repo: string | null; defaultBranch: string | null; branches: Array<{ name: string; date: string; subject: string }> };
+  settings: { enabled: boolean; schedule: string | null; model: string };
+  running: boolean;
+  lastRun: Run | null;
+  nextRun: string | null;
+}
+export interface DevServeur {
+  id: number;
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  mode: 'accord' | 'auto';
+  public_key: string;
+  host_key: string | null;
+  created_at: string;
+}
+export type DevServeurInput = Pick<DevServeur, 'name' | 'host' | 'port' | 'username' | 'mode'>;
+export interface GithubRepo {
+  fullName: string;
+  description: string | null;
+  private: boolean;
+  defaultBranch: string;
+  pushedAt: string | null;
+  url: string;
+}
+
+export const devApi = {
+  view: () => request<DevView>('GET', '/api/dev'),
+  saveClaudeToken: (token: string) => request<DevView>('PUT', '/api/dev/abonnement/token', { token }),
+  forgetClaudeToken: () => request<DevView>('DELETE', '/api/dev/abonnement/token'),
+  saveLimits: (limits: { weekLimit?: number; sessionLimit?: number | null }) => request<DevView>('PUT', '/api/dev/abonnement', limits),
+  refreshUsage: () => request<DevView>('POST', '/api/dev/abonnement/actualiser'),
+  saveGithubToken: (token: string) => request<DevView>('PUT', '/api/dev/github', { token }),
+  forgetGithubToken: () => request<DevView>('DELETE', '/api/dev/github'),
+  githubRepos: () => request<GithubRepo[]>('GET', '/api/dev/github/depots'),
+  connectRepo: (repo: string) => request<DevView & { id: string }>('POST', '/api/dev/projets', { repo }),
+  removeProject: (id: string) => request<DevView>('DELETE', `/api/dev/projets/${encodeURIComponent(id)}`),
+  createServer: (serveur: DevServeurInput) => request<DevView & { id: number }>('POST', '/api/dev/serveurs', serveur),
+  updateServer: (id: number, serveur: DevServeurInput) => request<DevView>('PUT', `/api/dev/serveurs/${id}`, serveur),
+  deleteServer: (id: number) => request<DevView>('DELETE', `/api/dev/serveurs/${id}`),
+  testServer: (id: number) => request<{ ok: boolean; message: string }>('POST', `/api/dev/serveurs/${id}/tester`),
+};
