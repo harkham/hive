@@ -40,6 +40,7 @@ const ScenarioBody = z.object({
         agent: z.string(),
         task: z.string().max(8000),
         forEach: z.boolean().optional(),
+        waitApprovals: z.boolean().optional(),
         position: z.object({ x: z.number().finite(), y: z.number().finite() }).optional(),
       }),
     )

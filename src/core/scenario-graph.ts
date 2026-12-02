@@ -28,6 +28,8 @@ export interface ScenarioStep {
   task: string;
   /** Pour chaque : l'étape tourne une fois par élément de la liste donnée par l'étape d'avant. */
   forEach?: boolean;
+  /** Ses actions « avec ton accord » (un mail…) : le scénario attend tes décisions avant de continuer. */
+  waitApprovals?: boolean;
   /** Sa place dans l'éditeur graphique (facultative : placement automatique sinon). */
   position?: { x: number; y: number };
 }

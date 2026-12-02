@@ -180,8 +180,8 @@ export function ScenarioRunPage({ id }: { id: number }) {
                   <a className="attention compact" href="#/validations">
                     <Icon name="approve" size={16} />
                     <span>
-                      {current.waiting.approvals} action{current.waiting.approvals > 1 ? 's attendent' : ' attend'} ta décision (le scénario, lui,
-                      continue)
+                      {current.waiting.approvals} action{current.waiting.approvals > 1 ? 's attendent' : ' attend'} ta décision
+                      {step.waitApprovals ? ' (le scénario l’attend)' : ' (le scénario, lui, continue)'}
                     </span>
                     <span className="attention-cta">Voir</span>
                   </a>

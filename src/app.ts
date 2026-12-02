@@ -8,6 +8,7 @@ import { registerApi } from './api.ts';
 import { registerAuth } from './api-auth.ts';
 import { registerChatApi } from './api-chat.ts';
 import { registerHooksApi } from './api-hooks.ts';
+import { registerMailApi } from './api-mail.ts';
 import { registerPushApi } from './api-push.ts';
 import { registerScenariosApi } from './api-scenarios.ts';
 import { registerToolsApi } from './api-tools.ts';
@@ -35,6 +36,7 @@ export async function buildApp(options: { webDist?: string } = {}): Promise<Fast
   await registerPushApi(app);
   await registerVoiceApi(app);
   await registerHooksApi(app);
+  await registerMailApi(app);
 
   // En production, le serveur sert aussi l'interface construite (npm run build). En local, c'est Vite (port 5173).
   if (fs.existsSync(webDist)) {

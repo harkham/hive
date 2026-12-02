@@ -2,7 +2,7 @@
 
 État au 1er décembre 2026 : la plateforme tourne en local et sur https://hive.fabienjegu.fr (privé), avec un agent de démonstration (`carnet`), un coffre
 pour les secrets, des outils extensibles (paquets intégrés + serveurs MCP, catalogue) et Google Drive.
-Tests : `npm test` (112 tests : faux Claude, vrai serveur MCP local, Google, registre et API Files simulés) et
+Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, registre et API Files simulés) et
 `npm run typecheck` passent. Le catalogue permet de parcourir tout le registre officiel MCP, trié par popularité.
 
 ## Pas encore vérifié
@@ -47,6 +47,9 @@ Tests : `npm test` (112 tests : faux Claude, vrai serveur MCP local, Google, reg
       « pour chaque », « Demander »). Lancer un scénario en simulation puis pour de vrai, et vérifier que l'agent
       choisit bien sa sortie (`scenario_choisir_suite`) et qu'une étape suivie d'un « pour chaque » donne une liste
       propre (`scenario_transmettre_liste`). Regarder aussi ce que coûte une exécution, pour régler le plafond.
+- [ ] **Envoi de mails avec un vrai serveur** : testé avec un faux SMTP (pièces jointes, limite par jour, mot de passe
+      refusé, accord, simulation, attente dans un scénario). Ajouter un compte dans Outils → Mail (Gmail : mot de passe
+      d'application), « Envoyer un test », puis un mail d'un agent avec une pièce jointe, accepté dans « À valider ».
 - [ ] Interface vérifiée seulement sur des captures (Chrome sans interface, 500 px de large minimum) : regarder sur
       un vrai téléphone.
 - [ ] Tarifs de `src/core/cost.ts` : estimation à recouper avec la facture sur platform.claude.com.
@@ -121,9 +124,6 @@ code vient du dépôt ; les agents, eux, sont des données modifiables partout) 
 
 Les plus utiles, dans cet ordre (pour envoyer des candidatures sans risque et sans tout repayer) :
 
-- [ ] **Attendre tes validations avant de continuer** : une option par étape, « attendre que j'aie validé ses
-      actions ». Aujourd'hui, une action « avec ton accord » arrive dans « À valider » mais le scénario continue.
-      Indispensable avant une étape qui envoie des mails.
 - [ ] **Reprendre à l'étape en échec** : relancer depuis l'étape qui a échoué en gardant les résultats des étapes
       d'avant, au lieu de tout refaire (et tout repayer).
 - [ ] **Notification de fin avec le résultat** (« Candidatures du jour : 2 lettres prêtes »), pas seulement en cas

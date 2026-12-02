@@ -325,10 +325,20 @@ export function ScenarioPage({ id }: { id?: number }) {
                     }
                   />
                   {!question && (
-                    <label className="check">
-                      <input type="checkbox" checked={!!step.forEach} onChange={(e) => setStep(i, { forEach: e.target.checked || undefined })} />
-                      Pour chaque élément de la liste donnée par l’étape d’avant (une exécution par élément)
-                    </label>
+                    <>
+                      <label className="check">
+                        <input type="checkbox" checked={!!step.forEach} onChange={(e) => setStep(i, { forEach: e.target.checked || undefined })} />
+                        Pour chaque élément de la liste donnée par l’étape d’avant (une exécution par élément)
+                      </label>
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={!!step.waitApprovals}
+                          onChange={(e) => setStep(i, { waitApprovals: e.target.checked || undefined })}
+                        />
+                        Attendre mes décisions sur ses actions « avec ton accord » (un mail…) avant de continuer
+                      </label>
+                    </>
                   )}
                   <div className="step-links">
                     <small className="muted">{entries.has(step.id) ? 'Démarre le scénario. ' : ''}Ensuite :</small>
@@ -400,8 +410,8 @@ export function ScenarioPage({ id }: { id?: number }) {
         <ScheduleField value={draft.schedule ?? ''} onChange={(schedule) => set({ schedule })} />
         <p className="muted small">
           Un échec sans suite prévue « si elle échoue » arrête le scénario, qui dit pourquoi et te prévient s’il a été lancé par l’horaire. Les
-          actions « avec ton accord » d’une étape arrivent dans « À valider » sans que le scénario les attende : pour décider avant d’aller plus
-          loin, ajoute une question pour toi.
+          actions « avec ton accord » d’une étape (un mail…) arrivent dans « À valider » ; coche « attendre mes décisions » sur l’étape pour que le
+          scénario les attende avant d’aller plus loin.
         </p>
 
         <div className="row">

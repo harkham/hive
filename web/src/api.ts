@@ -65,6 +65,8 @@ export interface ScenarioStep {
   task: string;
   /** Pour chaque : une fois par élément de la liste donnée par l'étape d'avant. */
   forEach?: boolean;
+  /** Ses actions « avec ton accord » : le scénario attend tes décisions avant de continuer. */
+  waitApprovals?: boolean;
   position?: { x: number; y: number };
 }
 export interface ScenarioLink {
@@ -421,7 +423,53 @@ export const toolsApi = {
   forgetFranceTravail: () => request<{ configured: boolean }>('DELETE', '/api/francetravail/client'),
   setGoogleFolder: (link: string) => request<GoogleStatus>('PUT', '/api/google/folder', { link }),
   clearGoogleFolder: () => request<GoogleStatus>('DELETE', '/api/google/folder'),
+  mail: () => request<MailView>('GET', '/api/mail'),
+  createMailAccount: (account: MailAccountInput) => request<MailView>('POST', '/api/mail/comptes', account),
+  updateMailAccount: (id: number, account: MailAccountInput) => request<MailView>('PUT', `/api/mail/comptes/${id}`, account),
+  deleteMailAccount: (id: number) => request<MailView>('DELETE', `/api/mail/comptes/${id}`),
+  testMailAccount: (id: number, a?: string) => request<{ ok: boolean; message: string }>('POST', `/api/mail/comptes/${id}/test`, a ? { a } : {}),
+  uploadDocument: (name: string, mediaType: string, data: string) => request<MailView>('POST', '/api/mail/documents', { name, mediaType, data }),
+  deleteDocument: (id: number) => request<MailView>('DELETE', `/api/mail/documents/${id}`),
 };
+
+// ---- Mail (src/core/mail.ts)
+export interface MailAccount {
+  id: number;
+  label: string;
+  from_address: string;
+  from_name: string | null;
+  host: string;
+  port: number;
+  security: 'ssl' | 'starttls';
+  username: string;
+  daily_limit: number;
+  hasPassword: boolean;
+  sentLastDay: number;
+}
+export interface MailAccountInput {
+  label: string;
+  fromAddress: string;
+  fromName: string | null;
+  host: string;
+  port: number;
+  security: 'ssl' | 'starttls';
+  username: string;
+  /** Absent à la modification : le mot de passe enregistré reste. */
+  password?: string;
+  dailyLimit: number;
+}
+export interface MailDocument {
+  id: number;
+  name: string;
+  media_type: string;
+  size: number;
+  created_at: string;
+}
+export interface MailView {
+  accounts: MailAccount[];
+  documents: MailDocument[];
+  recent: Array<{ id: number; account: string; to: string[]; subject: string; attachments: string[]; sent_at: string; run_id: number | null }>;
+}
 
 // ---- Index du registre MCP
 export type BrowseSort = 'popularite' | 'telechargements' | 'recents' | 'nom';

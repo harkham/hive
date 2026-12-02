@@ -20,6 +20,7 @@ const ACCESS_NOTE: Record<AnyTool['access'], string> = {
  */
 export function accessChoices(tool: AnyTool): ToolAccess[] {
   if (tool.server) return [];
+  if (tool.acts) return ['ecriture', 'validation'];
   return tool.needsRun ? ['lecture', 'ecriture'] : ['lecture', 'ecriture', 'validation'];
 }
 

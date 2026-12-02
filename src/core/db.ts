@@ -293,6 +293,43 @@ const migrations: string[] = [
   -- ceux de l'étape d'avant, dont tu juges le résultat).
   ALTER TABLE questions ADD COLUMN scenario_run_id INTEGER REFERENCES scenario_runs(id) ON DELETE CASCADE;
   `,
+  `
+  -- L'envoi de mails (outil mail_envoyer) : tes comptes SMTP. Le mot de passe est dans le coffre
+  -- (secret « mail.<id>.password »), jamais ici.
+  CREATE TABLE mail_accounts (
+    id           INTEGER PRIMARY KEY,
+    label        TEXT NOT NULL,                 -- son nom, celui que l'agent donne pour choisir le compte
+    from_address TEXT NOT NULL,
+    from_name    TEXT,
+    host         TEXT NOT NULL,
+    port         INTEGER NOT NULL,
+    security     TEXT NOT NULL,                 -- ssl (465) | starttls (587)
+    username     TEXT NOT NULL,
+    daily_limit  INTEGER NOT NULL DEFAULT 20,   -- mails par 24 heures, au plus
+    created_at   TEXT NOT NULL
+  );
+  -- Chaque mail parti : la limite par jour, et ce qui a été envoyé (sans le texte).
+  CREATE TABLE mail_sent (
+    id          INTEGER PRIMARY KEY,
+    account_id  INTEGER NOT NULL,
+    run_id      INTEGER REFERENCES runs(id) ON DELETE SET NULL,
+    recipients  TEXT NOT NULL,                  -- JSON : à, cc, cci
+    subject     TEXT NOT NULL,
+    attachments TEXT,                           -- JSON : les noms
+    message_id  TEXT,
+    sent_at     TEXT NOT NULL
+  );
+  CREATE INDEX mail_sent_account ON mail_sent(account_id, sent_at);
+  -- Les documents que tu déposes pour qu'un agent puisse les joindre à un mail (désignés par leur nom).
+  CREATE TABLE documents (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,
+    media_type TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    data       BLOB NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  `,
 ];
 
 let database: DatabaseSync | undefined;

@@ -30,6 +30,11 @@ un formulaire ne la passeront pas : ajoute alors à ta configuration un second I
 la barre finale) et sans ce middleware. Hive n'y accepte que la clé d'un agent qui en a une ; tout le reste sous ce
 chemin donne une 404.
 
+### Envoyer des mails
+
+Le paquet Mail parle SMTP sur les ports 465 et 587 : la NetworkPolicy de la base (`deploy/base/hive.yaml`) les laisse
+sortir vers Internet, en plus de HTTPS. Si ta configuration remplace cette politique, garde ces deux ports.
+
 ## Une seule fois
 
 1. **Ta configuration** : copie `deploy/exemple/` sur le serveur, ailleurs que dans le dépôt, et adapte-la (domaine,

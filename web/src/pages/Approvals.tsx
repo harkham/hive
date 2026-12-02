@@ -37,6 +37,56 @@ const STATUS_LABEL: Record<Approval['status'], [string, string]> = {
 };
 
 /** Une question d'un agent : un toucher sur une réponse proposée, ou une réponse libre. L'agent reprend aussitôt. */
+interface MailInput {
+  a: string[];
+  cc?: string[];
+  cci?: string[];
+  objet: string;
+  texte: string;
+  repondre_a?: string;
+  pieces_jointes?: Array<{ document: string } | { nom: string; contenu: string }>;
+}
+
+/** Un mail à valider, tel qu'il partira : de quoi décider sans ouvrir les paramètres. */
+function MailPreview({ input }: { input: MailInput }) {
+  const files = (input.pieces_jointes ?? []).map((p) => ('document' in p ? p.document : `${p.nom} (écrit par l’agent)`));
+  return (
+    <div className="mail-preview">
+      <dl>
+        <dt>À</dt>
+        <dd>{input.a.join(', ')}</dd>
+        {input.cc?.length ? (
+          <>
+            <dt>Copie</dt>
+            <dd>{input.cc.join(', ')}</dd>
+          </>
+        ) : null}
+        {input.cci?.length ? (
+          <>
+            <dt>Copie cachée</dt>
+            <dd>{input.cci.join(', ')}</dd>
+          </>
+        ) : null}
+        {input.repondre_a && (
+          <>
+            <dt>Réponse à</dt>
+            <dd>{input.repondre_a}</dd>
+          </>
+        )}
+        <dt>Objet</dt>
+        <dd>{input.objet}</dd>
+        {files.length > 0 && (
+          <>
+            <dt>Pièces jointes</dt>
+            <dd>{files.join(', ')}</dd>
+          </>
+        )}
+      </dl>
+      <pre className="mail-body">{input.texte}</pre>
+    </div>
+  );
+}
+
 /** Une question d'un agent, ou d'une étape « Demander » d'un scénario (aussi sur la page de l'exécution du scénario). */
 export function QuestionCard({ question, agentName, onAnswered }: { question: Question; agentName: string; onAnswered: () => void }) {
   const [text, setText] = useState('');
@@ -174,6 +224,7 @@ export function ApprovalsPage({ onChange }: { onChange: () => void }) {
           {a.summary ? (
             <>
               <p className="approval-summary">{a.summary}</p>
+              {a.tool === 'mail_envoyer' && <MailPreview input={a.input as MailInput} />}
               <Fold summary="Paramètres exacts">
                 <Json value={a.input} />
               </Fold>

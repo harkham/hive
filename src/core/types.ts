@@ -61,6 +61,11 @@ export interface ToolDef<S extends z.ZodObject = z.ZodObject> {
    * ne propose pas « Avec ton accord » pour lui.
    */
   needsRun?: boolean;
+  /**
+   * L'outil agit hors de Hive (envoie un mail…) : jamais en « lecture », qui l'exécuterait aussi en simulation. Il
+   * reste « avec ton accord » ou « écriture ».
+   */
+  acts?: boolean;
   run(input: z.infer<S>, ctx: ToolContext): unknown | Promise<unknown>;
   /** Facultatif : une phrase qui décrit l'appel, affichée dans « À valider » (ex. « Supprimer la note n°3 "Courses" »). */
   preview?(input: z.infer<S>, ctx: ToolContext): string;

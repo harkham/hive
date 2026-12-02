@@ -3498,3 +3498,77 @@ button.small-button {
   opacity: 1;
 }
 
+
+/* ---- Outils → Mail : les comptes d'envoi, les documents à joindre, les derniers envois. */
+.mail-setup {
+  display: grid;
+  gap: 10px;
+}
+.mail-setup h3 {
+  margin: 8px 0 0;
+  font-size: 0.95rem;
+}
+.mail-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.mail-form {
+  margin: 0;
+}
+.mail-recent {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+}
+label.file-button {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  font-weight: 560;
+  cursor: pointer;
+}
+label.file-button:hover {
+  background: var(--raised);
+}
+.mail-preview {
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+}
+.mail-preview dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 12px;
+  margin: 0;
+  font-size: 13.5px;
+}
+.mail-preview dt {
+  color: var(--faint);
+}
+.mail-preview dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.mail-body {
+  max-height: 18rem;
+  margin: 0;
+  overflow: auto;
+  font: inherit;
+  font-size: 14px;
+  white-space: pre-wrap;
+}

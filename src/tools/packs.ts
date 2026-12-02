@@ -5,7 +5,9 @@ import type { AnyTool } from '../core/types.ts';
 import { carnetTools } from './carnet.ts';
 import { franceTravailStatus, franceTravailTools } from './france-travail.ts';
 import { googleDriveTools, googleStatus } from './google-drive.ts';
+import { listDocuments, listMailAccounts } from '../core/mail.ts';
 import { listDevices } from '../core/push.ts';
+import { mailTools } from './mail.ts';
 import { notifierTools } from './notifier.ts';
 import { webTools } from './web.ts';
 
@@ -43,6 +45,19 @@ export const packs: Pack[] = [
       return devices.length > 0
         ? { ready: true, message: `${devices.length} appareil${devices.length > 1 ? 's' : ''}` }
         : { ready: false, message: 'Active les notifications dans Réglages' };
+    },
+  },
+  {
+    id: 'mail',
+    name: 'Mail',
+    description:
+      'Envoyer des mails depuis tes comptes (SMTP), avec des pièces jointes : un document déposé ici, ou un fichier écrit par l’agent. Avec ton accord par défaut.',
+    tools: mailTools,
+    status: () => {
+      const accounts = listMailAccounts().length;
+      const documents = listDocuments().length;
+      if (accounts === 0) return { ready: false, message: 'Ajoute un compte mail' };
+      return { ready: true, message: `${accounts} compte${accounts > 1 ? 's' : ''}${documents ? `, ${documents} document${documents > 1 ? 's' : ''}` : ''}` };
     },
   },
   {

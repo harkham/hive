@@ -155,7 +155,8 @@ flowchart RL
 
   Chaque étape reçoit le but, sa consigne et les résultats des étapes qui mènent à elle, présentés comme des données ;
   c'est une exécution normale de son agent (elle peut te poser une question ; ses actions « avec ton accord » arrivent
-  dans « À valider », sans que le scénario les attende). On le lance à la main, en simulation ou selon un horaire.
+  dans « À valider » ; le scénario les attend seulement si l'étape a l'option « attendre mes décisions »). On le
+  lance à la main, en simulation ou selon un horaire.
   Un échec sans suite prévue arrête le scénario (pas un arrêt : il ne suit jamais la suite « si échec »), qui dit
   pourquoi et te prévient s'il a été lancé par l'horaire. Garde-fous : un plafond en dollars par exécution, vérifié
   avant chaque requête à Claude de chaque étape et des tâches qu'elles confient (aussi en simulation), et 30
@@ -175,6 +176,20 @@ flowchart RL
   création (Hive n'en garde que l'empreinte) ; une nouvelle clé remplace l'ancienne ; agent inconnu, clé absente ou
   mauvaise donnent la même 401 (`src/api-hooks.ts`). Si une authentification est placée devant Hive, `/hooks/` doit
   passer sans elle (deploy/README.md).
+- **Envoyer des mails** (paquet Mail, outil `mail_envoyer`) : tes comptes d'envoi se règlent dans Outils → Mail
+  (plusieurs adresses, serveur SMTP, mot de passe rangé dans le coffre, « Envoyer un test » ; pour Gmail ou Outlook, un
+  mot de passe d'application). On active l'outil sur l'agent de son choix ; pas besoin d'agent dédié. Pièces jointes :
+  un document que tu déposes dans Outils → Mail (l'agent le désigne par son nom), ou un fichier que l'agent écrit
+  (`rapport.csv`…), 10 Mo au plus par mail. L'outil demande ton accord par défaut (tu vois destinataires, objet, texte
+  et pièces jointes dans « À valider ») ; tu peux le passer en envoi direct pour un agent, jamais en « lecture » : rien
+  ne part en simulation. Au plus N mails par 24 heures et par compte (20 par défaut), et la liste des derniers envois
+  (`src/core/mail.ts`, `src/tools/mail.ts`). Dans un scénario, l'option d'étape « attendre mes décisions » fait
+  attendre le scénario tant que ses actions « avec ton accord » ne sont pas décidées (12 heures au plus) ; la suite
+  reçoit tes décisions, et une action acceptée qui échoue fait échouer l'étape.
+  **Réseau** : l'envoi passe par SMTP sur le port 465 (SSL/TLS) ou 587 (STARTTLS). En local, rien à faire. Derrière un
+  pare-feu, ces ports doivent pouvoir sortir : sur Kubernetes, la NetworkPolicy de `deploy/base/hive.yaml` les ouvre
+  déjà (voir deploy/README.md, « Envoyer des mails ») ; ailleurs, ouvre-les en sortie vers ton serveur SMTP. Certains
+  hébergeurs bloquent l'envoi de mails sortants : « Envoyer un test » le dit tout de suite (« Impossible de joindre… »).
 - **Au premier démarrage** (`data/agents` absent), les agents livrés avec Hive (`agents/` du dépôt : Hive et Carnet)
   y sont copiés. Ensuite, ce sont des agents comme les autres (un agent supprimé ne revient pas).
 
@@ -570,6 +585,7 @@ src/
     tools.ts          niveaux d'accès, simulation, mise en attente
     journal.ts        le journal des exécutions
     notes.ts, state.ts, approvals.ts, settings.ts, scheduler.ts
+    mail.ts           l'envoi de mails : comptes SMTP, documents à joindre, limite par jour
     scenario-graph.ts la forme d'un scénario (étapes, liens) et les règles du graphe, en fonctions pures
     scenarios.ts      les scénarios, et le moteur qui lance leurs étapes
     conversations.ts  les conversations du chat
@@ -583,7 +599,7 @@ src/
     toolsources.ts    les outils effectifs d'un agent
     db.ts             la base SQLite et ses migrations
   app.ts              le serveur web (la connexion devant tout, src/api-auth.ts), écouté par server.ts
-  api.ts, api-tools.ts, api-chat.ts, api-push.ts, api-hooks.ts, api-scenarios.ts, server.ts, cli.ts
+  api.ts, api-tools.ts, api-chat.ts, api-push.ts, api-hooks.ts, api-scenarios.ts, api-mail.ts, server.ts, cli.ts
 web/                  l'interface (React, Vite) ; public/ : manifeste, service worker et icônes de l'app
 test/                 les tests (faux Claude, vrai serveur MCP local, Google et registre simulés)
 docs/                 les captures de ce README

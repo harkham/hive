@@ -2,8 +2,9 @@
 // demande-moi avant d'envoyer »). Un but, la consigne principale donnée à chaque étape, des étapes et des liens entre
 // elles (src/core/scenario-graph.ts : branches, parallèle, retours). Une étape est :
 // - un agent, avec sa consigne pour l'étape (vide : sa tâche habituelle) : une exécution normale de cet agent, pas une
-//   tâche confiée (il peut te poser une question ; ses actions à valider arrivent dans « À valider », sans que le
-//   scénario les attende). S'il a des sorties nommées, il choisit la suite (outil scenario_choisir_suite) ;
+//   tâche confiée (il peut te poser une question ; ses actions à valider arrivent dans « À valider », et le scénario les
+//   attend si l'étape a l'option « attendre mes décisions »). S'il a des sorties nommées, il choisit la suite (outil
+//   scenario_choisir_suite) ;
 // - « pour chaque » : le même agent, une fois par élément de la liste donnée par l'étape d'avant
 //   (outil scenario_transmettre_liste) ;
 // - « Demander » : une question pour toi, sur le résultat de l'étape d'avant ; ta réponse choisit la suite.
@@ -13,6 +14,7 @@
 // exécutions d'étapes au plus (tours et éléments compris), un nombre de tours maximum sur chaque retour.
 import { budgetReached, budgetStatus } from './budget.ts';
 import { db, now, parseJson } from './db.ts';
+import { journalBus, type RunEvent } from './journal.ts';
 import { notify } from './push.ts';
 import { askUser } from './questions.ts';
 import { getAgent, type ReadyAgent } from './registry.ts';
@@ -118,6 +120,12 @@ export type ScenarioInput = Pick<Scenario, 'name' | 'goal' | 'enabled' | 'schedu
 };
 
 const MAX_RESULT_CHARS = 8000;
+/** Combien de temps une étape attend tes décisions sur ses actions (les tests le raccourcissent). */
+let APPROVAL_WAIT_MS = 12 * 3600_000;
+export function setApprovalWait(ms: number): void {
+  APPROVAL_WAIT_MS = ms;
+}
+
 /** Le fusible : au-delà, l'exécution s'arrête (une boucle sans fin, une liste trop longue). */
 let MAX_STEP_RUNS = 30;
 /** Le fusible (les tests le baissent). */
@@ -166,6 +174,7 @@ function withIds(steps: ScenarioInput['steps']): ScenarioStep[] {
       agent: kind === 'demander' ? '' : step.agent,
       task: step.task.trim(),
       ...(step.forEach ? { forEach: true } : {}),
+      ...(step.waitApprovals && kind === 'agent' ? { waitApprovals: true } : {}),
       ...(step.position ? { position: { x: Math.round(step.position.x), y: Math.round(step.position.y) } } : {}),
     };
   });
@@ -444,7 +453,7 @@ function blocker(step: ScenarioStep): string | null {
 }
 
 /** Les exécutions de scénario en cours (dans ce processus) : de quoi les arrêter. */
-const active = new Map<number, { scenarioId: number | null; cancelled: boolean; runs: Set<number>; questions: Set<AbortController> }>();
+const active = new Map<number, { scenarioId: number | null; cancelled: boolean; runs: Set<number>; waits: Set<AbortController> }>();
 
 export function isScenarioRunning(scenarioId: number): boolean {
   return [...active.values()].some((entry) => entry.scenarioId === scenarioId);
@@ -483,7 +492,7 @@ export function startScenario(scenarioId: number, options: StartScenarioOptions)
     )
     .run(scenario.id, scenario.name, scenario.goal, JSON.stringify(definition), options.trigger, dryRun ? 1 : 0, scenario.maxCost, JSON.stringify({ steps: states, trace }), now());
   const id = Number(lastInsertRowid);
-  const entry = { scenarioId: scenario.id, cancelled: false, runs: new Set<number>(), questions: new Set<AbortController>() };
+  const entry = { scenarioId: scenario.id, cancelled: false, runs: new Set<number>(), waits: new Set<AbortController>() };
   active.set(id, entry);
   const run = getScenarioRun(id)!;
   const graph = buildGraph(definition);
@@ -505,7 +514,7 @@ export function startScenario(scenarioId: number, options: StartScenarioOptions)
     stop = { status, message };
     log(null, message);
     // Une question en attente n'a plus de raison d'être : le scénario finit tout de suite, sans attendre ta réponse.
-    for (const controller of entry.questions) controller.abort();
+    for (const controller of entry.waits) controller.abort();
   };
   // Plafond de l'exécution : vérifié avant chaque lancement et avant chaque requête à Claude de chaque étape.
   let capMessage: string | null = null;
@@ -664,7 +673,7 @@ export function startScenario(scenarioId: number, options: StartScenarioOptions)
     }
     state.attachRunId = previous.id;
     const controller = new AbortController();
-    entry.questions.add(controller);
+    entry.waits.add(controller);
     if (entry.cancelled) controller.abort();
     try {
       const answer = await askUser({
@@ -689,8 +698,65 @@ export function startScenario(scenarioId: number, options: StartScenarioOptions)
     } catch {
       fail(state, 'annule', 'Question annulée (scénario arrêté)');
     } finally {
-      entry.questions.delete(controller);
+      entry.waits.delete(controller);
     }
+  };
+
+  /**
+   * « Attendre mes décisions » : ses actions « avec ton accord » encore en attente sont décidées (acceptées, refusées)
+   * avant que le scénario continue. La suite reçoit tes décisions ; une action acceptée qui échoue fait échouer l'étape.
+   */
+  const awaitDecisions = async (step: ScenarioStep, state: StepState) => {
+    const runIds = [...state.runIds];
+    if (runIds.length === 0) return;
+    const marks = runIds.map(() => '?').join(', ');
+    const pending = () =>
+      (db().prepare(`SELECT count(*) AS n FROM approvals WHERE status = 'en_attente' AND run_id IN (${marks})`).get(...runIds) as { n: number }).n;
+    const waiting = pending();
+    if (waiting > 0) {
+      state.status = 'en_cours';
+      state.message = `Attend tes décisions dans « À valider » (${waiting} action${waiting > 1 ? 's' : ''})`;
+      log(step, `${Label(step)} attend tes décisions sur ${waiting} action${waiting > 1 ? 's' : ''}`);
+      const controller = new AbortController();
+      entry.waits.add(controller);
+      if (entry.cancelled) controller.abort();
+      try {
+        const decided = await new Promise<boolean>((resolve) => {
+          const finish = (value: boolean) => {
+            journalBus.off('event', onEvent);
+            controller.signal.removeEventListener('abort', onAbort);
+            clearTimeout(timer);
+            resolve(value);
+          };
+          const onEvent = (event: RunEvent) => {
+            if (event.type === 'validation' && runIds.includes(event.run_id) && pending() === 0) finish(true);
+          };
+          const onAbort = () => finish(false);
+          const timer = setTimeout(() => finish(false), APPROVAL_WAIT_MS);
+          journalBus.on('event', onEvent);
+          controller.signal.addEventListener('abort', onAbort, { once: true });
+          if (pending() === 0) finish(true);
+        });
+        if (!decided) {
+          if (controller.signal.aborted) return fail(state, 'annule', 'Attente de tes décisions arrêtée (scénario arrêté)');
+          return fail(state, 'erreur', `Pas de décision à temps : ${pending()} action(s) toujours dans « À valider ».`);
+        }
+      } finally {
+        entry.waits.delete(controller);
+      }
+    }
+    const rows = db()
+      .prepare(`SELECT summary, tool, status, result FROM approvals WHERE run_id IN (${marks}) ORDER BY id`)
+      .all(...runIds) as Array<{ summary: string | null; tool: string; status: string; result: string | null }>;
+    if (rows.length === 0) return;
+    const WORD: Record<string, string> = { acceptee: 'acceptée', refusee: 'refusée', echec: 'acceptée, mais en échec' };
+    const lines = rows.map((r) => `- ${r.summary ?? r.tool} : ${WORD[r.status] ?? r.status}${r.status === 'echec' && r.result ? ` (${r.result})` : ''}`);
+    state.result = `${state.result ?? ''}\n\nDécisions de l’utilisateur sur ses actions :\n${lines.join('\n')}`.trim();
+    state.message = null;
+    log(step, `Tes décisions : ${rows.map((r) => WORD[r.status] ?? r.status).join(', ')}`);
+    const failed = rows.find((r) => r.status === 'echec');
+    if (failed) return fail(state, 'erreur', `Une action acceptée a échoué : ${failed.result ?? failed.summary ?? failed.tool}`);
+    state.status = 'termine';
   };
 
   /** Une étape finie : un retour à prendre, un échec à rattraper (ou non), un arrêt. */
@@ -769,6 +835,7 @@ export function startScenario(scenarioId: number, options: StartScenarioOptions)
           else if (!step.forEach && !mayLaunch()) state.status = 'attente';
           else if (step.forEach) await runForEach(step, state);
           else await runAgentStep(step, state);
+          if (state.status === 'termine' && step.waitApprovals) await awaitDecisions(step, state);
         }
       } catch (error) {
         fail(state, 'erreur', error instanceof Error ? error.message : String(error));
@@ -858,6 +925,6 @@ export function cancelScenarioRun(scenarioRunId: number): boolean {
   if (!entry) return false;
   entry.cancelled = true;
   for (const runId of entry.runs) cancelRun(runId);
-  for (const controller of entry.questions) controller.abort();
+  for (const controller of entry.waits) controller.abort();
   return true;
 }

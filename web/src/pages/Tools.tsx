@@ -13,6 +13,7 @@ import {
   type ToolSource,
 } from '../api';
 import { AccessBadge, ago, dateTime, ErrorBox, Fold, go, Icon, useData } from '../lib';
+import { MailSetup } from './MailSetup';
 
 const TABS = [
   ['installes', 'Installés'],
@@ -156,6 +157,7 @@ function SourceRow({ source, onChange }: { source: ToolSource; onChange: () => v
           <ErrorBox message={error} />
           {source.id === 'google-drive' && <GoogleSetup onChange={onChange} />}
           {source.id === 'france-travail' && <FranceTravailSetup onChange={onChange} />}
+          {source.id === 'mail' && <MailSetup onChange={onChange} />}
           {source.details?.oauth && <McpOAuth id={source.id} oauth={source.details.oauth} onChange={onChange} />}
           {source.tools.length > 0 && (
             <ul className="source-tool-list" aria-label={`Outils de ${source.name}`}>
