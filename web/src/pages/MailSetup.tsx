@@ -236,6 +236,10 @@ export function MailSetup({ onChange }: { onChange: () => void }) {
             <button onClick={() => setForm({ id: null, value: empty() })}>Ajouter un compte SMTP</button>
           </div>
           <p className="muted small">
+            SMTP : rien à configurer chez Google Cloud. Pour une adresse Gmail, avec un mot de passe d’application ; marche aussi avec OVH,
+            Infomaniak ou tout autre serveur d’envoi.
+          </p>
+          <p className="muted small">
             Google : tu choisis ton adresse et tu acceptes chez Google, sans mot de passe. Hive peut seulement envoyer, ni lire ni supprimer
             tes mails.
             {data.googleReady ? ' Il faut l’API Gmail activée dans ton projet Google Cloud.' : ' Il faut d’abord, une fois, un identifiant OAuth Google :'}
