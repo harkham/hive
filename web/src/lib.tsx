@@ -257,6 +257,49 @@ export function useTheme(): [Theme, () => void] {
   return [theme, toggle];
 }
 
+// ---- Palette : miel (par défaut) ou fuchsia et cyan, choisie pour chaque appareil (gardée dans ce navigateur)
+export const PALETTES = {
+  miel: { label: 'Miel', detail: 'Le thème de Hive : le miel pour ce qui demande ton geste, le pervenche pour Claude.', accent: '#f2b23a', second: '#3d4bd6' },
+  fuchsia: { label: 'Fuchsia et cyan', detail: 'Le fuchsia pour ce qui demande ton geste, le cyan pour Claude.', accent: '#c2187f', second: '#0b6b86' },
+} as const;
+export type Palette = keyof typeof PALETTES;
+
+/** Le favicon suit la palette (l'icône de l'app installée, en PNG, reste au miel). */
+const faviconSvg = (fill: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="M16 1.8 28.4 9v14.2L16 30.2 3.6 23.2V9z" fill="#0b1322" stroke="${fill}" stroke-width="2.4" stroke-linejoin="round"/><path d="M16 10.2l5.4 3.1v6.3L16 22.8l-5.4-3.2v-6.3z" fill="${fill}"/></svg>`;
+
+export function storedPalette(): Palette {
+  try {
+    const value = localStorage.getItem('hive-palette');
+    return value === 'fuchsia' ? value : 'miel';
+  } catch {
+    return 'miel';
+  }
+}
+
+/** Applique la palette à la page : attribut data-palette (styles.css) et favicon. */
+export function applyPalette(palette: Palette): void {
+  if (palette === 'miel') delete document.documentElement.dataset.palette;
+  else document.documentElement.dataset.palette = palette;
+  const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  if (icon) icon.href = palette === 'miel' ? '/favicon.svg' : `data:image/svg+xml,${encodeURIComponent(faviconSvg('#f472b6'))}`;
+}
+
+export function usePalette(): [Palette, (palette: Palette) => void] {
+  const [palette, setPalette] = useState<Palette>(storedPalette);
+  const choose = (next: Palette) => {
+    setPalette(next);
+    applyPalette(next);
+    try {
+      if (next === 'miel') localStorage.removeItem('hive-palette');
+      else localStorage.setItem('hive-palette', next);
+    } catch {
+      // stockage indisponible : le choix ne vaut que pour cette page
+    }
+  };
+  return [palette, choose];
+}
+
 // ---- Réglages en lignes (page Réglages, onglet Réglages d'un agent)
 export type RowState = 'ok' | 'honey' | 'bad' | 'neutre';
 

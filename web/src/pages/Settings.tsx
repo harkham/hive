@@ -2,7 +2,7 @@
 // et la voix de la conversation vocale. Une ligne par réglage, qu'on déplie pour le changer.
 import { useEffect, useState } from 'react';
 import { api, backupApi, costsApi, pushApi, settingsApi, type PushTopic } from '../api';
-import { ago, dateTime, ErrorBox, SettingRow, useData, usd, type RowState } from '../lib';
+import { ago, dateTime, ErrorBox, PALETTES, SettingRow, useData, usd, usePalette, type Palette, type RowState } from '../lib';
 import { currentSubscription, deviceIdOf, deviceLabel, pushSupported, subscribe, useInstall } from '../push';
 import { useFrenchVoices, usePiperVoices, useVoicePrefs, VoiceFields, voiceSummary } from '../voice';
 
@@ -88,6 +88,7 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
           <BackupRow />
           <PhoneRows />
           <VoiceRow />
+          <PaletteRow />
           <ConnexionRow />
         </div>
       )}
@@ -287,6 +288,35 @@ function VoiceRow() {
   return (
     <SettingRow id="reglage-voix" state="neutre" name="Voix" info={voiceSummary(prefs, voices, piper)}>
       <VoiceFields prefs={prefs} voices={voices} piper={piper} onChange={update} />
+    </SettingRow>
+  );
+}
+
+/** La palette de l'interface, pour cet appareil : appliquée tout de suite. */
+function PaletteRow() {
+  const [palette, choose] = usePalette();
+  return (
+    <SettingRow id="reglage-palette" state="neutre" name="Palette" info={`${PALETTES[palette].label}, sur cet appareil`}>
+      <fieldset className="palette-choix">
+        <legend className="sr-only">Palette de l’interface</legend>
+        {(Object.keys(PALETTES) as Palette[]).map((id) => (
+          <label key={id} className={`palette-option${palette === id ? ' choisie' : ''}`}>
+            <input type="radio" name="palette" checked={palette === id} onChange={() => choose(id)} />
+            <span className="palette-nuancier" aria-hidden>
+              <span style={{ background: PALETTES[id].accent }} />
+              <span style={{ background: PALETTES[id].second }} />
+            </span>
+            <span>
+              <strong>
+                {PALETTES[id].label}
+                {id === 'miel' ? ' (par défaut)' : ''}
+              </strong>
+              <small>{PALETTES[id].detail}</small>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <p className="muted small">Le thème clair ou sombre se choisit en bas du menu. L’icône de l’app installée reste au miel.</p>
     </SettingRow>
   );
 }

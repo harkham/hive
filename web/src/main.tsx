@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { applyPalette, storedPalette } from './lib';
 import { startPwa } from './push';
 import '@fontsource-variable/archivo/wdth.css';
 import '@fontsource-variable/jetbrains-mono';
@@ -13,6 +14,7 @@ try {
 } catch {
   // stockage indisponible : le thème du système
 }
+applyPalette(storedPalette());
 
 // L'app installable et ses notifications (service worker).
 startPwa();

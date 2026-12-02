@@ -73,6 +73,35 @@
   --shadow: none;
 }
 
+/*
+ * Palette « Fuchsia et cyan » (Réglages → Palette, choisie pour chaque appareil) : les mêmes variables, d'autres
+ * valeurs. Le miel devient fuchsia (ce qui demande ton attention ou ton geste), le pervenche devient cyan (ce qui vient
+ * de Claude). Contrastes du texte vérifiés à 4,5:1 au moins, en clair comme en sombre, pastilles comprises.
+ */
+:root[data-palette='fuchsia'] {
+  --honey: #b0127a;
+  --honey-fill: #c2187f;
+  --honey-ink: #ffffff;
+  --claude: #0b6b86;
+  --write: #6d28d9;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette='fuchsia']:not([data-theme='light']) {
+    --honey: #f472b6;
+    --honey-fill: #f472b6;
+    --honey-ink: #2a0418;
+    --claude: #22d3ee;
+    --write: #a78bfa;
+  }
+}
+:root[data-palette='fuchsia'][data-theme='dark'] {
+  --honey: #f472b6;
+  --honey-fill: #f472b6;
+  --honey-ink: #2a0418;
+  --claude: #22d3ee;
+  --write: #a78bfa;
+}
+
 /* ---- Base */
 *,
 *::before,
@@ -4344,4 +4373,47 @@ label.file-button.primary:hover {
   .dev-depots li > .muted.small {
     display: none;
   }
+}
+
+/* ---- Réglages : la palette */
+.palette-choix {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.palette-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.palette-option.choisie {
+  border-color: var(--honey);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--honey) 18%, transparent);
+}
+.palette-option small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.palette-nuancier {
+  display: flex;
+  flex: none;
+}
+.palette-nuancier > span {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+}
+.palette-nuancier > span + span {
+  margin-left: -8px;
 }
