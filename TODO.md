@@ -120,6 +120,19 @@ le lobby (sans session : redirection vers la connexion, API comprise), certifica
 Choix assumés (pas des oublis) : modifier le code des harnais depuis l'interface seulement en local (en production le
 code vient du dépôt ; les agents, eux, sont des données modifiables partout) ; pas d'authentification dans l'application (en production, c'est le lobby qui protège).
 
+## Mail
+
+- [ ] **Connecteur Google pour l'envoi** : un bouton « Ajouter un compte Google » dans Outils → Mail, à la place du
+      mot de passe d'application. Autorisation OAuth limitée à l'envoi (`gmail.send` : Hive ne peut ni lire ni
+      supprimer de mails), révocable depuis le compte Google, une connexion par adresse (plusieurs adresses
+      possibles). Envoi par l'API Gmail en HTTPS (message MIME construit par nodemailer, `users.messages.send`), donc
+      sans les ports SMTP. Même outil `mail_envoyer`, mêmes pièces jointes, accord, limite par jour et option
+      « attendre mes décisions ». Réutiliser la connexion Google de Drive (`src/tools/google-drive.ts`).
+      À faire d'abord, une fois : un client OAuth dans Google Cloud (activer l'API Gmail, ajouter l'adresse de retour
+      de Hive, passer l'application en « production », sinon Google coupe l'accès tous les 7 jours ; l'écran
+      « application non validée » est normal pour un usage personnel). Ce client servira aussi à Drive.
+      En attendant, un compte SMTP avec un mot de passe d'application marche déjà pour Gmail.
+
 ## Scénarios
 
 Les plus utiles, dans cet ordre (pour envoyer des candidatures sans risque et sans tout repayer) :
