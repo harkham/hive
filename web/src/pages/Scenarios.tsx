@@ -98,6 +98,9 @@ const asInput = (s: Scenario): ScenarioInput => ({
 });
 const QUESTION = '#demander';
 
+/** Deux liens (hors retours) pour la même condition : leurs étapes partent en même temps. */
+const hasParallel = (links: ScenarioLink[]) => new Set(links.map((l) => `${l.when}|${l.choice?.trim().toLowerCase() ?? ''}`)).size < links.length;
+
 /** Un scénario : le composer (nouveau ou existant), le lancer, et ses exécutions. */
 export function ScenarioPage({ id }: { id?: number }) {
   const { data: scenario, error, reload } = useData(() => (id ? api.scenario(id) : Promise.resolve(undefined)), [id], id ? 5000 : undefined);
@@ -155,7 +158,9 @@ export function ScenarioPage({ id }: { id?: number }) {
   };
   const addLink = (from: ScenarioStep) => {
     const index = steps.indexOf(from);
-    const target = steps[index + 1]?.id ?? END;
+    // La première destination pas encore prise par cette étape (les étapes d'après, puis la fin) : pas de doublon.
+    const taken = new Set(links.filter((l) => l.from === from.id).map((l) => l.to));
+    const target = [...steps.slice(index + 1).map((s) => s.id), END].find((id) => !taken.has(id)) ?? steps[index + 1]?.id ?? END;
     const link: ScenarioLink = isQuestion(from) ? { from: from.id, to: target, when: 'choix', choice: '' } : { from: from.id, to: target, when: 'termine' };
     setLinks([...links, link]);
   };
@@ -371,10 +376,13 @@ export function ScenarioPage({ id }: { id?: number }) {
                         onRemove={() => setLinks(links.filter((_, j) => j !== index))}
                       />
                     ))}
+                    {!question && hasParallel(outgoing.map(({ link }) => link).filter((link) => !back.has(link))) && (
+                      <small className="muted">Plusieurs suites pour la même condition : elles partent en même temps, chacune avec le résultat de cette étape.</small>
+                    )}
                     <div className="row">
                       <button type="button" className="ghost small-button" onClick={() => addLink(step)}>
                         <Icon name="plus" size={14} />
-                        {question ? 'Ajouter une réponse' : 'Ajouter une suite'}
+                        {question ? 'Ajouter une réponse' : outgoing.length === 0 ? 'Ajouter une suite' : 'Envoyer aussi à une autre étape'}
                       </button>
                     </div>
                   </div>
