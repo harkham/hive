@@ -177,12 +177,18 @@ flowchart RL
   mauvaise donnent la même 401 (`src/api-hooks.ts`). Si une authentification est placée devant Hive, `/hooks/` doit
   passer sans elle (deploy/README.md).
 - **Envoyer des mails** (paquet Mail, outil `mail_envoyer`) : tes comptes d'envoi se règlent dans Outils → Mail
-  (plusieurs adresses, serveur SMTP, mot de passe rangé dans le coffre, « Envoyer un test » ; pour Gmail ou Outlook, un
-  mot de passe d'application). On active l'outil sur l'agent de son choix ; pas besoin d'agent dédié. Pièces jointes :
-  un document que tu déposes dans Outils → Mail (l'agent le désigne par son nom), ou un fichier que l'agent écrit
-  (`rapport.csv`…), 10 Mo au plus par mail. L'outil demande ton accord par défaut (tu vois destinataires, objet, texte
-  et pièces jointes dans « À valider ») ; tu peux le passer en envoi direct pour un agent, jamais en « lecture » : rien
-  ne part en simulation. Au plus N mails par 24 heures et par compte (20 par défaut), et la liste des derniers envois
+  (plusieurs adresses, serveur SMTP, mot de passe rangé dans le coffre, « Envoyer un test » ; pour Gmail, un mot de
+  passe d'application). L'agent **Courrier**, livré avec Hive, a son formulaire dans l'onglet Lancer : la boîte
+  d'envoi, les destinataires, l'objet, une consigne (il rédige) ou ton texte exact, les fichiers à joindre et
+  « Valider avant envoi ». Ce que tu fixes dans le formulaire, l'agent ne peut pas le changer : l'outil refuse un autre
+  compte, d'autres destinataires (ni plus, ni moins, ni copie cachée), un autre objet et, en texte exact, un autre
+  texte ; une exécution de Courrier se refait par le formulaire (« Nouveau mail »). L'outil s'active aussi sur
+  n'importe quel autre agent. Pièces jointes : un fichier par son nom (un fichier de l'exécution, voir plus bas, ou un
+  chemin du dossier partagé), ou un fichier que l'agent écrit sur le moment (`rapport.csv`…), 10 Mo au plus par mail.
+  L'outil demande ton accord par défaut (tu vois destinataires, objet, texte et pièces jointes dans « À valider ») ;
+  le réglage de l'agent peut passer en envoi direct, et il se change pour un lancement (le formulaire de Courrier) ou
+  pour une étape de scénario (« Ses mails, à cette étape »), jamais par l'agent ; jamais en « lecture » : rien ne part
+  en simulation. Au plus N mails par 24 heures et par compte (20 par défaut), et la liste des derniers envois
   (`src/core/mail.ts`, `src/tools/mail.ts`). Dans un scénario, l'option d'étape « attendre mes décisions » fait
   attendre le scénario tant que ses actions « avec ton accord » ne sont pas décidées (12 heures au plus) ; la suite
   reçoit tes décisions, et une action acceptée qui échoue fait échouer l'étape.
@@ -190,8 +196,25 @@ flowchart RL
   pare-feu, ces ports doivent pouvoir sortir : sur Kubernetes, la NetworkPolicy de `deploy/base/hive.yaml` les ouvre
   déjà (voir deploy/README.md, « Envoyer des mails ») ; ailleurs, ouvre-les en sortie vers ton serveur SMTP. Certains
   hébergeurs bloquent l'envoi de mails sortants : « Envoyer un test » le dit tout de suite (« Impossible de joindre… »).
-- **Au premier démarrage** (`data/agents` absent), les agents livrés avec Hive (`agents/` du dépôt : Hive et Carnet)
-  y sont copiés. Ensuite, ce sont des agents comme les autres (un agent supprimé ne revient pas).
+- **Les fichiers** : un agent écrit un fichier (`fichier_ecrire`) ou un PDF (`pdf_creer`, à partir de Markdown : une
+  lettre, un compte rendu), lit ceux qu'il a reçus (`fichiers_disponibles`, `fichier_lire` : texte, PDF et images,
+  que Claude lit lui-même) et peut en déposer une copie dans le dossier partagé quand tu le lui demandes
+  (`fichier_deposer`). Paquet « Fichiers de travail », dans Outils (`src/tools/fichiers-travail.ts`). Les fichiers
+  d'une exécution sont **éphémères et cloisonnés** : une exécution voit les siens, ceux déposés à son lancement et,
+  dans un scénario, ceux du tour en cours des étapes reliées en amont par des liens pris (Lettre → Demander →
+  Courrier) ; rien d'autre. Ils sont effacés à la fin de l'exécution ou du scénario, sauf tant qu'une demande
+  d'accord en attente peut encore en avoir besoin (un mail accepté plus tard garde sa pièce jointe). Ce qui doit
+  rester est déposé ailleurs par le scénario : un mail, Drive, le dossier partagé (`src/core/run-files.ts`). Les
+  fichiers d'une exécution sont listés sur sa page, téléchargeables tant qu'ils existent.
+  Le **dossier partagé** (`data/fichiers`, Carnet → Fichiers) est celui du serveur MCP Fichiers : tout agent qui en a
+  les outils le voit. On y dépose, télécharge et supprime depuis l'interface ; un agent n'y écrase jamais un fichier, et
+  aucun chemin n'en sort (ni `..`, ni lien symbolique vers l'extérieur ; `src/core/shared-files.ts`).
+  Le PDF est fait en JavaScript (pdfkit, polices standard) : rien à installer sur le serveur, il arrive avec
+  `npm ci`. Ces polices couvrent le français ; les rares signes absents (→, emoji) sont remplacés (`src/core/pdf.ts`).
+- **Au premier démarrage** (`data/agents` absent), les agents livrés avec Hive (`agents/` du dépôt : Hive, Carnet et
+  Courrier) y sont copiés, avec les outils qu'ils déclarent. Une nouvelle version qui en apporte un l'ajoute une fois
+  ; ensuite, ce sont des agents comme les autres (un agent livré supprimé ne revient pas : la liste de ceux déjà
+  proposés est dans `data/agents/.agents-livres.json`).
 
 Le cœur d'un harnais, en version simplifiée (le modèle complet gère aussi la réflexion, les refus et les pauses) :
 
@@ -578,14 +601,18 @@ harnais/
 agents/               les agents livrés (Hive, Carnet), copiés dans data/agents au premier démarrage
 src/
   sdk.ts              ce qu'un harnais importe : defineHarness, defineTool, defineServerTool, textOf, z
-  tools/              les paquets d’outils intégrés (carnet, web, google-drive, france-travail) et leur liste (packs.ts),
+  tools/              les paquets d’outils intégrés (carnet, web, google-drive, france-travail, mail, fichiers-travail)
+                      et leur liste (packs.ts),
                       et les autres agents comme outils (agents.ts)
   core/
     runner.ts         lance une exécution et prépare le contexte ctx
     tools.ts          niveaux d'accès, simulation, mise en attente
     journal.ts        le journal des exécutions
     notes.ts, state.ts, approvals.ts, settings.ts, scheduler.ts
-    mail.ts           l'envoi de mails : comptes SMTP, documents à joindre, limite par jour
+    mail.ts           l'envoi de mails : comptes SMTP, pièces jointes, limite par jour
+    run-files.ts      les fichiers d'une exécution : cloisonnés, passés d'une étape à l'autre, effacés à la fin
+    shared-files.ts   le dossier partagé (data/fichiers), aux chemins confinés
+    pdf.ts            un PDF à partir de Markdown
     scenario-graph.ts la forme d'un scénario (étapes, liens) et les règles du graphe, en fonctions pures
     scenarios.ts      les scénarios, et le moteur qui lance leurs étapes
     conversations.ts  les conversations du chat
@@ -599,7 +626,8 @@ src/
     toolsources.ts    les outils effectifs d'un agent
     db.ts             la base SQLite et ses migrations
   app.ts              le serveur web (la connexion devant tout, src/api-auth.ts), écouté par server.ts
-  api.ts, api-tools.ts, api-chat.ts, api-push.ts, api-hooks.ts, api-scenarios.ts, api-mail.ts, server.ts, cli.ts
+  api.ts, api-tools.ts, api-chat.ts, api-push.ts, api-hooks.ts, api-scenarios.ts, api-mail.ts, api-files.ts,
+  server.ts, cli.ts
 web/                  l'interface (React, Vite) ; public/ : manifeste, service worker et icônes de l'app
 test/                 les tests (faux Claude, vrai serveur MCP local, Google et registre simulés)
 docs/                 les captures de ce README

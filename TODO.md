@@ -49,7 +49,12 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
       propre (`scenario_transmettre_liste`). Regarder aussi ce que coûte une exécution, pour régler le plafond.
 - [ ] **Envoi de mails avec un vrai serveur** : testé avec un faux SMTP (pièces jointes, limite par jour, mot de passe
       refusé, accord, simulation, attente dans un scénario). Ajouter un compte dans Outils → Mail (Gmail : mot de passe
-      d'application), « Envoyer un test », puis un mail d'un agent avec une pièce jointe, accepté dans « À valider ».
+      d'application), « Envoyer un test », puis un mail de Courrier (formulaire de l'onglet Lancer) avec un fichier
+      joint, accepté dans « À valider ».
+- [ ] **Fichiers et Courrier avec le vrai modèle** : testés avec un faux Claude (passage d'une étape à l'autre,
+      boucles, « pour chaque », effacement, verrou du formulaire). Un scénario « Lettre (pdf_creer) → Courrier » :
+      vérifier la mise en page du PDF, que Courrier joint le bon fichier sans inventer de destinataire, et en texte
+      exact qu'il n'en change pas un mot. Un PDF du dossier partagé lu par `fichier_lire`.
 - [ ] Interface vérifiée seulement sur des captures (Chrome sans interface, 500 px de large minimum) : regarder sur
       un vrai téléphone.
 - [ ] Tarifs de `src/core/cost.ts` : estimation à recouper avec la facture sur platform.claude.com.

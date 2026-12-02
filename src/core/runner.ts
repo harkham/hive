@@ -15,9 +15,10 @@ import { getAgent, getReadyAgent } from './registry.ts';
 import { addUsage, finishRun, getRun, insertRun, type Run } from './runs.ts';
 import { getSettings } from './settings.ts';
 import { stateFor } from './state.ts';
-import { executeToolCalls, stringify, toToolDefinition } from './tools.ts';
+import { accessChoices, executeToolCalls, stringify, toToolDefinition } from './tools.ts';
+import { checkFileName, MAX_RUN_FILE_BYTES, purgeIfSettled, saveRunFile } from './run-files.ts';
 import { resolveAgentTools } from './toolsources.ts';
-import type { AgentContext, AnyTool, Attachment, BetaMessage, ClaudeParams, ToolContext, Trigger } from './types.ts';
+import type { AgentContext, AnyTool, Attachment, BetaMessage, ClaudeParams, MailLock, ToolAccess, ToolContext, Trigger } from './types.ts';
 
 /** L'appel réel à l'API. Remplaçable (les tests passent une fausse fonction pour ne rien dépenser). */
 export type ClaudeCall = (params: ClaudeParams, signal: AbortSignal) => Promise<BetaMessage>;
@@ -55,6 +56,15 @@ export interface StartOptions {
   extraTools?: AnyTool[];
   /** Vérifié avant chaque requête à Claude, comme le plafond de l'agent : un message arrête l'exécution. */
   limit?: () => string | null;
+  /** Les fichiers déposés au lancement (formulaire de Courrier) : des fichiers de l'exécution, effacés à la fin. */
+  files?: Array<{ name: string; mediaType: string; data: Buffer }>;
+  /**
+   * Le niveau d'accès de certains outils pour ce lancement seulement, choisi par toi (« valider avant envoi ») : il
+   * remplace celui de l'agent s'il est possible pour l'outil.
+   */
+  accessOverrides?: Partial<Record<string, ToolAccess>>;
+  /** Ce que l'envoi de mails accepte pour ce lancement (formulaire de Courrier). */
+  mailLock?: MailLock;
 }
 
 /** Au-delà, un agent ne peut plus confier de tâche : évite qu'ils se renvoient la balle sans fin. */
@@ -66,7 +76,16 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
   // Outils du harnais + outils ajoutés depuis l'interface, figés pour toute l'exécution.
   // Un outil ajouté par le scénario passe devant un outil de l'agent du même nom (il n'y en a qu'un par nom pour l'API).
   const extra = options.extraTools ?? [];
-  const tools = [...resolveAgentTools(agent).filter((t) => !extra.some((e) => e.name === t.name)), ...extra];
+  const overrides = options.accessOverrides ?? {};
+  const tools = [...resolveAgentTools(agent).filter((t) => !extra.some((e) => e.name === t.name)), ...extra].map((tool) => {
+    const access = overrides[tool.name];
+    return access && accessChoices(tool).includes(access) ? { ...tool, access } : tool;
+  });
+  // Les fichiers déposés sont vérifiés avant de créer l'exécution : pas d'exécution fantôme pour un nom refusé.
+  for (const file of options.files ?? []) {
+    checkFileName(file.name);
+    if (file.data.length > MAX_RUN_FILE_BYTES) throw new Error(`${file.name} est trop gros : 10 Mo au plus.`);
+  }
   const task = options.task?.trim() || settings.task;
   const dryRun = options.dryRun ?? false;
   const depth = options.depth ?? 0;
@@ -83,6 +102,7 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
   });
   const attachments = options.attachments ?? [];
   saveAttachments(runId, attachments);
+  for (const file of options.files ?? []) saveRunFile(runId, file.name, file.mediaType, file.data, 'depose');
   const controller = new AbortController();
   running.set(runId, { agentId, controller });
 
@@ -124,6 +144,7 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
     ...(options.trigger !== 'chat' && options.parentRunId === undefined
       ? { askUser: (question: string, choices: string[]) => askUser({ runId, agentId, question, choices, signal: controller.signal }) }
       : {}),
+    ...(options.mailLock ? { mailLock: options.mailLock } : {}),
   };
   let requests = 0;
 
@@ -186,6 +207,8 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
       running.delete(runId);
       if (options.conversationId !== undefined) touchConversation(options.conversationId);
     }
+    // Ses fichiers sont effacés quand plus rien ne les attend (dans un scénario : à la fin du scénario).
+    if (!options.scenario) purgeIfSettled(runId);
     return getRun(runId)!;
   })();
 
@@ -240,6 +263,8 @@ export async function acceptApproval(id: number): Promise<void> {
     throw error;
   } finally {
     accepting.delete(id);
+    // La dernière décision attendue libère les fichiers de l'exécution (ou de son scénario).
+    if (runId !== null) purgeIfSettled(runId);
   }
 }
 
@@ -247,7 +272,10 @@ export function rejectApproval(id: number): void {
   const approval = getApproval(id);
   if (!approval || approval.status !== 'en_attente' || accepting.has(id)) throw new Error(`Demande n°${id} introuvable ou déjà traitée`);
   decideApproval(id, 'refusee', null);
-  if (approval.run_id !== null) recordEvent(approval.run_id, 'validation', `Demande n°${id} refusée`);
+  if (approval.run_id !== null) {
+    recordEvent(approval.run_id, 'validation', `Demande n°${id} refusée`);
+    purgeIfSettled(approval.run_id);
+  }
 }
 
 const TRIGGER_LABEL: Record<Trigger, string> = {

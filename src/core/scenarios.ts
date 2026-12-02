@@ -20,6 +20,7 @@ import { askUser } from './questions.ts';
 import { getAgent, type ReadyAgent } from './registry.ts';
 import { cancelRun, isAgentRunning, startRun, type ClaudeCall } from './runner.ts';
 import { getRun, type Run } from './runs.ts';
+import { filesOfRuns, grantRunFiles, purgeScenarioIfSettled, type RunFile } from './run-files.ts';
 import { excerpt } from './notifications.ts';
 import {
   END,
@@ -65,6 +66,8 @@ export interface StepState {
   status: StepStatus;
   /** Ses exécutions, dans l'ordre (plusieurs : tours de boucle, éléments). */
   runIds: number[];
+  /** Celles du tour en cours (sans les tours de boucle d'avant) : seuls leurs fichiers passent à la suite. */
+  passRunIds?: number[];
   /** La sortie choisie (ou ta réponse, si elle correspond à une sortie). */
   choice: string | null;
   /** La liste donnée pour une étape « pour chaque » (null : pas donnée). */
@@ -175,6 +178,7 @@ function withIds(steps: ScenarioInput['steps']): ScenarioStep[] {
       task: step.task.trim(),
       ...(step.forEach ? { forEach: true } : {}),
       ...(step.waitApprovals && kind === 'agent' ? { waitApprovals: true } : {}),
+      ...(step.mailValidation && kind === 'agent' ? { mailValidation: step.mailValidation } : {}),
       ...(step.position ? { position: { x: Math.round(step.position.x), y: Math.round(step.position.y) } } : {}),
     };
   });
@@ -340,6 +344,7 @@ function stepLabel(steps: ScenarioStep[], step: ScenarioStep): string {
 const emptyState = (): StepState => ({
   status: 'attente',
   runIds: [],
+  passRunIds: [],
   choice: null,
   list: null,
   result: null,
@@ -375,6 +380,8 @@ export function stepBrief(
   item?: { index: number; count: number; value: string; from: ScenarioStep | null },
   /** Les retours dont les tours sont épuisés : la sortie qui y mène le dit. */
   exhausted: Set<ScenarioLink> = new Set(),
+  /** Les fichiers reçus des étapes en amont, et l'étape qui a produit chacun. */
+  files: Array<{ name: string; from: ScenarioStep }> = [],
 ): string {
   const { steps } = run;
   const index = steps.findIndex((s) => s.id === step.id);
@@ -402,6 +409,13 @@ export function stepBrief(
     for (const input of inputs.filter((i) => i.back)) parts.push(describe(input));
   } else {
     for (const input of inputs) parts.push(describe(input));
+  }
+  if (files.length > 0) {
+    parts.push(
+      `Fichiers reçus des étapes d’avant (fichiers_disponibles, fichier_lire ; à joindre à un mail par leur nom) : ${files
+        .map((f) => `${f.name} (de ${label(f.from)})`)
+        .join(', ')}.`,
+    );
   }
   const choices = choicesOf(graph, step.id);
   const forward = (graph.outgoing.get(step.id) ?? []).filter((l) => !graph.back.has(l) && l.to !== END);
@@ -563,8 +577,34 @@ export function startScenario(scenarioId: number, options: StartScenarioOptions)
     return inputs.filter((input, i) => input.back || inputs.findIndex((other) => !other.back && other.step.id === input.step.id) === i);
   };
 
+  /**
+   * Les fichiers que reçoit une étape : ceux du tour en cours des étapes en amont, par des liens pris (de proche en
+   * proche : Lettres → Demander → Courrier). Ni ceux d'un tour de boucle précédent, ni ceux d'une branche non prise.
+   */
+  const upstreamFiles = (step: ScenarioStep): Array<RunFile & { from: ScenarioStep }> => {
+    const seen = new Set<string>();
+    const todo = [step.id];
+    while (todo.length > 0) {
+      const current = todo.pop()!;
+      for (const link of graph.incoming.get(current) ?? []) {
+        if (seen.has(link.from) || !isTaken(graph, link, outcomeOf(link.from))) continue;
+        seen.add(link.from);
+        todo.push(link.from);
+      }
+    }
+    return steps
+      .filter((s) => seen.has(s.id))
+      .flatMap((s) => filesOfRuns(states[s.id]!.passRunIds ?? []).map((file) => ({ ...file, from: s })));
+  };
+
   /** Lance une exécution de l'agent de l'étape et attend sa fin. */
-  const runAgent = async (step: ScenarioStep, extra: string, extraTools: AnyTool[], item?: number): Promise<Run> => {
+  const runAgent = async (
+    step: ScenarioStep,
+    extra: string,
+    extraTools: AnyTool[],
+    item?: number,
+    received: RunFile[] = [],
+  ): Promise<Run> => {
     const started = startRun(step.agent, {
       trigger: 'scenario',
       task: step.task || undefined,
@@ -574,11 +614,18 @@ export function startScenario(scenarioId: number, options: StartScenarioOptions)
       scenario: { runId: id, step: step.id, ...(item !== undefined ? { item } : {}) },
       extraTools,
       limit: overCost,
+      ...(step.mailValidation ? { accessOverrides: { mail_envoyer: step.mailValidation === 'direct' ? ('ecriture' as const) : ('validation' as const) } } : {}),
     });
+    // Avant le premier outil de l'agent (le lancement continue après ce retour) : ce que l'exécution peut voir.
+    grantRunFiles(
+      started.runId,
+      received.map((f) => f.id),
+    );
     launches++;
     entry.runs.add(started.runId);
     const state = states[step.id]!;
     state.runIds.push(started.runId);
+    (state.passRunIds ??= []).push(started.runId);
     state.attachRunId = started.runId;
     save();
     // Arrêté pendant le lancement : l'étape s'arrête aussi.
@@ -606,7 +653,8 @@ export function startScenario(scenarioId: number, options: StartScenarioOptions)
       const targets = [...new Set((graph.outgoing.get(step.id) ?? []).flatMap((l) => graph.byId.get(l.to) ?? []).filter((s) => s.forEach))];
       tools.push(listTool(targets.map(label).join(' et '), (items) => (list = items)));
     }
-    const finished = await runAgent(step, stepBrief(run, graph, step, inputsOf(step), undefined, exhaustedLinks()), tools);
+    const received = upstreamFiles(step);
+    const finished = await runAgent(step, stepBrief(run, graph, step, inputsOf(step), undefined, exhaustedLinks(), received), tools, undefined, received);
     if (finished.status === 'annule' || finished.status === 'interrompu') return fail(state, 'annule', finished.error ?? 'Arrêtée');
     if (finished.status !== 'termine') return fail(state, 'erreur', finished.error ?? finished.status);
     state.result = finished.result;
@@ -646,13 +694,19 @@ export function startScenario(scenarioId: number, options: StartScenarioOptions)
     const results: string[] = [];
     for (const [i, item] of items.entries()) {
       if (!mayLaunch()) break;
-      const brief = stepBrief(run, graph, step, inputsOf(step), { index: i, count: items.length, value: item.value, from: item.from });
-      const finished = await runAgent(step, brief, [], i);
+      const received = upstreamFiles(step);
+      const brief = stepBrief(run, graph, step, inputsOf(step), { index: i, count: items.length, value: item.value, from: item.from }, undefined, received);
+      const finished = await runAgent(step, brief, [], i, received);
       if (finished.status === 'annule' || finished.status === 'interrompu') return fail(state, 'annule', `Élément ${i + 1} arrêté`);
       if (finished.status === 'termine') state.items.done++;
       else state.items.failed++;
       const answer = finished.status === 'termine' ? (finished.result ?? '') : `Échec : ${finished.error ?? finished.status}`;
-      results.push(`### Élément ${i + 1}\n\n${answer.length > MAX_ITEM_CHARS ? `${answer.slice(0, MAX_ITEM_CHARS)}\n[… coupé]` : answer}`);
+      // Les fichiers de cet élément (sa lettre…), nommés ici : la suite sait lequel va avec quel élément.
+      const produced = filesOfRuns([finished.id]).map((f) => f.name);
+      results.push(
+        `### Élément ${i + 1}\n\n${answer.length > MAX_ITEM_CHARS ? `${answer.slice(0, MAX_ITEM_CHARS)}\n[… coupé]` : answer}` +
+          (produced.length ? `\n\nFichiers de cet élément : ${produced.join(', ')}` : ''),
+      );
       save();
     }
     state.result = results.join('\n\n');
@@ -902,6 +956,8 @@ export function startScenario(scenarioId: number, options: StartScenarioOptions)
     } finally {
       active.delete(id);
       save();
+      // Les fichiers du scénario sont effacés, sauf si une demande d'accord en attente en a encore besoin.
+      purgeScenarioIfSettled(id);
     }
     const finished = getScenarioRun(id)!;
     // Lancé par l'horaire et arrêté en route : personne ne l'a vu. Une notification pour le scénario (pas une par étape).

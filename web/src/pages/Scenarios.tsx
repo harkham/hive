@@ -343,6 +343,17 @@ export function ScenarioPage({ id }: { id?: number }) {
                         />
                         Attendre mes décisions sur ses actions « avec ton accord » (un mail…) avant de continuer
                       </label>
+                      <label className="field step-mail">
+                        <span>Ses mails, à cette étape</span>
+                        <select
+                          value={step.mailValidation ?? ''}
+                          onChange={(e) => setStep(i, { mailValidation: (e.target.value || undefined) as ScenarioStep['mailValidation'] })}
+                        >
+                          <option value="">Selon le réglage de l’agent</option>
+                          <option value="avec_accord">Avec mon accord</option>
+                          <option value="direct">Envoyés directement</option>
+                        </select>
+                      </label>
                     </>
                   )}
                   <div className="step-links">

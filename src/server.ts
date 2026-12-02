@@ -9,6 +9,7 @@ import { listAgents, loadAgents } from './core/registry.ts';
 import { startNotifications } from './core/notifications.ts';
 import { markInterruptedRuns } from './core/runs.ts';
 import { markInterruptedScenarioRuns } from './core/scenarios.ts';
+import { purgeSettledFiles } from './core/run-files.ts';
 import { expireOrphanQuestions } from './core/questions.ts';
 import { refreshSchedules } from './core/scheduler.ts';
 import { startBackups } from './core/backup.ts';
@@ -17,6 +18,8 @@ import { ensureSetupCode } from './core/auth.ts';
 db();
 markInterruptedRuns();
 markInterruptedScenarioRuns();
+// Les fichiers des exécutions coupées par le redémarrage : effacés, sauf si une demande d'accord les attend encore.
+purgeSettledFiles();
 // Les questions restées sans réponse : le redémarrage a coupé l'exécution qui les attendait.
 expireOrphanQuestions();
 await loadAgents();

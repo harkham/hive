@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type Run, type RunEvent } from '../api';
 import { Markdown } from '../markdown';
-import { dateTime, duration, ErrorBox, Fold, go, Icon, Json, StatusBadge, tokens, usd, useData } from '../lib';
+import { dateTime, duration, ErrorBox, fileSize, Fold, go, Icon, Json, StatusBadge, tokens, usd, useData } from '../lib';
 
 export function RunPage({ id }: { id: number }) {
   const [run, setRun] = useState<Run>();
@@ -89,11 +89,22 @@ export function RunPage({ id }: { id: number }) {
                   Discuter
                 </a>
               )}
-              <button onClick={() => relaunch(true)}>Rejouer en simulation</button>
-              <button className="primary" onClick={() => relaunch(false)}>
-                <Icon name="play" size={16} />
-                Relancer
-              </button>
+              {/* Courrier se relance par son formulaire : ses fichiers, ses destinataires fixés et la validation choisie
+                  ne sont pas gardés avec l'exécution. */}
+              {run.agent_id === 'courrier' ? (
+                <a className="button primary" href="#/agents/courrier">
+                  <Icon name="send" size={16} />
+                  Nouveau mail
+                </a>
+              ) : (
+                <>
+                  <button onClick={() => relaunch(true)}>Rejouer en simulation</button>
+                  <button className="primary" onClick={() => relaunch(false)}>
+                    <Icon name="play" size={16} />
+                    Relancer
+                  </button>
+                </>
+              )}
             </>
           )}
         </div>
@@ -133,10 +144,34 @@ export function RunPage({ id }: { id: number }) {
         </section>
       )}
       {run.error && <div className="error-box">{run.error}</div>}
+      <RunFiles runId={run.id} status={run.status} />
 
       <h2 className="section-title">Journal</h2>
       <Timeline events={events} running={run.status === 'en_cours'} />
     </>
+  );
+}
+
+/** Les fichiers de l'exécution : téléchargeables tant qu'ils ne sont pas effacés (à la fin de l'exécution ou du scénario). */
+function RunFiles({ runId, status }: { runId: number; status: string }) {
+  const { data: files } = useData(() => api.runFiles(runId), [runId, status]);
+  if (!files || files.length === 0) return null;
+  return (
+    <section className="run-files">
+      <h2 className="section-title">Fichiers</h2>
+      <ul>
+        {files.map((f) => (
+          <li key={f.id}>
+            <Icon name="clip" size={14} />
+            {f.purged_at ? <span className="run-file-name">{f.name}</span> : <a href={`/api/run-files/${f.id}`}>{f.name}</a>}
+            <span className="muted small">
+              {fileSize(f.size)}, {f.received ? 'reçu d’une étape d’avant' : f.origin === 'depose' ? 'déposé au lancement' : 'écrit par l’agent'}
+              {f.purged_at && ', effacé à la fin de l’exécution'}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

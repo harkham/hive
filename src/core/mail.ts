@@ -1,9 +1,12 @@
-// L'envoi de mails : tes comptes SMTP (Outils → Mail), les documents à joindre, et l'envoi lui-même (outil
-// mail_envoyer, src/tools/mail.ts). Le mot de passe d'un compte est rangé dans le coffre ; ni lui, ni le texte des mails
-// ne sont gardés ailleurs. Garde-fous : un nombre de mails par 24 heures et par compte, 10 Mo de pièces jointes par
+// L'envoi de mails : tes comptes SMTP (Outils → Mail) et l'envoi lui-même (outil mail_envoyer, src/tools/mail.ts). Les
+// pièces jointes viennent de l'exécution (un fichier produit par une étape, ou déposé au lancement), du dossier partagé
+// de Hive, ou sont écrites sur le moment. Le mot de passe d'un compte est rangé dans le coffre ; ni lui, ni le texte des
+// mails ne sont gardés ailleurs. Garde-fous : un nombre de mails par 24 heures et par compte, 10 Mo de pièces jointes par
 // mail ; l'outil n'est jamais en « lecture » (rien ne part en simulation) et demande ton accord par défaut.
 import { createTransport } from 'nodemailer';
 import { db, now, parseJson } from './db.ts';
+import { readVisibleFile } from './run-files.ts';
+import { readShared, mediaTypeOf } from './shared-files.ts';
 import { deleteSecret, getSecret, setSecret } from './vault.ts';
 
 export type Security = 'ssl' | 'starttls';
@@ -34,16 +37,11 @@ export interface MailAccountInput {
   dailyLimit: number;
 }
 
-export interface MailDocument {
-  id: number;
-  name: string;
-  media_type: string;
-  size: number;
-  created_at: string;
-}
-
-/** Une pièce jointe : un document déposé (par son nom), ou un fichier que l'agent écrit (nom et contenu en texte). */
-export type AttachmentInput = { document: string } | { nom: string; contenu: string };
+/**
+ * Une pièce jointe : un fichier, par son nom (un fichier de l'exécution, sinon un chemin du dossier partagé), ou un
+ * fichier que l'agent écrit sur le moment (nom et contenu en texte).
+ */
+export type AttachmentInput = { fichier: string } | { nom: string; contenu: string };
 
 export interface OutgoingMail {
   account?: string;
@@ -57,7 +55,6 @@ export interface OutgoingMail {
 }
 
 export const MAX_ATTACHMENTS_BYTES = 10 * 1024 * 1024;
-export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 
 const passwordKey = (id: number) => `mail.${id}.password`;
 
@@ -159,32 +156,6 @@ function findAccount(wanted: string | undefined): MailAccount {
   return found;
 }
 
-// ---- Les documents à joindre
-
-export function listDocuments(): MailDocument[] {
-  return db().prepare('SELECT id, name, media_type, size, created_at FROM documents ORDER BY name COLLATE NOCASE').all() as unknown as MailDocument[];
-}
-
-export function saveDocument(name: string, mediaType: string, data: Buffer): MailDocument {
-  if (data.length > MAX_DOCUMENT_BYTES) throw Object.assign(new Error('Document trop gros : 10 Mo au plus.'), { statusCode: 413 });
-  db()
-    .prepare(
-      `INSERT INTO documents (name, media_type, size, data, created_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT (name) DO UPDATE SET media_type = excluded.media_type, size = excluded.size, data = excluded.data, created_at = excluded.created_at`,
-    )
-    .run(name, mediaType, data.length, data, now());
-  return listDocuments().find((d) => d.name === name)!;
-}
-
-export function getDocumentData(id: number): (MailDocument & { data: Buffer }) | undefined {
-  const row = db().prepare('SELECT * FROM documents WHERE id = ?').get(id) as (MailDocument & { data: Uint8Array }) | undefined;
-  return row ? { ...row, data: Buffer.from(row.data) } : undefined;
-}
-
-export function deleteDocument(id: number): void {
-  db().prepare('DELETE FROM documents WHERE id = ?').run(id);
-}
-
 const TEXT_TYPES: Record<string, string> = {
   csv: 'text/csv',
   md: 'text/markdown',
@@ -195,19 +166,33 @@ const TEXT_TYPES: Record<string, string> = {
   ics: 'text/calendar',
 };
 
-/** Les pièces jointes, prêtes à partir : un document déposé, ou un fichier écrit par l'agent. */
-function buildAttachments(inputs: AttachmentInput[]): Message['attachments'] {
+/** Un fichier par son nom : d'abord ceux de l'exécution, puis le dossier partagé de Hive. */
+function findFile(name: string, runId: number | null): { filename: string; content: Buffer; contentType: string } {
+  let fromRun: Error | null = null;
+  if (runId !== null) {
+    try {
+      const file = readVisibleFile(runId, name);
+      return { filename: file.name, content: file.data, contentType: file.media_type };
+    } catch (error) {
+      fromRun = error as Error;
+      // Effacé : inutile de chercher ailleurs, c'est bien ce fichier-là qui manque.
+      if (/a été effacé/.test(fromRun.message)) throw fromRun;
+    }
+  }
+  try {
+    const file = readShared(name);
+    return { filename: file.name, content: file.data, contentType: mediaTypeOf(file.name) };
+  } catch {
+    throw new Error(`${fromRun ? fromRun.message : `Fichier inconnu : ${name}.`} Ni dans l’exécution, ni dans le dossier partagé de Hive.`);
+  }
+}
+
+/** Les pièces jointes, prêtes à partir : un fichier (exécution, dossier partagé), ou un fichier écrit sur le moment. */
+function buildAttachments(inputs: AttachmentInput[], runId: number | null): Message['attachments'] {
   const attachments: Message['attachments'] = [];
   for (const input of inputs) {
-    if ('document' in input) {
-      const row = db().prepare('SELECT * FROM documents WHERE name = ? COLLATE NOCASE').get(input.document) as
-        | (MailDocument & { data: Uint8Array })
-        | undefined;
-      if (!row) {
-        const names = listDocuments().map((d) => d.name);
-        throw new Error(`Document inconnu : ${input.document}. ${names.length ? `Documents déposés : ${names.join(', ')}.` : 'Aucun document déposé (Outils → Mail).'}`);
-      }
-      attachments.push({ filename: row.name, content: Buffer.from(row.data), contentType: row.media_type });
+    if ('fichier' in input) {
+      attachments.push(findFile(input.fichier, runId));
     } else {
       const extension = input.nom.split('.').pop()?.toLowerCase() ?? '';
       attachments.push({ filename: input.nom, content: Buffer.from(input.contenu, 'utf8'), contentType: `${TEXT_TYPES[extension] ?? 'text/plain'}; charset=utf-8` });
@@ -235,12 +220,12 @@ function explain(error: unknown, account: MailAccount): Error {
 const fromOf = (account: MailAccount) => (account.from_name ? `"${account.from_name.replaceAll('"', '')}" <${account.from_address}>` : account.from_address);
 
 /**
- * Vérifie un mail avant de le proposer (aperçu dans « À valider ») : le compte d'envoi existe, les documents aussi.
+ * Vérifie un mail avant de le proposer (aperçu dans « À valider ») : le compte d'envoi existe, les fichiers à joindre aussi.
  * Une erreur revient tout de suite à l'agent, plutôt qu'après ton accord.
  */
-export function checkOutgoing(mail: Pick<OutgoingMail, 'account' | 'attachments'>): { account: MailAccount; attachments: string[] } {
+export function checkOutgoing(mail: Pick<OutgoingMail, 'account' | 'attachments'>, runId: number | null): { account: MailAccount; attachments: string[] } {
   const account = findAccount(mail.account);
-  return { account, attachments: buildAttachments(mail.attachments ?? []).map((a) => a.filename) };
+  return { account, attachments: buildAttachments(mail.attachments ?? [], runId).map((a) => a.filename) };
 }
 
 /** Envoie un mail, et le note (pour la limite par jour). */
@@ -252,7 +237,7 @@ export async function sendMail(mail: OutgoingMail, runId: number | null): Promis
   if (used >= account.daily_limit) {
     throw new Error(`Limite atteinte pour « ${account.label} » : ${account.daily_limit} mails en 24 heures. Elle se règle dans Outils → Mail.`);
   }
-  const attachments = buildAttachments(mail.attachments ?? []);
+  const attachments = buildAttachments(mail.attachments ?? [], runId);
   let messageId: string | null;
   try {
     ({ messageId } = await sender(account, password, {

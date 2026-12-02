@@ -9,6 +9,7 @@ import { LoginPage } from './pages/Login';
 import { ChatPage } from './pages/Chat';
 import { HistoryPage } from './pages/History';
 import { NotesPage } from './pages/Notes';
+import { SharedFilesPage } from './pages/SharedFiles';
 import { RunPage } from './pages/Run';
 import { ScenarioPage, ScenariosPage } from './pages/Scenarios';
 import { ScenarioRunPage } from './pages/ScenarioRun';
@@ -86,6 +87,7 @@ function Shell() {
   else if (section === 'scenarios') page = <ScenariosPage />;
   else if (section === 'scenario-runs' && param) page = <ScenarioRunPage id={Number(param)} />;
   else if (section === 'validations') page = <ApprovalsPage onChange={reload} />;
+  else if (section === 'carnet' && param === 'fichiers') page = <SharedFilesPage />;
   else if (section === 'carnet') page = <NotesPage />;
   // #/chat/rapport/<n°> : une nouvelle conversation à propos du rapport d'une exécution (« Discuter »).
   else if (section === 'chat' && param === 'rapport' && sub) page = <ChatPage aboutRunId={Number(sub)} overview={overview} />;

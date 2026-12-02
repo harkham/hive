@@ -41,6 +41,7 @@ const ScenarioBody = z.object({
         task: z.string().max(8000),
         forEach: z.boolean().optional(),
         waitApprovals: z.boolean().optional(),
+        mailValidation: z.enum(['avec_accord', 'direct']).optional(),
         position: z.object({ x: z.number().finite(), y: z.number().finite() }).optional(),
       }),
     )

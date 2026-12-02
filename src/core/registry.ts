@@ -40,6 +40,8 @@ const AgentFile = z.object({
   harness: z.string().min(1),
   /** Tâche par défaut (sinon celle du harnais) ; l'onglet Réglages peut la remplacer. */
   task: z.string().optional(),
+  /** Agents livrés : les outils activés à leur arrivée (ensuite, l'onglet Outils fait foi). */
+  tools: z.array(z.object({ key: z.string(), access: z.enum(['lecture', 'ecriture', 'validation']) })).optional(),
 });
 type AgentFile = z.infer<typeof AgentFile>;
 
@@ -96,10 +98,33 @@ async function loadHarnesses(): Promise<Map<string, LoadedHarness>> {
   return next;
 }
 
-/** Premier démarrage : les agents livrés avec Hive sont copiés dans les données. Jamais ensuite (un agent supprimé ne revient pas). */
+/** La liste des agents livrés déjà proposés (dans le dossier des agents) : un agent supprimé ne revient pas. */
+const OFFERED_FILE = '.agents-livres.json';
+
+/**
+ * Les agents livrés avec Hive (agents/ du dépôt) : copiés au premier démarrage, et ajoutés ensuite quand une nouvelle
+ * version en apporte un (Courrier…). Une seule fois chacun : un agent livré que tu as supprimé ne revient pas. Les
+ * outils qu'il déclare (agent.json, « tools ») sont activés à son arrivée.
+ */
 function seedAgents(): void {
-  if (fs.existsSync(config.agentsDir)) return;
-  fs.cpSync(config.seedAgentsDir, config.agentsDir, { recursive: true });
+  const seeds = fs.existsSync(config.seedAgentsDir)
+    ? fs.readdirSync(config.seedAgentsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
+    : [];
+  const listFile = path.join(config.agentsDir, OFFERED_FILE);
+  const fresh = !fs.existsSync(config.agentsDir);
+  // Une installation d'avant cette liste avait déjà reçu Hive et Carnet (supprimés depuis, ils ne reviennent pas).
+  const offered: string[] = fresh ? [] : fs.existsSync(listFile) ? (JSON.parse(fs.readFileSync(listFile, 'utf8')) as string[]) : ['hive', 'carnet'];
+  fs.mkdirSync(config.agentsDir, { recursive: true });
+  for (const id of seeds) {
+    if (offered.includes(id)) continue;
+    offered.push(id);
+    const target = path.join(config.agentsDir, id);
+    if (fs.existsSync(target)) continue;
+    fs.cpSync(path.join(config.seedAgentsDir, id), target, { recursive: true });
+    const insert = db().prepare('INSERT OR IGNORE INTO agent_tools (agent_id, tool_key, access) VALUES (?, ?, ?)');
+    for (const tool of readAgentFile(target).tools ?? []) insert.run(id, tool.key, tool.access);
+  }
+  fs.writeFileSync(listFile, `${JSON.stringify(offered)}\n`);
 }
 
 function readAgentFile(dir: string): AgentFile {

@@ -3,7 +3,7 @@
 import { Suspense, lazy, useState } from 'react';
 import { api, END, type ScenarioRun, type StepRun, type StepState } from '../api';
 import { Markdown } from '../markdown';
-import { dateTime, duration, ErrorBox, Fold, Icon, StatusBadge, TRIGGER_LABEL, usd, useData } from '../lib';
+import { dateTime, duration, ErrorBox, fileSize, Fold, Icon, StatusBadge, TRIGGER_LABEL, usd, useData } from '../lib';
 import { StepMarker, backLinks, isQuestion, stepLook, stepName } from '../scenario';
 import { QuestionCard } from './Approvals';
 
@@ -214,6 +214,15 @@ export function ScenarioRunPage({ id }: { id: number }) {
         </section>
       ))}
 
+      <ScenarioFiles
+        id={run.id}
+        refresh={`${run.status}-${stepRuns.length}`}
+        label={(stepId) => {
+          const step = run.steps.find((s) => s.id === stepId);
+          return step ? `de l’étape ${run.steps.indexOf(step) + 1} (${stepName(step, agents)})` : '';
+        }}
+      />
+
       {run.state && run.state.trace.length > 0 && (
         <Fold summary={`Ce qui s’est passé (${run.state.trace.length})`}>
           <ol className="scenario-trace">
@@ -226,5 +235,29 @@ export function ScenarioRunPage({ id }: { id: number }) {
         </Fold>
       )}
     </>
+  );
+}
+
+/** Les fichiers du scénario : téléchargeables jusqu'à sa fin (ou jusqu'à ta dernière décision sur ses actions). */
+function ScenarioFiles({ id, refresh, label }: { id: number; refresh: string; label: (stepId: string) => string }) {
+  const { data: files } = useData(() => api.scenarioRunFiles(id), [id, refresh]);
+  if (!files || files.length === 0) return null;
+  return (
+    <section className="run-files">
+      <h2 className="section-title">Fichiers</h2>
+      <ul>
+        {files.map((f) => (
+          <li key={f.id}>
+            <Icon name="clip" size={14} />
+            {f.purged_at ? <span className="run-file-name">{f.name}</span> : <a href={`/api/run-files/${f.id}`}>{f.name}</a>}
+            <span className="muted small">
+              {fileSize(f.size)}
+              {f.step ? `, ${label(f.step)}` : ''}
+              {f.purged_at && ', effacé à la fin du scénario'}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

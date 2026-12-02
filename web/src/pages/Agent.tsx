@@ -32,6 +32,7 @@ import {
 } from '../lib';
 import { describeCron } from '../cron-text';
 import { ScheduleField } from '../schedule';
+import { CourrierForm } from './Courrier';
 
 const TABS = [
   ['lancer', 'Lancer'],
@@ -128,35 +129,40 @@ function LaunchTab({ agent }: { agent: AgentDetail }) {
 
   return (
     <>
-      <section className="composer">
-        <label htmlFor="task" className="composer-label">
-          Que doit faire {agent.name} ?
-        </label>
-        <textarea
-          id="task"
-          rows={3}
-          value={task}
-          onChange={(e) => setTask(e.target.value)}
-          placeholder={agent.settings?.task}
-          onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === 'Enter' && launch()}
-        />
-        <div className="composer-bar">
-          <label className="switch">
-            <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} />
-            <span className="switch-track" aria-hidden />
-            <span>
-              Simulation
-              <small>Les outils qui écrivent ne s’exécutent pas</small>
-            </span>
+      {/* Courrier, livré avec Hive, a son formulaire : boîte d'envoi, destinataires, fichiers, validation. */}
+      {agent.id === 'courrier' ? (
+        <CourrierForm agent={agent} />
+      ) : (
+        <section className="composer">
+          <label htmlFor="task" className="composer-label">
+            Que doit faire {agent.name} ?
           </label>
-          <span className="composer-hint">Laisse vide pour la tâche habituelle. ⌘ Entrée pour lancer.</span>
-          <button className="primary" onClick={launch}>
-            <Icon name="play" size={16} />
-            Lancer
-          </button>
-        </div>
-        <ErrorBox message={error} />
-      </section>
+          <textarea
+            id="task"
+            rows={3}
+            value={task}
+            onChange={(e) => setTask(e.target.value)}
+            placeholder={agent.settings?.task}
+            onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === 'Enter' && launch()}
+          />
+          <div className="composer-bar">
+            <label className="switch">
+              <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} />
+              <span className="switch-track" aria-hidden />
+              <span>
+                Simulation
+                <small>Les outils qui écrivent ne s’exécutent pas</small>
+              </span>
+            </label>
+            <span className="composer-hint">Laisse vide pour la tâche habituelle. ⌘ Entrée pour lancer.</span>
+            <button className="primary" onClick={launch}>
+              <Icon name="play" size={16} />
+              Lancer
+            </button>
+          </div>
+          <ErrorBox message={error} />
+        </section>
+      )}
 
       <h2 className="section-title">Exécutions</h2>
       <RunsTable runs={runs ?? []} />

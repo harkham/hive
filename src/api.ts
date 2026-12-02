@@ -36,6 +36,7 @@ import { toToolDefinition } from './core/tools.ts';
 import { checkWatch, getWatchState, validateWatch, watchableTools } from './core/watch.ts';
 import { backupState, clearBackupFolder, nextBackup, runBackup, setBackupFolder } from './core/backup.ts';
 import { googleStatus } from './tools/google-drive.ts';
+import { mediaTypeOf } from './core/shared-files.ts';
 
 const Id = z.object({ id: z.coerce.number().int() });
 const AgentParam = z.object({ id: z.string() });
@@ -224,11 +225,46 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     return previewSchedule(expression);
   });
 
-  app.post('/api/agents/:id/runs', async (req) => {
+  // Lancer un agent à la main. Le formulaire de Courrier y ajoute des fichiers (base64), la validation de ses mails pour
+  // ce lancement, et ce que l'envoi accepte (compte, destinataires et, en texte exact, l'objet et le texte).
+  app.post('/api/agents/:id/runs', { bodyLimit: 32 * 1024 * 1024 }, async (req) => {
     const { id } = AgentParam.parse(req.params);
-    const body = z.object({ task: z.string().optional(), dryRun: z.boolean().optional() }).parse(req.body ?? {});
-    const { runId } = startRun(id, { trigger: 'manuel', task: body.task, dryRun: body.dryRun });
-    return { runId };
+    const body = z
+      .object({
+        task: z.string().optional(),
+        dryRun: z.boolean().optional(),
+        files: z
+          .array(z.object({ name: z.string().trim().min(1).max(120), type: z.string().max(200), data: z.string() }))
+          .max(10)
+          .default([]),
+        mailValidation: z.enum(['avec_accord', 'direct']).optional(),
+        mailLock: z
+          .object({
+            account: z.string().optional(),
+            to: z.array(z.email()).max(20).optional(),
+            cc: z.array(z.email()).max(20).optional(),
+            subject: z.string().optional(),
+            text: z.string().optional(),
+          })
+          .optional(),
+      })
+      .parse(req.body ?? {});
+    const files = body.files.map((f) => ({ name: f.name, mediaType: f.type || mediaTypeOf(f.name), data: Buffer.from(f.data, 'base64') }));
+    try {
+      const { runId } = startRun(id, {
+        trigger: 'manuel',
+        task: body.task,
+        dryRun: body.dryRun,
+        files,
+        ...(body.mailValidation ? { accessOverrides: { mail_envoyer: body.mailValidation === 'direct' ? 'ecriture' : 'validation' } } : {}),
+        ...(body.mailLock ? { mailLock: body.mailLock } : {}),
+      });
+      return { runId };
+    } catch (error) {
+      // Un nom de fichier refusé, un fichier trop gros : 400. Une erreur qui a déjà son statut le garde.
+      if ((error as { statusCode?: number }).statusCode) throw error;
+      throw badRequest(error instanceof Error ? error.message : String(error));
+    }
   });
 
   // ---- Exécutions

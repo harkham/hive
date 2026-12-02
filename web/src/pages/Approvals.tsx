@@ -44,12 +44,12 @@ interface MailInput {
   objet: string;
   texte: string;
   repondre_a?: string;
-  pieces_jointes?: Array<{ document: string } | { nom: string; contenu: string }>;
+  pieces_jointes?: Array<{ fichier: string } | { nom: string; contenu: string }>;
 }
 
 /** Un mail à valider, tel qu'il partira : de quoi décider sans ouvrir les paramètres. */
 function MailPreview({ input }: { input: MailInput }) {
-  const files = (input.pieces_jointes ?? []).map((p) => ('document' in p ? p.document : `${p.nom} (écrit par l’agent)`));
+  const files = (input.pieces_jointes ?? []).map((p) => ('fichier' in p ? p.fichier : `${p.nom} (écrit par l’agent)`));
   return (
     <div className="mail-preview">
       <dl>

@@ -30,6 +30,8 @@ export interface ScenarioStep {
   forEach?: boolean;
   /** Ses actions « avec ton accord » (un mail…) : le scénario attend tes décisions avant de continuer. */
   waitApprovals?: boolean;
+  /** Ses mails : avec ton accord ou envoyés directement, pour cette étape (absent : le réglage de l'agent). */
+  mailValidation?: 'avec_accord' | 'direct';
   /** Sa place dans l'éditeur graphique (facultative : placement automatique sinon). */
   position?: { x: number; y: number };
 }

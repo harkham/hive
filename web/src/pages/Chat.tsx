@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, chatApi, type ChatMessage, type ConversationAbout, type ConversationDetail, type Overview } from '../api';
 import { Markdown } from '../markdown';
-import { ago, duration, ErrorBox, go, HexGlyph, Icon, Logo, useData, usd } from '../lib';
+import { ago, base64Of, duration, ErrorBox, FileChips, go, HexGlyph, Icon, Logo, useData, usd } from '../lib';
 import { DICTATION_ERRORS, SpeechRecognitionApi, useVoiceConversation, VoicePanel, voiceSupported, type Dictation } from '../voice';
 
 export function ChatPage({ id, aboutRunId, overview }: { id?: number; aboutRunId?: number; overview?: Overview }) {
@@ -306,40 +306,6 @@ const MAX_TOTAL_BYTES = 20 * 1024 * 1024;
 // Comme le serveur : l'extension compte aussi quand le type est donné (un .csv annoncé application/vnd.ms-excel…).
 function readable(file: File): boolean {
   return IMAGE_OR_PDF.test(file.type) || file.type.startsWith('text/') || file.type === 'application/json' || TEXT_EXTENSION.test(file.name);
-}
-
-function base64Of(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    // « data:<type>;base64,<données> » : on garde les données.
-    reader.onload = () => resolve(String(reader.result).split(',', 2)[1] ?? '');
-    reader.onerror = () => reject(reader.error ?? new Error(`Lecture impossible : ${file.name}`));
-    reader.readAsDataURL(file);
-  });
-}
-
-function fileSize(bytes: number): string {
-  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} Ko` : `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} Mo`;
-}
-
-/** Les fichiers d'un message : envoyés (sous ton message) ou à envoyer (au-dessus de la zone de saisie, avec onRemove). */
-function FileChips({ files, onRemove }: { files: Array<{ name: string; size: number }>; onRemove?: (index: number) => void }) {
-  return (
-    <ul className="chat-files">
-      {files.map((file, i) => (
-        <li key={`${file.name}-${i}`}>
-          <Icon name="clip" size={14} />
-          <span className="chat-file-name">{file.name}</span>
-          <span className="chat-file-size">{fileSize(file.size)}</span>
-          {onRemove && (
-            <button className="ghost" onClick={() => onRemove(i)} aria-label={`Retirer ${file.name}`} title="Retirer">
-              ×
-            </button>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 function Composer({

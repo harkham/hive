@@ -5,9 +5,10 @@ import type { AnyTool } from '../core/types.ts';
 import { carnetTools } from './carnet.ts';
 import { franceTravailStatus, franceTravailTools } from './france-travail.ts';
 import { googleDriveTools, googleStatus } from './google-drive.ts';
-import { listDocuments, listMailAccounts } from '../core/mail.ts';
+import { listMailAccounts } from '../core/mail.ts';
 import { listDevices } from '../core/push.ts';
 import { mailTools } from './mail.ts';
+import { fichiersTravailTools } from './fichiers-travail.ts';
 import { notifierTools } from './notifier.ts';
 import { webTools } from './web.ts';
 
@@ -51,14 +52,21 @@ export const packs: Pack[] = [
     id: 'mail',
     name: 'Mail',
     description:
-      'Envoyer des mails depuis tes comptes (SMTP), avec des pièces jointes : un document déposé ici, ou un fichier écrit par l’agent. Avec ton accord par défaut.',
+      'Envoyer des mails depuis tes comptes (SMTP), avec des pièces jointes : un fichier de l’exécution (une lettre en PDF), du dossier partagé, ou écrit sur le moment. Avec ton accord par défaut.',
     tools: mailTools,
     status: () => {
       const accounts = listMailAccounts().length;
-      const documents = listDocuments().length;
       if (accounts === 0) return { ready: false, message: 'Ajoute un compte mail' };
-      return { ready: true, message: `${accounts} compte${accounts > 1 ? 's' : ''}${documents ? `, ${documents} document${documents > 1 ? 's' : ''}` : ''}` };
+      return { ready: true, message: `${accounts} compte${accounts > 1 ? 's' : ''}` };
     },
+  },
+  {
+    id: 'fichiers-travail',
+    name: 'Fichiers de travail',
+    description:
+      'Écrire un fichier ou un PDF, lire ceux reçus des étapes d’avant (scénario) ou déposés pour l’agent, en déposer un dans le dossier partagé de Hive. Effacés à la fin de l’exécution.',
+    tools: fichiersTravailTools,
+    status: () => ({ ready: true }),
   },
   {
     id: 'google-drive',

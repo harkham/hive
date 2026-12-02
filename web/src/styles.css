@@ -3518,7 +3518,7 @@ button.small-button {
 }
 
 
-/* ---- Outils → Mail : les comptes d'envoi, les documents à joindre, les derniers envois. */
+/* ---- Outils → Mail : les comptes d'envoi et les derniers envois. */
 .mail-setup {
   display: grid;
   gap: 10px;
@@ -3842,5 +3842,96 @@ label.file-button:hover {
 @media (max-width: 860px) {
   .save-bar {
     bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  }
+}
+
+/* ---- Fichiers : formulaire de Courrier, fichiers d'une exécution, dossier partagé (Carnet → Fichiers) */
+.courrier-form textarea {
+  min-height: 0;
+}
+.courrier-files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.courrier-files .chat-files {
+  margin: 0;
+}
+.courrier-files label.file-button,
+.shared-upload label.file-button {
+  gap: 7px;
+}
+label.file-button.primary {
+  border-color: transparent;
+  background: var(--honey-fill);
+  color: var(--honey-ink);
+  font-weight: 650;
+}
+label.file-button.primary:hover {
+  background: var(--honey-fill);
+  filter: brightness(1.07);
+}
+.shared-upload .row {
+  align-items: flex-end;
+}
+.run-files ul,
+.shared-files {
+  display: grid;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.run-files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.run-files li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.run-file-name {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--faint);
+}
+.shared-files {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.shared-files li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 9rem auto;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 10px 16px;
+}
+.shared-files li + li {
+  border-top: 1px solid var(--line);
+}
+.shared-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 560;
+}
+.step-mail {
+  max-width: 22rem;
+}
+@media (max-width: 600px) {
+  .shared-files li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .shared-files li > .muted:nth-of-type(2) {
+    display: none;
+  }
+  .shared-files li > button {
+    grid-column: 2;
+    justify-self: end;
   }
 }

@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { api, type Note, type NoteInput } from '../api';
 import { ago, dateTime, EmptyState, ErrorBox, Icon, useData } from '../lib';
+import { CarnetTabs } from './SharedFiles';
 
 // author : 'moi' ou l'agent qui l'a écrite (absent pour une nouvelle note).
 type Draft = NoteInput & { id?: number; author?: string };
@@ -125,6 +126,7 @@ export function NotesPage() {
           Nouvelle note
         </button>
       </header>
+      <CarnetTabs current="notes" />
       <ErrorBox message={error} />
 
       {/* Sur téléphone, la note ouverte prend la place de la liste (classe editing). */}

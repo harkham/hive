@@ -1,4 +1,5 @@
-// Outils → Mail : tes comptes d'envoi (SMTP), les documents qu'un agent peut joindre, et les derniers mails partis.
+// Outils → Mail : tes comptes d'envoi (SMTP) et les derniers mails partis. Les pièces jointes viennent de chaque envoi
+// (formulaire de Courrier, fichiers d'un scénario, dossier partagé), pas d'ici.
 import { useState } from 'react';
 import { toolsApi, type MailAccount, type MailAccountInput, type MailView } from '../api';
 import { ago, dateTime, ErrorBox, useData } from '../lib';
@@ -22,7 +23,6 @@ const fromAccount = (a: MailAccount): MailAccountInput => ({
   password: '',
   dailyLimit: a.daily_limit,
 });
-const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} Ko` : `${(bytes / 1024 / 1024).toFixed(1)} Mo`);
 
 export function MailSetup({ onChange }: { onChange: () => void }) {
   const { data, error, setData } = useData(toolsApi.mail, []);
@@ -53,18 +53,6 @@ export function MailSetup({ onChange }: { onChange: () => void }) {
       const view = form!.id === null ? await toolsApi.createMailAccount(value) : await toolsApi.updateMailAccount(form!.id, value);
       setForm(undefined);
       return view;
-    });
-
-  const upload = (file: File) =>
-    act(async () => {
-      if (file.size > 10 * 1024 * 1024) throw new Error('Document trop gros : 10 Mo au plus.');
-      const data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
-        reader.onerror = () => reject(reader.error);
-        reader.readAsDataURL(file);
-      });
-      return toolsApi.uploadDocument(file.name, file.type || 'application/octet-stream', data);
     });
 
   const set = (patch: Partial<MailAccountInput>) => setForm({ ...form!, value: { ...form!.value, ...patch } });
@@ -199,40 +187,6 @@ export function MailSetup({ onChange }: { onChange: () => void }) {
         </div>
       )}
       {result && <p className={result.ok ? 'notice' : 'error-box'}>{result.message}</p>}
-
-      <h3>Documents à joindre</h3>
-      <p className="muted small">Un agent peut joindre ces fichiers à un mail en donnant leur nom (10 Mo au plus chacun). Il peut aussi joindre un fichier qu’il écrit lui-même.</p>
-      {data.documents.map((doc) => (
-        <div key={doc.id} className="mail-account">
-          <span>
-            <a href={`/api/mail/documents/${doc.id}`}>{doc.name}</a> <span className="muted small">{size(doc.size)}</span>
-          </span>
-          <span className="muted small" title={dateTime(doc.created_at)}>
-            déposé {ago(doc.created_at)}
-          </span>
-          {confirm === `doc-${doc.id}` ? (
-            <button className="danger" disabled={busy} onClick={() => act(() => toolsApi.deleteDocument(doc.id))}>
-              Confirmer
-            </button>
-          ) : (
-            <button className="ghost" onClick={() => setConfirm(`doc-${doc.id}`)}>
-              Supprimer
-            </button>
-          )}
-        </div>
-      ))}
-      <label className="button file-button">
-        Déposer un document
-        <input
-          type="file"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = '';
-            if (file) void upload(file);
-          }}
-        />
-      </label>
 
       {data.recent.length > 0 && (
         <>

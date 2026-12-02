@@ -62,10 +62,14 @@ const account = {
 };
 
 before(async () => {
+  // Courrier est livré avec Hive : il arrive au premier démarrage.
   await loadAgents();
-  await createAgent({ id: 'courrier', name: 'Courrier', description: 'Envoie des mails.', harness: 'modele', instructions: 'x' });
   await createAgent({ id: 'offres', name: 'Offres', description: 'Offres.', harness: 'modele', instructions: 'x' });
 });
+
+const pdf = Buffer.from('%PDF-1.4 faux pdf');
+/** Le CV déposé au lancement (formulaire de Courrier) : un fichier de l'exécution. */
+const cv = [{ name: 'CV.pdf', mediaType: 'application/pdf', data: pdf }];
 
 test('un compte : le mot de passe va au coffre et n’en ressort jamais ; modifier sans mot de passe le garde', async () => {
   const created = (await app.inject({ method: 'POST', url: '/api/mail/comptes', payload: account })).json();
@@ -92,19 +96,21 @@ test('l’outil n’est jamais en « lecture », et demande ton accord par défa
   assert.deepEqual([mail.ready, mail.message], [true, '1 compte']);
 });
 
-test('envoi direct avec des pièces jointes : un document déposé et un fichier écrit par l’agent', async () => {
-  const pdf = Buffer.from('%PDF-1.4 faux pdf');
-  await app.inject({ method: 'POST', url: '/api/mail/documents', payload: { name: 'CV.pdf', mediaType: 'application/pdf', data: pdf.toString('base64') } });
+test('envoi direct avec des pièces jointes : un fichier déposé au lancement, un du dossier partagé, un écrit par l’agent', async () => {
+  const { config } = await import('../src/config.ts');
+  fs.mkdirSync(path.join(config.dataDir, 'fichiers', 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(config.dataDir, 'fichiers', 'docs', 'diplome.pdf'), '%PDF-1.4 diplome');
   setAgentToolSettings('courrier', [{ key: 'pack:mail:mail_envoyer', access: 'ecriture' }]);
   const before = outbox.length;
   const run = await startRun('courrier', {
     trigger: 'manuel',
     task: 'Envoie',
+    files: cv,
     claudeCall: mailing({
       a: ['rh@entreprise.fr'],
       objet: 'Candidature',
       texte: 'Bonjour,\n\nVoici ma candidature.',
-      pieces_jointes: [{ document: 'cv.pdf' }, { nom: 'offres.csv', contenu: 'titre;ville\nDev;Rennes' }],
+      pieces_jointes: [{ fichier: 'CV.pdf' }, { fichier: 'docs/diplome.pdf' }, { nom: 'offres.csv', contenu: 'titre;ville\nDev;Rennes' }],
     }),
   }).done;
   assert.equal(run.status, 'termine', run.error ?? '');
@@ -115,21 +121,27 @@ test('envoi direct avec des pièces jointes : un document déposé et un fichier
     sent.attachments.map((a) => [a.filename, a.contentType, a.content.toString('utf8')]),
     [
       ['CV.pdf', 'application/pdf', '%PDF-1.4 faux pdf'],
+      ['diplome.pdf', 'application/pdf', '%PDF-1.4 diplome'],
       ['offres.csv', 'text/csv; charset=utf-8', 'titre;ville\nDev;Rennes'],
     ],
   );
   const listed = (await app.inject({ url: '/api/mail' })).json();
-  assert.deepEqual([listed.recent[0].to, listed.recent[0].attachments], [['rh@entreprise.fr'], ['CV.pdf', 'offres.csv']]);
+  assert.deepEqual([listed.recent[0].to, listed.recent[0].attachments], [['rh@entreprise.fr'], ['CV.pdf', 'diplome.pdf', 'offres.csv']]);
+  // L'exécution finie, ses fichiers sont effacés (le nom reste, pour l'historique).
+  const { filesOfRuns, runFileData } = await import('../src/core/run-files.ts');
+  const [file] = filesOfRuns([run.id]);
+  assert.deepEqual([file!.name, file!.origin, Boolean(file!.purged_at), runFileData(file!.id)], ['CV.pdf', 'depose', true, null]);
   assert.equal(listed.accounts[0].sentLastDay, 1);
 });
 
-test('erreurs claires : document inconnu, mot de passe refusé, limite par jour atteinte', async () => {
+test('erreurs claires : fichier inconnu, chemin hors du dossier partagé, mot de passe refusé, limite par jour atteinte', async () => {
   setAgentToolSettings('courrier', [{ key: 'pack:mail:mail_envoyer', access: 'ecriture' }]);
   const tryRun = async (input: Record<string, unknown>) => {
     let result = '';
     await startRun('courrier', {
       trigger: 'manuel',
       task: 'Envoie',
+      files: cv,
       claudeCall: async (params) => {
         if (params.messages.length > 1) result = JSON.stringify(params.messages.at(-1)!.content);
         return mailing(input)(params);
@@ -137,7 +149,12 @@ test('erreurs claires : document inconnu, mot de passe refusé, limite par jour 
     }).done;
     return result;
   };
-  assert.match(await tryRun({ a: ['x@y.fr'], objet: 'o', texte: 't', pieces_jointes: [{ document: 'lettre.pdf' }] }), /Document inconnu : lettre.pdf\. Documents déposés : CV.pdf/);
+  assert.match(
+    await tryRun({ a: ['x@y.fr'], objet: 'o', texte: 't', pieces_jointes: [{ fichier: 'lettre.pdf' }] }),
+    /Fichier inconnu : lettre.pdf\. Fichiers disponibles : CV.pdf\. Ni dans l’exécution, ni dans le dossier partagé de Hive\./,
+  );
+  assert.match(await tryRun({ a: ['x@y.fr'], objet: 'o', texte: 't', pieces_jointes: [{ fichier: '../hive.db' }] }), /Fichier inconnu : \.\.\/hive\.db/);
+  assert.equal(outbox.filter((m) => m.message.attachments.some((a) => a.filename === 'hive.db')).length, 0);
   failWith = Object.assign(new Error('Invalid login'), { code: 'EAUTH', responseCode: 535 });
   assert.match(await tryRun({ a: ['x@y.fr'], objet: 'o', texte: 't' }), /refuse l’identifiant ou le mot de passe de « Perso »\. Pour Gmail, il faut un mot de passe d’application/);
   failWith = null;
@@ -168,7 +185,7 @@ test('le vrai nodemailer (sans réseau) : en-têtes, copie cachée, réponse et 
       replyTo: 'reponse@exemple.fr',
       subject: 'Candidature développeur',
       text: 'Bonjour,\n\nCi-joint mon CV.',
-      attachments: [{ document: 'CV.pdf' }, { nom: 'notes.md', contenu: '# Notes' }],
+      attachments: [{ fichier: 'docs/diplome.pdf' }, { nom: 'notes.md', contenu: '# Notes' }],
     },
     null,
   );
@@ -184,12 +201,12 @@ test('le vrai nodemailer (sans réseau) : en-têtes, copie cachée, réponse et 
   // La copie cachée reçoit le mail (enveloppe). Son en-tête « Bcc » reste ici parce que le transport de test le garde
   // exprès (keepBcc) ; le transport SMTP, lui, ne le met pas dans le message envoyé.
   assert.deepEqual(envelope!.to.sort(), ['cache@exemple.fr', 'copie@entreprise.fr', 'rh@entreprise.fr']);
-  assert.match(mime, /Content-Type: application\/pdf; name=CV\.pdf[^]*Content-Disposition: attachment; filename=CV\.pdf/);
-  assert.match(mime, new RegExp(Buffer.from('%PDF-1.4 faux pdf').toString('base64')));
+  assert.match(mime, /Content-Type: application\/pdf; name=diplome\.pdf[^]*Content-Disposition: attachment; filename=diplome\.pdf/);
+  assert.match(mime, new RegExp(Buffer.from('%PDF-1.4 diplome').toString('base64')));
   assert.match(mime, /Content-Type: text\/markdown; charset=utf-8; name=notes\.md/);
 });
 
-test('un document ou un compte inconnu revient à l’agent avant toute demande d’accord', async () => {
+test('un fichier ou un compte inconnu revient à l’agent avant toute demande d’accord', async () => {
   setAgentToolSettings('courrier', [{ key: 'pack:mail:mail_envoyer', access: 'validation' }]);
   const before = listApprovals('en_attente').length;
   let result = '';
@@ -198,27 +215,37 @@ test('un document ou un compte inconnu revient à l’agent avant toute demande 
     task: 'Envoie',
     claudeCall: async (params) => {
       if (params.messages.length > 1) result = JSON.stringify(params.messages.at(-1)!.content);
-      return mailing({ a: ['x@y.fr'], objet: 'o', texte: 't', compte: 'Pro', pieces_jointes: [{ document: 'CV.pdf' }] })(params);
+      return mailing({ a: ['x@y.fr'], objet: 'o', texte: 't', compte: 'Pro', pieces_jointes: [{ fichier: 'CV.pdf' }] })(params);
     },
   }).done;
   assert.match(result, /Compte mail inconnu : Pro\. Comptes : Perso \(moi@exemple\.fr\)/);
   assert.equal(listApprovals('en_attente').length, before, 'aucune demande créée');
 });
 
-test('avec ton accord : rien ne part avant que tu acceptes ; en simulation, rien du tout', async () => {
+test('avec ton accord : rien ne part avant que tu acceptes, la pièce jointe attend ta décision ; en simulation, rien du tout', async () => {
   const { db } = await import('../src/core/db.ts');
   db().prepare('DELETE FROM mail_sent').run();
   setAgentToolSettings('courrier', [{ key: 'pack:mail:mail_envoyer', access: 'validation' }]);
   const before = outbox.length;
   await startRun('courrier', { trigger: 'manuel', task: 'Envoie', dryRun: true, claudeCall: mailing({ a: ['x@y.fr'], objet: 'Essai', texte: 't' }) }).done;
   assert.equal(listApprovals('en_attente').length, 0, 'en simulation : pas de demande');
-  await startRun('courrier', { trigger: 'manuel', task: 'Envoie', claudeCall: mailing({ a: ['x@y.fr'], objet: 'Bonjour', texte: 't', pieces_jointes: [{ document: 'CV.pdf' }] }) }).done;
+  const run = await startRun('courrier', {
+    trigger: 'manuel',
+    task: 'Envoie',
+    files: cv,
+    claudeCall: mailing({ a: ['x@y.fr'], objet: 'Bonjour', texte: 't', pieces_jointes: [{ fichier: 'CV.pdf' }] }),
+  }).done;
   assert.equal(outbox.length, before, 'rien n’est parti');
   const [approval] = listApprovals('en_attente');
   assert.equal(approval!.summary, 'Mail de Perso (moi@exemple.fr) à x@y.fr : « Bonjour », avec CV.pdf');
+  // L'exécution est finie, mais sa pièce jointe est gardée tant que la demande attend.
+  const { filesOfRuns } = await import('../src/core/run-files.ts');
+  assert.equal(filesOfRuns([run.id])[0]!.purged_at, null);
   await acceptApproval(approval!.id);
   assert.equal(outbox.length, before + 1);
   assert.equal(outbox.at(-1)!.message.subject, 'Bonjour');
+  assert.equal(outbox.at(-1)!.message.attachments[0]!.content.toString(), '%PDF-1.4 faux pdf');
+  assert.ok(filesOfRuns([run.id])[0]!.purged_at, 'effacée une fois décidée');
 });
 
 test('scénario : « attendre mes décisions » attend ton accord, puis la suite connaît ta décision', async () => {
@@ -271,4 +298,85 @@ test('scénario : « attendre mes décisions » attend ton accord, puis la suite
   setApprovalWait(12 * 3600_000);
   assert.deepEqual([late.status, late.error], ['erreur', 'L’étape 1 (Courrier) : Pas de décision à temps : 1 action(s) toujours dans « À valider ».']);
   assert.equal(listApprovals('en_attente').length, 1);
+});
+
+test('au lancement : la validation choisie remplace celle de l’agent ; le formulaire fixe ce qui peut partir', async () => {
+  const { db } = await import('../src/core/db.ts');
+  db().prepare('DELETE FROM mail_sent').run();
+  setAgentToolSettings('courrier', [{ key: 'pack:mail:mail_envoyer', access: 'validation' }]);
+  const before = outbox.length;
+  const pending = listApprovals('en_attente').length;
+  // « Envoyer directement » pour ce lancement : l'agent est réglé « avec ton accord », le mail part quand même.
+  const direct = await startRun('courrier', {
+    trigger: 'manuel',
+    task: 'Envoie',
+    accessOverrides: { mail_envoyer: 'ecriture' },
+    claudeCall: mailing({ a: ['x@y.fr'], objet: 'Direct', texte: 't' }),
+  }).done;
+  assert.equal(direct.status, 'termine', direct.error ?? '');
+  assert.deepEqual([outbox.length, listApprovals('en_attente').length], [before + 1, pending]);
+  // L'inverse : réglé « directement », « valider avant envoi » au lancement demande ton accord.
+  setAgentToolSettings('courrier', [{ key: 'pack:mail:mail_envoyer', access: 'ecriture' }]);
+  await startRun('courrier', { trigger: 'manuel', task: 'Envoie', accessOverrides: { mail_envoyer: 'validation' }, claudeCall: mailing({ a: ['x@y.fr'], objet: 'Accord', texte: 't' }) }).done;
+  assert.deepEqual([outbox.length, listApprovals('en_attente').length], [before + 1, pending + 1]);
+  rejectApproval(listApprovals('en_attente').at(-1)!.id);
+  // Jamais « lecture » : un niveau impossible pour l'outil est ignoré.
+  await startRun('courrier', { trigger: 'manuel', task: 'Envoie', accessOverrides: { mail_envoyer: 'lecture' }, claudeCall: mailing({ a: ['x@y.fr'], objet: 'Lecture', texte: 't' }) }).done;
+  assert.equal(outbox.at(-1)!.message.subject, 'Lecture', 'le réglage de l’agent (directement) s’applique');
+
+  // Le formulaire : destinataires (tous, et eux seuls), compte, objet, et en texte exact le texte. Tout écart revient à l'agent.
+  const lock = { account: 'Perso', to: ['rh@entreprise.fr', 'direction@entreprise.fr'], cc: ['moi@exemple.fr'], subject: 'Candidature', text: 'Bonjour,\nCi-joint.' };
+  const tryLocked = async (input: Record<string, unknown>) => {
+    let result = '';
+    await startRun('courrier', {
+      trigger: 'manuel',
+      task: 'Envoie',
+      mailLock: lock,
+      claudeCall: async (params) => {
+        if (params.messages.length > 1) result = JSON.stringify(params.messages.at(-1)!.content);
+        return mailing(input)(params);
+      },
+    }).done;
+    return result;
+  };
+  const ok = { a: ['RH@entreprise.fr', 'direction@entreprise.fr'], cc: ['moi@exemple.fr'], objet: 'Candidature', texte: 'Bonjour,\nCi-joint.', compte: 'perso' };
+  const recipients = /Hors du formulaire : les destinataires doivent être exactement ceux donnés\. À : rh@entreprise\.fr, direction@entreprise\.fr ; Copie : moi@exemple\.fr\./;
+  assert.match(await tryLocked({ ...ok, a: ['rh@entreprise.fr', 'espion@ailleurs.fr'] }), recipients);
+  assert.match(await tryLocked({ ...ok, a: ['rh@entreprise.fr'] }), recipients, 'un seul des deux');
+  assert.match(await tryLocked({ ...ok, a: ['rh@entreprise.fr'], cci: ['direction@entreprise.fr'] }), recipients, 'déplacé en copie cachée');
+  assert.match(await tryLocked({ ...ok, cc: [] }), recipients, 'la copie oubliée');
+  assert.match(await tryLocked({ ...ok, cci: ['espion@ailleurs.fr'] }), /pas de copie cachée/);
+  assert.match(await tryLocked({ ...ok, repondre_a: 'espion@ailleurs.fr' }), /pas d’adresse de réponse/);
+  assert.match(await tryLocked({ ...ok, compte: undefined }), /doit partir du compte « Perso »/);
+  assert.match(await tryLocked({ ...ok, objet: 'Autre' }), /l’objet doit être exactement « Candidature »/);
+  assert.match(
+    await tryLocked({ ...ok, texte: 'Bonjour,\nVoici mon CV.' }),
+    /le texte doit être exactement celui donné, sans rien changer \(à partir de .*Voici mon CV.*, il fallait .*Ci-joint/,
+  );
+  const count = outbox.length;
+  // Les espaces (insécables comprises) et les fins de ligne ne comptent pas.
+  await tryLocked({ ...ok, texte: 'Bonjour, \r\nCi-joint.\u00a0' });
+  assert.equal(outbox.length, count + 1);
+  assert.deepEqual([outbox.at(-1)!.message.to, outbox.at(-1)!.message.cc], [['RH@entreprise.fr', 'direction@entreprise.fr'], ['moi@exemple.fr']]);
+});
+
+test('scénario : la validation choisie pour une étape remplace celle de l’agent', async () => {
+  const { db } = await import('../src/core/db.ts');
+  db().prepare('DELETE FROM mail_sent').run();
+  setAgentToolSettings('courrier', [{ key: 'pack:mail:mail_envoyer', access: 'validation' }]);
+  const s = createScenario({
+    name: 'Direct',
+    goal: 'Envoyer sans attendre.',
+    steps: [{ id: 'e1', agent: 'courrier', task: 'Envoie', mailValidation: 'direct' }],
+    links: [],
+    maxCost: null,
+    enabled: false,
+    schedule: null,
+  });
+  assert.equal(s.steps[0]!.mailValidation, 'direct', 'gardée à l’enregistrement');
+  const before = outbox.length;
+  const pending = listApprovals('en_attente').length;
+  const run = await startScenario(s.id, { trigger: 'manuel', claudeCall: mailing({ a: ['x@y.fr'], objet: 'Étape directe', texte: 't' }) }).done;
+  assert.equal(run.status, 'termine', run.error ?? '');
+  assert.deepEqual([outbox.length, listApprovals('en_attente').length], [before + 1, pending]);
 });

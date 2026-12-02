@@ -1,0 +1,13 @@
+{
+  "name": "Courrier",
+  "description": "Écrit et envoie des mails depuis tes comptes : il rédige à partir d'une consigne ou envoie ton texte tel quel, et joint les fichiers qu'on lui donne (une lettre en PDF produite par une étape d'avant, un fichier du dossier partagé).",
+  "harness": "modele",
+  "task": "Envoie le mail demandé.",
+  "tools": [
+    { "key": "pack:mail:mail_envoyer", "access": "validation" },
+    { "key": "pack:mail:mail_comptes", "access": "lecture" },
+    { "key": "pack:fichiers-travail:fichiers_disponibles", "access": "lecture" },
+    { "key": "pack:fichiers-travail:fichier_lire", "access": "lecture" },
+    { "key": "pack:fichiers-travail:pdf_creer", "access": "lecture" }
+  ]
+}

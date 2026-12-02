@@ -46,8 +46,13 @@ before(async () => {
   await loadAgents();
 });
 
-test('premier démarrage : Hive et Carnet sont copiés dans les données, avec leur harnais', () => {
-  assert.deepEqual(fs.readdirSync(config.agentsDir).sort(), ['carnet', 'hive']);
+test('premier démarrage : Hive, Carnet et Courrier sont copiés dans les données, avec leur harnais et leurs outils', () => {
+  assert.deepEqual(fs.readdirSync(config.agentsDir).filter((n) => !n.startsWith('.')).sort(), ['carnet', 'courrier', 'hive']);
+  // Courrier arrive avec ses outils : l'envoi de mails, avec ton accord par défaut.
+  assert.deepEqual(
+    { ...getAgentToolSettings('courrier').find((t) => t.tool_key === 'pack:mail:mail_envoyer') },
+    { tool_key: 'pack:mail:mail_envoyer', access: 'validation' },
+  );
   assert.equal(getAgent('carnet')?.harness, 'modele');
   assert.equal(getAgent('hive')?.harness, 'chat');
   assert.equal(getReadyAgent('carnet').def.name, 'Carnet');
@@ -125,6 +130,17 @@ test('supprimer : ce qui était propre à l’agent part, ses exécutions resten
 
   // Un agent livré supprimé ne revient pas au démarrage suivant.
   assert.equal((await call('DELETE', '/api/agents/carnet')).status, 200);
+  assert.equal((await call('DELETE', '/api/agents/courrier')).status, 200);
+  await loadAgents();
+  assert.deepEqual(
+    listAgents().map((a) => a.id),
+    ['hive'],
+  );
+  // Une installation d'avant Courrier (pas de liste des agents livrés) : Courrier arrive, Carnet supprimé ne revient pas.
+  fs.rmSync(path.join(config.agentsDir, '.agents-livres.json'));
+  await loadAgents();
+  assert.deepEqual(listAgents().map((a) => a.id).sort(), ['courrier', 'hive']);
+  assert.equal((await call('DELETE', '/api/agents/courrier')).status, 200);
   await loadAgents();
   assert.deepEqual(
     listAgents().map((a) => a.id),

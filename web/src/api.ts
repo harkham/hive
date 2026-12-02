@@ -67,6 +67,8 @@ export interface ScenarioStep {
   forEach?: boolean;
   /** Ses actions « avec ton accord » : le scénario attend tes décisions avant de continuer. */
   waitApprovals?: boolean;
+  /** Ses mails pour cette étape : avec ton accord ou directement (absent : le réglage de l'agent). */
+  mailValidation?: 'avec_accord' | 'direct';
   position?: { x: number; y: number };
 }
 export interface ScenarioLink {
@@ -280,7 +282,13 @@ export const api = {
   checkWatch: (id: string) => request<WatchState>('POST', `/api/agents/${id}/watch/check`),
   previewSchedule: (expression: string) =>
     request<{ next: string[] } | { error: string }>('GET', `/api/schedule/preview?expression=${encodeURIComponent(expression)}`),
-  startRun: (id: string, task: string, dryRun: boolean) => request<{ runId: number }>('POST', `/api/agents/${id}/runs`, { task, dryRun }),
+  startRun: (id: string, task: string, dryRun: boolean, extra: LaunchExtra = {}) =>
+    request<{ runId: number }>('POST', `/api/agents/${id}/runs`, { task, dryRun, ...extra }),
+  runFiles: (runId: number) => request<RunFile[]>('GET', `/api/runs/${runId}/fichiers`),
+  scenarioRunFiles: (id: number) => request<Array<Omit<RunFile, 'received'> & { step: string | null }>>('GET', `/api/scenario-runs/${id}/fichiers`),
+  sharedFiles: () => request<SharedFile[]>('GET', '/api/fichiers'),
+  uploadSharedFile: (chemin: string, data: string) => request<SharedFile[]>('POST', '/api/fichiers', { chemin, data }),
+  deleteSharedFile: (chemin: string) => request<SharedFile[]>('DELETE', `/api/fichiers?chemin=${encodeURIComponent(chemin)}`),
   runs: (agent?: string, limit = 50) => request<Run[]>('GET', `/api/runs?limit=${limit}${agent ? `&agent=${agent}` : ''}`),
   run: (id: number, after = 0) => request<{ run: Run; events: RunEvent[] }>('GET', `/api/runs/${id}?after=${after}`),
   cancelRun: (id: number) => request<{ cancelled: boolean }>('POST', `/api/runs/${id}/cancel`),
@@ -428,9 +436,32 @@ export const toolsApi = {
   updateMailAccount: (id: number, account: MailAccountInput) => request<MailView>('PUT', `/api/mail/comptes/${id}`, account),
   deleteMailAccount: (id: number) => request<MailView>('DELETE', `/api/mail/comptes/${id}`),
   testMailAccount: (id: number, a?: string) => request<{ ok: boolean; message: string }>('POST', `/api/mail/comptes/${id}/test`, a ? { a } : {}),
-  uploadDocument: (name: string, mediaType: string, data: string) => request<MailView>('POST', '/api/mail/documents', { name, mediaType, data }),
-  deleteDocument: (id: number) => request<MailView>('DELETE', `/api/mail/documents/${id}`),
 };
+
+// ---- Fichiers (src/core/run-files.ts, src/core/shared-files.ts)
+/** Ce que le formulaire de Courrier ajoute à un lancement. */
+export interface LaunchExtra {
+  files?: Array<{ name: string; type: string; data: string }>;
+  mailValidation?: 'avec_accord' | 'direct';
+  mailLock?: { account?: string; to?: string[]; cc?: string[]; subject?: string; text?: string };
+}
+export interface RunFile {
+  id: number;
+  run_id: number;
+  name: string;
+  media_type: string;
+  size: number;
+  origin: 'produit' | 'depose';
+  created_at: string;
+  purged_at: string | null;
+  /** Reçu d'une étape d'avant (scénario). */
+  received: boolean;
+}
+export interface SharedFile {
+  path: string;
+  size: number;
+  modified: string;
+}
 
 // ---- Mail (src/core/mail.ts)
 export interface MailAccount {
@@ -458,16 +489,8 @@ export interface MailAccountInput {
   password?: string;
   dailyLimit: number;
 }
-export interface MailDocument {
-  id: number;
-  name: string;
-  media_type: string;
-  size: number;
-  created_at: string;
-}
 export interface MailView {
   accounts: MailAccount[];
-  documents: MailDocument[];
   recent: Array<{ id: number; account: string; to: string[]; subject: string; attachments: string[]; sent_at: string; run_id: number | null }>;
 }
 

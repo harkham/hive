@@ -45,6 +45,21 @@ export interface ToolContext {
    * une tâche confiée : là, l'agent pose sa question dans sa réponse, sans bloquer la conversation.
    */
   askUser?(question: string, choices: string[]): Promise<string | null>;
+  /**
+   * Ce que l'envoi de mails accepte pour cette exécution (formulaire de Courrier) : le compte, les destinataires (À et
+   * Copie, exactement), l'objet donné et, en « texte exact », le texte. L'outil refuse ce qui en diffère, même si
+   * l'agent le demande.
+   */
+  mailLock?: MailLock;
+}
+
+export interface MailLock {
+  account?: string;
+  /** Les destinataires : tous, et eux seuls (ni copie cachée, ni adresse de réponse). */
+  to?: string[];
+  cc?: string[];
+  subject?: string;
+  text?: string;
 }
 
 export interface ToolDef<S extends z.ZodObject = z.ZodObject> {

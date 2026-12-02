@@ -330,6 +330,30 @@ const migrations: string[] = [
     created_at TEXT NOT NULL
   );
   `,
+  `
+  -- Les fichiers d'une exécution : produits par l'agent (fichier_ecrire, pdf_creer) ou déposés au lancement. Éphémères :
+  -- leur contenu est effacé à la fin (data NULL, purged_at), sauf tant qu'une demande d'accord en attente en a besoin.
+  -- Dans un scénario, leur nom est unique pour toute l'exécution du scénario (« lettre (2).pdf »).
+  CREATE TABLE run_files (
+    id         INTEGER PRIMARY KEY,
+    run_id     INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    origin     TEXT NOT NULL,                 -- produit | depose
+    data       BLOB,
+    created_at TEXT NOT NULL,
+    purged_at  TEXT
+  );
+  CREATE INDEX run_files_run ON run_files(run_id);
+  -- Ce qu'une exécution peut voir, fixé à son lancement : ses fichiers, et ceux des étapes en amont dans un scénario.
+  -- Gardé en base pour qu'une demande d'accord décidée plus tard (scénario fini, serveur redémarré) retrouve ses fichiers.
+  CREATE TABLE run_file_access (
+    run_id  INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    file_id INTEGER NOT NULL REFERENCES run_files(id) ON DELETE CASCADE,
+    PRIMARY KEY (run_id, file_id)
+  );
+  `,
 ];
 
 let database: DatabaseSync | undefined;

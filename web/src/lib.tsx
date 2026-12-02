@@ -292,3 +292,38 @@ export function SettingRow({
     </div>
   );
 }
+
+// ---- Fichiers joints (chat, formulaire de Courrier)
+export function base64Of(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    // « data:<type>;base64,<données> » : on garde les données.
+    reader.onload = () => resolve(String(reader.result).split(',', 2)[1] ?? '');
+    reader.onerror = () => reject(reader.error ?? new Error(`Lecture impossible : ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
+
+export function fileSize(bytes: number): string {
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} Ko` : `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} Mo`;
+}
+
+/** Des fichiers joints : envoyés (sous ton message) ou à envoyer (au-dessus de la zone de saisie, avec onRemove). */
+export function FileChips({ files, onRemove }: { files: Array<{ name: string; size: number }>; onRemove?: (index: number) => void }) {
+  return (
+    <ul className="chat-files">
+      {files.map((file, i) => (
+        <li key={`${file.name}-${i}`}>
+          <Icon name="clip" size={14} />
+          <span className="chat-file-name">{file.name}</span>
+          <span className="chat-file-size">{fileSize(file.size)}</span>
+          {onRemove && (
+            <button className="ghost" onClick={() => onRemove(i)} aria-label={`Retirer ${file.name}`} title="Retirer">
+              ×
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
