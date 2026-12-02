@@ -127,12 +127,12 @@ export async function sendPush(topic: PushTopic | null, message: PushMessage, on
     } catch (error) {
       failed++;
       const status = (error as { statusCode?: number }).statusCode;
+      const text = error instanceof Error ? error.message : String(error);
+      // Dans les journaux aussi : last_error est effacé au prochain envoi réussi.
+      console.error(`[notifications] « ${message.title} » non remise à ${row.label} : ${`${status ?? ''} ${text}`.trim()}`);
       // 404 ou 410 : l'abonnement n'existe plus (notifications coupées, appli désinstallée).
       if (status === 404 || status === 410) deleteDevice(row.id);
-      else {
-        const text = error instanceof Error ? error.message : String(error);
-        db().prepare('UPDATE push_devices SET last_error = ? WHERE id = ?').run(`${status ?? ''} ${text}`.trim(), row.id);
-      }
+      else db().prepare('UPDATE push_devices SET last_error = ? WHERE id = ?').run(`${status ?? ''} ${text}`.trim(), row.id);
     }
   }
   return { sent, failed };

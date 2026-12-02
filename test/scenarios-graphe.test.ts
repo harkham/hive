@@ -583,6 +583,64 @@ test('l’étape qui donne la liste peut choisir « Rien de nouveau » sans list
   assert.equal((await done).state!.steps.b!.status, 'attente');
 });
 
+test('après « Demander », la suite reçoit aussi le résultat jugé ; la question le montre, notification comprise', async () => {
+  const pushes: string[] = [];
+  setPushSender(async (_subscription, payload) => {
+    pushes.push(payload);
+  });
+  const s = scenario(
+    [
+      ['a', 'lettre', 'Écris'],
+      ['q', '?', 'On l’envoie ?'],
+      ['b', 'envoi', 'Envoie'],
+    ],
+    [link('a', 'q'), link('q', 'b', 'choix', { choice: 'Oui' })],
+  );
+  const seen: ClaudeParams[] = [];
+  const { done } = startScenario(s.id, {
+    trigger: 'manuel',
+    claudeCall: async (params) => {
+      seen.push(params);
+      return reply(seen.length === 1 ? 'La lettre pour la course du Vercors.' : 'Envoyée.');
+    },
+  });
+  await until(() => listQuestions('en_attente').length === 1);
+  const question = listQuestions('en_attente')[0]!;
+  assert.equal(question.context, 'La lettre pour la course du Vercors.');
+  assert.match((JSON.parse(pushes.at(-1)!) as { body: string }).body, /course du Vercors[^]*On l’envoie \?/);
+  answerQuestion(question.id, 'Oui');
+  const run = await done;
+  setPushSender(async () => {});
+  assert.equal(run.status, 'termine', run.error ?? '');
+  assert.match(firstText(seen.at(-1)!), /résultat de l’étape 1 \(Lettre\)[^]*course du Vercors[^]*Réponse de l’utilisateur : Oui/);
+});
+
+test('un retour depuis « Demander » apporte aussi ce que la question jugeait, avec ta réponse', async () => {
+  const s = scenario(
+    [
+      ['a', 'lettre', 'Écris'],
+      ['q', '?', 'Ça te va ?'],
+      ['b', 'envoi', 'Envoie'],
+    ],
+    [link('a', 'q'), link('q', 'b', 'choix', { choice: 'Oui' }), link('q', 'a', 'termine', { max: 1 })],
+  );
+  const seen: ClaudeParams[] = [];
+  const { done } = startScenario(s.id, {
+    trigger: 'manuel',
+    claudeCall: async (params) => {
+      seen.push(params);
+      return reply(seen.length === 1 ? 'Version 1 : la course du Vercors, secours : le trail de Chartreuse.' : 'Version 2.');
+    },
+  });
+  await until(() => listQuestions('en_attente').length === 1);
+  answerQuestion(listQuestions('en_attente')[0]!.id, 'Prends plutôt la course de secours');
+  await until(() => seen.length === 2 && listQuestions('en_attente').length === 1);
+  answerQuestion(listQuestions('en_attente')[0]!.id, 'Oui');
+  const run = await done;
+  assert.equal(run.status, 'termine', run.error ?? '');
+  assert.match(firstText(seen[1]!), /Version 1 : la course du Vercors[^]*Prends plutôt la course de secours/);
+});
+
 test('ta réponse à « Demander » arrive à la suite comme une consigne ; une boucle intérieure repart à zéro à chaque tour', async () => {
   const s = scenario(
     [

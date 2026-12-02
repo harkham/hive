@@ -212,6 +212,8 @@ export interface Question {
   /** Une question d'une étape « Demander » : son exécution de scénario, et le nom du scénario. */
   scenario_run_id: number | null;
   scenario_name: string | null;
+  /** Pour une étape « Demander » : le résultat de l'étape qu'elle juge. */
+  context: string | null;
   question: string;
   choices: string[];
   answer: string | null;

@@ -82,8 +82,11 @@ export interface StepState {
   questionId: number | null;
   /** L'exécution à laquelle se rattache une question posée juste après (la dernière de l'étape). */
   attachRunId: number | null;
-  /** Relancée par un retour : d'où, à quel tour, et ce que l'étape de départ a rendu. */
-  back: { from: string; turn: number; max: number; result: string | null } | null;
+  /**
+   * Relancée par un retour : d'où, à quel tour, et ce que l'étape de départ a rendu (pour un retour depuis « Demander »,
+   * aussi ce que la question jugeait : ces étapes sont remises à zéro avec la boucle).
+   */
+  back: { from: string; turn: number; max: number; result: string | null; judged?: Array<{ from: string; result: string | null }> } | null;
 }
 
 export interface TraceEntry {
@@ -563,16 +566,23 @@ export function startScenario(scenarioId: number, options: StartScenarioOptions)
   const inputsOf = (step: ScenarioStep): Input[] => {
     const inputs: Input[] = (graph.incoming.get(step.id) ?? [])
       .filter((link) => isTaken(graph, link, outcomeOf(link.from)))
-      .map((link) => {
+      .flatMap((link) => {
+        const from = graph.byId.get(link.from)!;
         const source = states[link.from]!;
-        return {
-          ...kindOf(graph.byId.get(link.from)!),
+        const own: Input = {
+          ...kindOf(from),
           result: source.result,
           ...(source.status === 'erreur' ? { failed: source.message ?? '' } : {}),
         };
+        // Après « Demander », la suite reçoit aussi ce que la question jugeait, pas seulement ta réponse (comme les
+        // fichiers, qui passent de proche en proche).
+        return (from.kind ?? 'agent') === 'demander' ? [...inputsOf(from).filter((input) => !input.back), own] : [own];
       });
     const back = states[step.id]!.back;
-    if (back) inputs.push({ ...kindOf(graph.byId.get(back.from)!), result: back.result, back: { turn: back.turn, max: back.max } });
+    if (back) {
+      for (const judged of back.judged ?? []) inputs.push({ ...kindOf(graph.byId.get(judged.from)!), result: judged.result });
+      inputs.push({ ...kindOf(graph.byId.get(back.from)!), result: back.result, back: { turn: back.turn, max: back.max } });
+    }
     // Une étape atteinte par deux liens de la même étape ne reçoit son résultat qu'une fois.
     return inputs.filter((input, i) => input.back || inputs.findIndex((other) => !other.back && other.step.id === input.step.id) === i);
   };
@@ -738,6 +748,9 @@ export function startScenario(scenarioId: number, options: StartScenarioOptions)
         signal: controller.signal,
         scenarioRunId: id,
         title: `Scénario « ${run.name} » : ta réponse`,
+        // Le début de ce qu'elle juge, puis la question : de quoi savoir quoi répondre sans ouvrir Hive (sur un téléphone,
+        // seules les premières lignes se voient).
+        body: previous.result ? `${excerpt(previous.result, 200)}\n${step.task}` : undefined,
         url: `#/scenario-runs/${id}`,
         onAsked: (questionId) => {
           state.questionId = questionId;
@@ -835,6 +848,9 @@ export function startScenario(scenarioId: number, options: StartScenarioOptions)
       }
       loopCount.set(link, turn);
       const result = state.result ?? state.message;
+      // Avant la remise à zéro du corps de la boucle : ce que la question jugeait, pour l'étape relancée.
+      const judged =
+        (step.kind ?? 'agent') === 'demander' ? inputsOf(step).filter((input) => !input.back).map((input) => ({ from: input.step.id, result: input.result })) : [];
       const body = loopBody(graph, link);
       // Une boucle intérieure repart à zéro à chaque tour de celle qui la contient.
       for (const inner of graph.back) if (inner !== link && body.has(inner.from) && body.has(inner.to)) loopCount.delete(inner);
@@ -846,7 +862,7 @@ export function startScenario(scenarioId: number, options: StartScenarioOptions)
           states[other.id] = { ...emptyState(), runIds: old.runIds, attachRunId: old.attachRunId };
         }
       }
-      states[target.id]!.back = { from: step.id, turn, max, result };
+      states[target.id]!.back = { from: step.id, turn, max, result, ...(judged.length > 0 ? { judged } : {}) };
       log(step, `Retour à ${label(target)} (tour ${turn} sur ${max})`);
       return;
     }

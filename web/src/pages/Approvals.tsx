@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { api, type Approval, type Question } from '../api';
 import { ago, dateTime, EmptyState, ErrorBox, Fold, Json, useData } from '../lib';
+import { Markdown } from '../markdown';
 
 /**
  * Le résultat d'une action en quelques mots : le JSON brut d'un outil (« [{"items":[{"id":… ») devient « 10 éléments »,
@@ -127,6 +128,11 @@ export function QuestionCard({ question, agentName, onAnswered }: { question: Qu
           <a href={`#/runs/${question.run_id}`}>Voir l’exécution {question.run_id}</a>
         )}
       </header>
+      {question.context && (
+        <div className="step-result">
+          <Markdown text={question.context} />
+        </div>
+      )}
       <p className="approval-summary">{question.question}</p>
       {question.choices.length > 0 && (
         <div className="row">

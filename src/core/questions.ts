@@ -14,6 +14,8 @@ export interface Question {
   scenario_run_id: number | null;
   /** Le nom de ce scénario (lu avec la question). */
   scenario_name: string | null;
+  /** Pour une étape « Demander » : le résultat de l'étape qu'elle juge (run_id), à lire avant de répondre. */
+  context: string | null;
   question: string;
   choices: string[];
   answer: string | null;
@@ -51,6 +53,8 @@ export function askUser(input: {
   title?: string;
   /** Où mène la notification (« À valider » par défaut). */
   url?: string;
+  /** Le texte de la notification (la question par défaut). */
+  body?: string;
   /** Appelé dès que la question est posée, avec son numéro. */
   onAsked?: (id: number) => void;
 }): Promise<string | null> {
@@ -60,7 +64,7 @@ export function askUser(input: {
   const id = Number(lastInsertRowid);
   recordEvent(input.runId, 'question', `Question n°${id} : ${input.question}`, { questionId: id, choices: input.choices });
   const name = getAgent(input.agentId)?.def?.name ?? input.agentId;
-  notify('validation', { title: input.title ?? `${name} te pose une question`, body: input.question, url: input.url ?? '#/validations', tag: `question-${id}` });
+  notify('validation', { title: input.title ?? `${name} te pose une question`, body: input.body ?? input.question, url: input.url ?? '#/validations', tag: `question-${id}` });
   input.onAsked?.(id);
 
   return new Promise((resolve, reject) => {
@@ -103,8 +107,9 @@ export function answerQuestion(id: number, answer: string): Question {
   return getQuestion(id)!;
 }
 
-// Avec le nom du scénario, pour une question d'une étape « Demander ».
-const SELECT = 'SELECT q.*, sr.name AS scenario_name FROM questions q LEFT JOIN scenario_runs sr ON sr.id = q.scenario_run_id';
+// Avec, pour une question d'une étape « Demander », le nom du scénario et le résultat jugé.
+const SELECT = `SELECT q.*, sr.name AS scenario_name, CASE WHEN q.scenario_run_id IS NOT NULL THEN r.result END AS context
+  FROM questions q LEFT JOIN scenario_runs sr ON sr.id = q.scenario_run_id LEFT JOIN runs r ON r.id = q.run_id`;
 
 export function getQuestion(id: number): Question | undefined {
   const row = db().prepare(`${SELECT} WHERE q.id = ?`).get(id) as Record<string, unknown> | undefined;
