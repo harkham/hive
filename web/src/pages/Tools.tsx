@@ -14,6 +14,7 @@ import {
 } from '../api';
 import { AccessBadge, ago, dateTime, EmptyState, ErrorBox, Fold, go, Icon, useData } from '../lib';
 import { MailSetup } from './MailSetup';
+import { GoogleClientForm } from './GoogleClient';
 
 const TABS = [
   ['installes', 'Installés'],
@@ -27,11 +28,13 @@ export function ToolsPage({ param, message }: { param?: string; message?: string
   const notice =
     param === 'google-ok'
       ? { ok: true, text: 'Google Drive est connecté.' }
-      : param === 'mcp-ok'
-        ? { ok: true, text: 'Le serveur MCP est connecté (OAuth).' }
-        : param === 'google-erreur' || param === 'mcp-erreur'
-          ? { ok: false, text: message ?? 'Échec de la connexion.' }
-          : null;
+      : param === 'mail-ok'
+        ? { ok: true, text: message ?? 'Compte Google ajouté.' }
+        : param === 'mcp-ok'
+          ? { ok: true, text: 'Le serveur MCP est connecté (OAuth).' }
+          : param === 'google-erreur' || param === 'mcp-erreur'
+            ? { ok: false, text: message ?? 'Échec de la connexion.' }
+            : null;
 
   return (
     <>
@@ -209,26 +212,8 @@ function SourceRow({ source, onChange }: { source: ToolSource; onChange: () => v
 
 function GoogleSetup({ onChange }: { onChange: () => void }) {
   const { data: status, reload } = useData(toolsApi.google, []);
-  const [clientId, setClientId] = useState('');
-  const [clientSecret, setClientSecret] = useState('');
   const [editing, setEditing] = useState(false);
-  const [error, setError] = useState<string>();
-  const [copied, setCopied] = useState(false);
   if (!status) return null;
-
-  async function saveClient() {
-    try {
-      await toolsApi.saveGoogleClient(clientId, clientSecret);
-      setEditing(false);
-      setClientId('');
-      setClientSecret('');
-      setError(undefined);
-      reload();
-      onChange();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }
 
   if (status.connected) {
     return (
@@ -262,39 +247,20 @@ function GoogleSetup({ onChange }: { onChange: () => void }) {
   return (
     <div className="setup">
       {(!status.configured || editing) && (
-        <>
-          <ol className="steps">
-            <li>
+        <GoogleClientForm
+          redirectUri={status.redirectUri}
+          enableApi={
+            <>
               Dans la <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com">console Google Cloud</a>, active l’API
               Google Drive pour un projet (crée-le si besoin).
-            </li>
-            <li>Écran de consentement OAuth : type « Externe », et ajoute ton adresse Gmail comme utilisateur test.</li>
-            <li>
-              Identifiants → Créer un ID client OAuth → Application Web, avec cette URI de redirection autorisée :
-              <span className="copy-line">
-                <code>{status.redirectUri}</code>
-                <button
-                  className="ghost"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(status.redirectUri);
-                    setCopied(true);
-                  }}
-                >
-                  {copied ? 'Copiée' : 'Copier'}
-                </button>
-              </span>
-            </li>
-            <li>Colle ici l’ID client et le code secret obtenus. Ils sont rangés dans le coffre.</li>
-          </ol>
-          <div className="row">
-            <input placeholder="ID client" value={clientId} onChange={(e) => setClientId(e.target.value)} />
-            <input placeholder="Code secret du client" type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} />
-            <button onClick={saveClient} disabled={!clientId || !clientSecret}>
-              Enregistrer
-            </button>
-          </div>
-          <ErrorBox message={error} />
-        </>
+            </>
+          }
+          onSaved={() => {
+            setEditing(false);
+            reload();
+            onChange();
+          }}
+        />
       )}
       {status.configured && !editing && (
         <div className="row">

@@ -42,7 +42,7 @@ test('chaque route hors de la liste ouverte demande une session', async () => {
   // La liste ouverte elle-même est figée ici : l'élargir doit être une décision, pas un oubli.
   assert.deepEqual(
     [...OPEN_ROUTES].sort(),
-    ['/*', '/api/auth/connexion', '/api/auth/etat', '/api/auth/premiere-connexion', '/healthz', '/hooks/:agentId'],
+    ['/*', '/api/auth/connexion', '/api/auth/etat', '/api/auth/premiere-connexion', '/confidentialite', '/healthz', '/hooks/:agentId'],
   );
   // L'arbre des routes (« ├── /api/agents (GET) » puis « │   └── /:id (PUT) ») : chaque niveau complète le chemin.
   const routes: Array<{ url: string; method: string }> = [];
@@ -74,6 +74,10 @@ test('sans session : l’interface, /healthz, l’état de la connexion et l’a
   assert.equal((await app.inject({ url: '/api/inconnue' })).statusCode, 404);
   assert.equal((await app.inject({ method: 'POST', url: '/hooks/carnet', payload: 'x' })).json().error, 'Clé absente ou invalide.');
   assert.deepEqual((await app.inject({ url: '/api/auth/etat' })).json(), { connecte: false, motDePasseDefini: false });
+  // Les règles de confidentialité : publiques (Google les lit), avec la phrase sur l'utilisation limitée qu'il exige.
+  const privacy = await app.inject({ url: '/confidentialite' });
+  assert.deepEqual([privacy.statusCode, privacy.headers['content-type']], [200, 'text/html; charset=utf-8']);
+  assert.match(privacy.body, /y compris les exigences d’utilisation limitée/);
 });
 
 test('premier mot de passe : seulement avec le code des journaux ; le cookie de session est protégé', async () => {

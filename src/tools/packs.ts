@@ -52,7 +52,7 @@ export const packs: Pack[] = [
     id: 'mail',
     name: 'Mail',
     description:
-      'Envoyer des mails depuis tes comptes (SMTP), avec des pièces jointes : un fichier de l’exécution (une lettre en PDF), du dossier partagé, ou écrit sur le moment. Avec ton accord par défaut.',
+      'Envoyer des mails depuis tes comptes (Google ou SMTP), avec des pièces jointes : un fichier de l’exécution (une lettre en PDF), du dossier partagé, ou écrit sur le moment. Avec ton accord par défaut.',
     tools: mailTools,
     status: () => {
       const accounts = listMailAccounts().length;

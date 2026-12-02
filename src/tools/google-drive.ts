@@ -14,6 +14,9 @@ const SCOPES = [
   'openid',
   'email',
 ];
+/** L'envoi de mails (Outils → Mail) : envoyer seulement ; Hive ne peut ni lire ni supprimer de mails. */
+export const GMAIL_SEND = 'https://www.googleapis.com/auth/gmail.send';
+const MAIL_SCOPES = [GMAIL_SEND, 'openid', 'email'];
 const KEYS = {
   clientId: 'google.client_id',
   clientSecret: 'google.client_secret',
@@ -86,59 +89,108 @@ export function saveGoogleClient(clientId: string, clientSecret: string): void {
   setSecret(KEYS.clientSecret, clientSecret.trim());
 }
 
-// ---- OAuth : état anti-falsification gardé quelques minutes en mémoire
-const pendingStates = new Map<string, number>();
+// ---- OAuth : état anti-falsification gardé quelques minutes en mémoire, avec ce que la connexion autorise.
+// Drive et l'envoi de mails partagent le client OAuth et l'adresse de retour ; chaque compte mail a sa propre
+// autorisation, limitée à l'envoi, et un retour « mail » ne touche jamais à la connexion de Drive.
+type Purpose = 'drive' | 'mail';
+const pendingStates = new Map<string, { expires: number; purpose: Purpose }>();
 
-export function authorizationUrl(): string {
+/** loginHint : l'adresse à proposer chez Google (« Reconnecter » un compte mail). */
+export function authorizationUrl(purpose: Purpose = 'drive', loginHint?: string): string {
   const clientId = getSecret(KEYS.clientId);
-  if (!clientId) throw new Error('Enregistre d’abord l’identifiant OAuth Google.');
+  if (!clientId) throw new Error('Enregistre d’abord l’identifiant OAuth Google (Outils → Google Drive).');
   const state = crypto.randomBytes(16).toString('hex');
-  pendingStates.set(state, Date.now() + 10 * 60_000);
+  pendingStates.set(state, { expires: Date.now() + 10 * 60_000, purpose });
   const params = new URLSearchParams({
     client_id: clientId,
     redirect_uri: redirectUri(),
     response_type: 'code',
-    scope: SCOPES.join(' '),
+    scope: (purpose === 'mail' ? MAIL_SCOPES : SCOPES).join(' '),
     access_type: 'offline',
-    prompt: 'consent', // pour recevoir un refresh_token à chaque connexion
-    include_granted_scopes: 'true',
     state,
+    // Pour recevoir un refresh_token à chaque connexion. Pour le mail, choisir l'adresse (on peut en ajouter plusieurs),
+    // et sans les droits déjà accordés à Drive : le jeton d'un compte mail ne sait qu'envoyer.
+    ...(purpose === 'mail' ? { prompt: 'consent select_account' } : { prompt: 'consent', include_granted_scopes: 'true' }),
+    ...(loginHint ? { login_hint: loginHint } : {}),
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
 }
 
-export async function handleCallback(code: string, state: string): Promise<void> {
-  const expires = pendingStates.get(state);
-  pendingStates.delete(state);
-  if (!expires || expires < Date.now()) throw new Error('Demande de connexion expirée ou inconnue : recommence.');
-  const tokens = await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri() });
-  if (!tokens.refresh_token) throw new Error('Google n’a pas renvoyé de jeton de renouvellement : recommence la connexion.');
-  setSecret(KEYS.refreshToken, tokens.refresh_token);
-  cachedToken = { value: tokens.access_token, expiresAt: Date.now() + (tokens.expires_in - 60) * 1000 };
-  const me = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
-    headers: { authorization: `Bearer ${tokens.access_token}` },
-  });
-  if (me.ok) setSecret(KEYS.account, String(((await me.json()) as { email?: string }).email ?? ''));
+/** Une autorisation d'envoi de mails : l'adresse du compte Google et son jeton de renouvellement. */
+export interface MailGrant {
+  purpose: 'mail';
+  email: string;
+  refreshToken: string;
 }
 
-export async function disconnectGoogle(): Promise<void> {
-  const refresh = getSecret(KEYS.refreshToken);
-  if (refresh) {
-    await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(refresh)}`, { method: 'POST' }).catch(() => undefined);
+export async function handleCallback(code: string, state: string): Promise<{ purpose: 'drive' } | MailGrant> {
+  const pending = pendingStates.get(state);
+  pendingStates.delete(state);
+  if (!pending || pending.expires < Date.now()) throw new Error('Demande de connexion expirée ou inconnue : recommence.');
+  const tokens = await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri() });
+  if (!tokens.refresh_token) throw new Error('Google n’a pas renvoyé de jeton de renouvellement : recommence la connexion.');
+  if (pending.purpose === 'mail') {
+    // L'écran de Google permet de décocher l'envoi : sans lui, le compte ne servirait à rien.
+    if (!(tokens.scope ?? '').split(' ').includes(GMAIL_SEND)) {
+      throw new Error('Google n’a pas accordé l’envoi de mails : recommence, en cochant « Envoyer des e-mails en votre nom ».');
+    }
+    const email = await userEmail(tokens.access_token);
+    if (!email) throw new Error('Google n’a pas donné l’adresse du compte : recommence la connexion.');
+    return { purpose: 'mail', email, refreshToken: tokens.refresh_token };
   }
+  setSecret(KEYS.refreshToken, tokens.refresh_token);
+  cachedToken = { value: tokens.access_token, expiresAt: Date.now() + (tokens.expires_in - 60) * 1000 };
+  const email = await userEmail(tokens.access_token);
+  if (email) setSecret(KEYS.account, email);
+  return { purpose: 'drive' };
+}
+
+/** L'adresse du compte Google qui vient d'autoriser Hive (null si Google ne la donne pas). */
+async function userEmail(accessToken: string): Promise<string | null> {
+  const me = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { authorization: `Bearer ${accessToken}` } });
+  return me.ok ? (((await me.json()) as { email?: string }).email ?? null) : null;
+}
+
+/** Retire l'autorisation chez Google (au mieux : une erreur réseau n'empêche pas de déconnecter). */
+export async function revokeGoogleToken(token: string): Promise<void> {
+  await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(token)}`, { method: 'POST' }).catch(() => undefined);
+}
+
+/**
+ * Déconnecte Drive. revoke: false quand un compte mail utilise la même adresse Google : retirer l'autorisation chez
+ * Google pourrait aussi couper l'envoi de ce compte (Google ne dit pas clairement si la révocation vaut pour tout).
+ */
+export async function disconnectGoogle({ revoke = true }: { revoke?: boolean } = {}): Promise<void> {
+  const refresh = getSecret(KEYS.refreshToken);
+  if (refresh && revoke) await revokeGoogleToken(refresh);
   deleteSecret(KEYS.refreshToken);
   deleteSecret(KEYS.account);
   cachedToken = undefined;
 }
 
+/** Un jeton d'accès à partir d'un jeton de renouvellement (les comptes mail Google). */
+export async function googleAccessToken(refreshToken: string): Promise<{ value: string; expiresAt: number }> {
+  const tokens = await tokenRequest({ grant_type: 'refresh_token', refresh_token: refreshToken });
+  return { value: tokens.access_token, expiresAt: Date.now() + (tokens.expires_in - 60) * 1000 };
+}
+
 async function tokenRequest(params: Record<string, string>) {
   const response = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
+    signal: AbortSignal.timeout(30_000),
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: getSecret(KEYS.clientId) ?? '', client_secret: getSecret(KEYS.clientSecret) ?? '', ...params }),
   });
-  const data = (await response.json()) as { access_token: string; expires_in: number; refresh_token?: string; error?: string; error_description?: string };
-  if (!response.ok) throw new Error(`Google OAuth : ${data.error_description ?? data.error ?? response.status}`);
+  const data = (await response.json()) as {
+    access_token: string;
+    expires_in: number;
+    refresh_token?: string;
+    scope?: string;
+    error?: string;
+    error_description?: string;
+  };
+  // code : invalid_grant quand l'accès a été retiré ou a expiré (reconnecter).
+  if (!response.ok) throw Object.assign(new Error(`Google OAuth : ${data.error_description ?? data.error ?? response.status}`), { code: data.error });
   return data;
 }
 

@@ -434,6 +434,8 @@ export const toolsApi = {
   mail: () => request<MailView>('GET', '/api/mail'),
   createMailAccount: (account: MailAccountInput) => request<MailView>('POST', '/api/mail/comptes', account),
   updateMailAccount: (id: number, account: MailAccountInput) => request<MailView>('PUT', `/api/mail/comptes/${id}`, account),
+  updateGoogleMailAccount: (id: number, account: { label: string; fromName: string | null; dailyLimit: number }) =>
+    request<MailView>('PUT', `/api/mail/comptes/${id}`, account),
   deleteMailAccount: (id: number) => request<MailView>('DELETE', `/api/mail/comptes/${id}`),
   testMailAccount: (id: number, a?: string) => request<{ ok: boolean; message: string }>('POST', `/api/mail/comptes/${id}/test`, a ? { a } : {}),
 };
@@ -474,6 +476,9 @@ export interface MailAccount {
   security: 'ssl' | 'starttls';
   username: string;
   daily_limit: number;
+  /** smtp, ou google (connecté par OAuth : ni serveur ni mot de passe). */
+  provider: 'smtp' | 'google';
+  /** Il peut envoyer : son mot de passe, ou pour Google son jeton, est enregistré. */
   hasPassword: boolean;
   sentLastDay: number;
 }
@@ -491,6 +496,10 @@ export interface MailAccountInput {
 }
 export interface MailView {
   accounts: MailAccount[];
+  /** Le client OAuth Google est enregistré (Outils → Google Drive) : on peut ajouter un compte Google. */
+  googleReady: boolean;
+  /** Une remarque après une action (ex. une autorisation Google laissée en place). */
+  notice?: string;
   recent: Array<{ id: number; account: string; to: string[]; subject: string; attachments: string[]; sent_at: string; run_id: number | null }>;
 }
 

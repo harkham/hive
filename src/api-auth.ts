@@ -1,5 +1,6 @@
 // La connexion devant toutes les routes de Hive. Par défaut, chaque route demande une session : seules passent la page
-// de connexion, les fichiers de l'interface, /healthz (sondes du cluster) et POST /hooks/<agent> (qui a sa clé d'API).
+// de connexion, les fichiers de l'interface, /healthz (sondes du cluster), POST /hooks/<agent> (qui a sa clé d'API) et
+// /confidentialite (les règles de confidentialité, que Google demande pour publier l'application OAuth).
 // Une route ajoutée plus tard est donc protégée d'office (test/connexion.test.ts le vérifie route par route).
 //
 // Le cookie : HttpOnly, SameSite=Lax (les retours de connexion Google et MCP arrivent d'un autre site), Secure si
@@ -27,7 +28,15 @@ import {
 
 const COOKIE = 'hive_session';
 /** Les seules routes ouvertes sans session ('/*' : les fichiers de l'interface, servis par @fastify/static). */
-export const OPEN_ROUTES = new Set(['/healthz', '/hooks/:agentId', '/api/auth/etat', '/api/auth/connexion', '/api/auth/premiere-connexion', '/*']);
+export const OPEN_ROUTES = new Set([
+  '/healthz',
+  '/hooks/:agentId',
+  '/api/auth/etat',
+  '/api/auth/connexion',
+  '/api/auth/premiere-connexion',
+  '/confidentialite',
+  '/*',
+]);
 
 const secure = config.publicUrl.startsWith('https://');
 const allowedOrigin = new URL(config.publicUrl).origin;

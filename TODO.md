@@ -127,16 +127,11 @@ code vient du dépôt ; les agents, eux, sont des données modifiables partout) 
 
 ## Mail
 
-- [ ] **Connecteur Google pour l'envoi** : un bouton « Ajouter un compte Google » dans Outils → Mail, à la place du
-      mot de passe d'application. Autorisation OAuth limitée à l'envoi (`gmail.send` : Hive ne peut ni lire ni
-      supprimer de mails), révocable depuis le compte Google, une connexion par adresse (plusieurs adresses
-      possibles). Envoi par l'API Gmail en HTTPS (message MIME construit par nodemailer, `users.messages.send`), donc
-      sans les ports SMTP. Même outil `mail_envoyer`, mêmes pièces jointes, accord, limite par jour et option
-      « attendre mes décisions ». Réutiliser la connexion Google de Drive (`src/tools/google-drive.ts`).
-      À faire d'abord, une fois : un client OAuth dans Google Cloud (activer l'API Gmail, ajouter l'adresse de retour
-      de Hive, passer l'application en « production », sinon Google coupe l'accès tous les 7 jours ; l'écran
-      « application non validée » est normal pour un usage personnel). Ce client servira aussi à Drive.
-      En attendant, un compte SMTP avec un mot de passe d'application marche déjà pour Gmail.
+- [ ] **Compte Google avec le vrai Google** : testé avec un faux Google (autorisation limitée à l'envoi, retour
+      partagé avec Drive sans y toucher, envoi par l'API Gmail avec copie cachée, erreurs, révocation). À faire une
+      fois : activer l'API Gmail dans le projet Google Cloud de Drive, vérifier que l'application est « en
+      production ». Puis « Ajouter un compte Google », « Envoyer un test », un mail de Courrier avec une pièce
+      jointe, et une deuxième adresse. Vérifier aussi un mail de près de 10 Mo (point d'envoi « upload » de Gmail).
 
 ## Scénarios
 

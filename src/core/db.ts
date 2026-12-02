@@ -354,6 +354,11 @@ const migrations: string[] = [
     PRIMARY KEY (run_id, file_id)
   );
   `,
+  // 19 : un compte mail Google (connecté par OAuth, envoi par l'API Gmail) à côté des comptes SMTP. Il n'a ni serveur
+  // ni mot de passe : ses colonnes SMTP gardent des valeurs fixes, et son jeton est dans le coffre.
+  `
+  ALTER TABLE mail_accounts ADD COLUMN provider TEXT NOT NULL DEFAULT 'smtp'; -- smtp | google (ne change jamais)
+  `,
 ];
 
 let database: DatabaseSync | undefined;

@@ -176,8 +176,13 @@ flowchart RL
   création (Hive n'en garde que l'empreinte) ; une nouvelle clé remplace l'ancienne ; agent inconnu, clé absente ou
   mauvaise donnent la même 401 (`src/api-hooks.ts`). Si une authentification est placée devant Hive, `/hooks/` doit
   passer sans elle (deploy/README.md).
-- **Envoyer des mails** (paquet Mail, outil `mail_envoyer`) : tes comptes d'envoi se règlent dans Outils → Mail
-  (plusieurs adresses, serveur SMTP, mot de passe rangé dans le coffre, « Envoyer un test » ; pour Gmail, un mot de
+- **Envoyer des mails** (paquet Mail, outil `mail_envoyer`) : tes comptes d'envoi se règlent dans Outils → Mail,
+  plusieurs adresses possibles, avec « Envoyer un test ». Un **compte Google** s'ajoute en un clic : tu choisis ton
+  adresse et tu acceptes chez Google, sans mot de passe. L'autorisation est limitée à l'envoi (`gmail.send` : Hive ne
+  peut ni lire ni supprimer tes mails), révocable depuis ton compte Google, et l'envoi passe par l'API Gmail en HTTPS,
+  sans les ports SMTP. Il faut une fois un identifiant OAuth Google, le même que pour Drive, mais Drive n'est pas
+  nécessaire : Outils → Mail guide sa création (activer l'API Gmail ; voir aussi « Google Drive »). Un
+  **compte SMTP** se règle avec son serveur et son mot de passe, rangé dans le coffre (pour Gmail en SMTP, un mot de
   passe d'application). L'agent **Courrier**, livré avec Hive, a son formulaire dans l'onglet Lancer : la boîte
   d'envoi, les destinataires, l'objet, une consigne (il rédige) ou ton texte exact, les fichiers à joindre et
   « Valider avant envoi ». Ce que tu fixes dans le formulaire, l'agent ne peut pas le changer : l'outil refuse un autre
@@ -192,7 +197,8 @@ flowchart RL
   (`src/core/mail.ts`, `src/tools/mail.ts`). Dans un scénario, l'option d'étape « attendre mes décisions » fait
   attendre le scénario tant que ses actions « avec ton accord » ne sont pas décidées (12 heures au plus) ; la suite
   reçoit tes décisions, et une action acceptée qui échoue fait échouer l'étape.
-  **Réseau** : l'envoi passe par SMTP sur le port 465 (SSL/TLS) ou 587 (STARTTLS). En local, rien à faire. Derrière un
+  **Réseau** : un compte Google passe par HTTPS (443), comme Drive. Un compte SMTP passe par le port 465 (SSL/TLS)
+  ou 587 (STARTTLS). En local, rien à faire. Derrière un
   pare-feu, ces ports doivent pouvoir sortir : sur Kubernetes, la NetworkPolicy de `deploy/base/hive.yaml` les ouvre
   déjà (voir deploy/README.md, « Envoyer des mails ») ; ailleurs, ouvre-les en sortie vers ton serveur SMTP. Certains
   hébergeurs bloquent l'envoi de mails sortants : « Envoyer un test » le dit tout de suite (« Impossible de joindre… »).
@@ -510,11 +516,23 @@ Pour restaurer :
 Hive parle directement à l'API Google, avec ton propre identifiant OAuth : tes fichiers ne passent par aucun
 service tiers.
 
-1. Dans la console Google Cloud, active l'API Google Drive pour un projet (et l'API Google Sheets pour les tableurs).
+1. Dans la console Google Cloud, active l'API Google Drive pour un projet (et l'API Google Sheets pour les tableurs,
+   l'API Gmail pour envoyer des mails depuis un compte Google).
 2. Configure l'écran de consentement OAuth (type « Externe ») et ajoute ton adresse comme utilisateur test.
 3. Crée un ID client OAuth de type « Application Web », avec l'URI de redirection affichée dans Hive
    (`HIVE_URL` + `/api/oauth/google/callback`).
 4. Colle l'ID et le secret dans Outils → Google Drive, puis clique sur « Connecter Google Drive ».
+5. Passe l'application en « production ». En « test », Google coupe l'accès tous les 7 jours (Drive comme les comptes
+   mail : il faudrait reconnecter). Google demande d'abord de compléter Branding : page d'accueil `HIVE_URL/`, règles
+   de confidentialité `HIVE_URL/confidentialite` (une page publique de Hive, sans connexion : ce que Hive fait des
+   données Google), domaine autorisé celui de `HIVE_URL`. Puis Audience → « Publier l'application ». Pour un usage
+   personnel, l'écran « Google n'a pas validé cette application » est normal : « Paramètres avancés », puis continuer.
+
+Le même client sert aux **comptes mail Google** (Outils → Mail, « Ajouter un compte Google ») : chaque adresse a sa
+propre autorisation, limitée à l'envoi, distincte de celle de Drive (déconnecter l'un ne déconnecte pas l'autre). Pour
+le mail seul, sans Drive : active seulement l'API Gmail, et enregistre l'identifiant depuis Outils → Mail. Une
+adresse qui sert à la fois à Drive et à l'envoi n'est jamais révoquée par Hive quand on retire l'un des deux : Google
+pourrait retirer les deux à la fois ; l'accès se retire alors depuis ton compte Google.
 
 Droits demandés : lire tout ton Drive, et créer des fichiers (Hive ne peut modifier que ceux qu'il a créés).
 Outils : `drive_chercher`, `drive_lister`, `drive_lire` (Docs, Sheets, fichiers texte, PDF), `drive_creer_document` et
@@ -609,7 +627,7 @@ src/
     tools.ts          niveaux d'accès, simulation, mise en attente
     journal.ts        le journal des exécutions
     notes.ts, state.ts, approvals.ts, settings.ts, scheduler.ts
-    mail.ts           l'envoi de mails : comptes SMTP, pièces jointes, limite par jour
+    mail.ts           l'envoi de mails : comptes SMTP ou Google (API Gmail), pièces jointes, limite par jour
     run-files.ts      les fichiers d'une exécution : cloisonnés, passés d'une étape à l'autre, effacés à la fin
     shared-files.ts   le dossier partagé (data/fichiers), aux chemins confinés
     pdf.ts            un PDF à partir de Markdown

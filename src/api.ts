@@ -37,6 +37,7 @@ import { checkWatch, getWatchState, validateWatch, watchableTools } from './core
 import { backupState, clearBackupFolder, nextBackup, runBackup, setBackupFolder } from './core/backup.ts';
 import { googleStatus } from './tools/google-drive.ts';
 import { mediaTypeOf } from './core/shared-files.ts';
+import { privacyPage } from './privacy.ts';
 
 const Id = z.object({ id: z.coerce.number().int() });
 const AgentParam = z.object({ id: z.string() });
@@ -59,6 +60,8 @@ function summary(agent: LoadedAgent) {
 
 export async function registerApi(app: FastifyInstance): Promise<void> {
   app.get('/healthz', async () => ({ ok: true }));
+  // Ouverte sans connexion (src/api-auth.ts) : Google la lit pour publier l'application OAuth.
+  app.get('/confidentialite', async (_req, reply) => reply.type('text/html; charset=utf-8').send(privacyPage()));
 
   app.get('/api/overview', async () => ({
     ...stats(),

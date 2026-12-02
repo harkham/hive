@@ -11,6 +11,7 @@ import { disconnectOAuth, finishOAuth, oauthStatus, saveOAuthClient, startOAuth 
 import { browseRegistry, startSync, syncState } from './core/mcp-registry.ts';
 import { declaredTools, getAgent, getReadyAgent } from './core/registry.ts';
 import { accessChoices } from './core/tools.ts';
+import { connectGoogleMailAccount, getMailAccount, googleMailAddresses } from './core/mail.ts';
 import { getAgentToolSettings, listSources, setAgentToolSettings } from './core/toolsources.ts';
 import { deleteSecret, listSecrets, resolveTemplate, setSecret } from './core/vault.ts';
 import {
@@ -231,7 +232,9 @@ export async function registerToolsApi(app: FastifyInstance): Promise<void> {
     return googleStatus();
   });
   app.post('/api/google/disconnect', async () => {
-    await disconnectGoogle();
+    // Une adresse qui sert aussi à envoyer des mails : on oublie le jeton de Drive sans révoquer l'accès chez Google.
+    const account = googleStatus().account?.toLowerCase();
+    await disconnectGoogle({ revoke: !account || !googleMailAddresses().includes(account) });
     return googleStatus();
   });
   // Le dossier auquel les outils Drive sont limités.
@@ -252,11 +255,26 @@ export async function registerToolsApi(app: FastifyInstance): Promise<void> {
       return reply.redirect(backToTools('google-erreur', error));
     }
   });
+  // Un compte mail Google (Outils → Mail) : même client OAuth et même adresse de retour que Drive.
+  // ?compte=<n°> : « Reconnecter » ce compte, Google propose son adresse.
+  app.get('/api/oauth/google/mail/start', async (req, reply) => {
+    const { compte } = z.object({ compte: z.coerce.number().int().optional() }).parse(req.query);
+    try {
+      return reply.redirect(authorizationUrl('mail', compte ? getMailAccount(compte)?.from_address : undefined));
+    } catch (error) {
+      return reply.redirect(backToTools('google-erreur', error));
+    }
+  });
   app.get('/api/oauth/google/callback', async (req, reply) => {
     const { code, state, error } = z.object({ code: z.string().optional(), state: z.string().default(''), error: z.string().optional() }).parse(req.query);
     try {
       if (error || !code) throw new Error(error === 'access_denied' ? 'Connexion refusée.' : (error ?? 'Réponse de Google incomplète.'));
-      await handleCallback(code, state);
+      const result = await handleCallback(code, state);
+      if (result.purpose === 'mail') {
+        const { account, reconnected } = connectGoogleMailAccount(result.email, result.refreshToken);
+        const text = reconnected ? `Le compte Google ${account.from_address} est reconnecté.` : `Compte Google ajouté : ${account.from_address}.`;
+        return reply.redirect(`${config.publicUrl}/#/outils/mail-ok/${encodeURIComponent(text)}`);
+      }
       return reply.redirect(`${config.publicUrl}/#/outils/google-ok`);
     } catch (e) {
       return reply.redirect(backToTools('google-erreur', e));
