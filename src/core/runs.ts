@@ -28,6 +28,8 @@ export interface Run {
   /** L'exécution de scénario dont elle est une étape, et l'id de cette étape. */
   scenario_run_id: number | null;
   scenario_step: string | null;
+  /** Pour chaque : l'élément traité (0, 1, 2…). */
+  scenario_item: number | null;
 }
 
 export function insertRun(input: {
@@ -37,12 +39,13 @@ export function insertRun(input: {
   dryRun: boolean;
   conversationId?: number;
   parentRunId?: number;
-  scenario?: { runId: number; step: string };
+  scenario?: { runId: number; step: string; item?: number };
 }): number {
   const { lastInsertRowid } = db()
     .prepare(
-      `INSERT INTO runs (agent_id, trigger, task, dry_run, status, started_at, conversation_id, parent_run_id, scenario_run_id, scenario_step)
-       VALUES (?, ?, ?, ?, 'en_cours', ?, ?, ?, ?, ?)`,
+      `INSERT INTO runs (agent_id, trigger, task, dry_run, status, started_at, conversation_id, parent_run_id, scenario_run_id, scenario_step,
+         scenario_item)
+       VALUES (?, ?, ?, ?, 'en_cours', ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       input.agentId,
@@ -54,6 +57,7 @@ export function insertRun(input: {
       input.parentRunId ?? null,
       input.scenario?.runId ?? null,
       input.scenario?.step ?? null,
+      input.scenario?.item ?? null,
     );
   return Number(lastInsertRowid);
 }

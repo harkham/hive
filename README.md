@@ -136,15 +136,33 @@ flowchart RL
   plus une requête de dépassement) et à chaque échéance (aucune exécution n'est alors créée), avec une notification par
   agent et par mois (`src/core/budget.ts`). Réglages → « Dépenses Claude » montre ce que chaque agent a coûté depuis le
   1er, face à son plafond.
-- **Les scénarios** (menu Scénarios) : un programme complet que tu composes. Un but (la consigne principale), puis des
-  étapes dans l'ordre, chacune un agent et sa consigne pour l'étape (vide : sa tâche habituelle). Il se lance d'une
-  traite, à la main, en simulation ou selon un horaire. Chaque étape reçoit le but, sa consigne et le résultat de
-  l'étape précédente, présenté comme des données. C'est une exécution normale de son agent : elle peut te poser une
-  question ; ses actions « avec ton accord » arrivent dans « À valider », sans que le scénario les attende. Une étape
-  en échec ou arrêtée, un agent occupé, à son plafond ou supprimé arrêtent la suite, et le scénario dit pourquoi ;
-  lancé par l'horaire, il te prévient. Un scénario ne tourne pas deux fois à la fois, et ses étapes sont figées au
-  lancement (`src/core/scenarios.ts`). Les étapes ont un id stable et le moteur est prévu pour en suivre plusieurs à
-  la fois : les branches, les étapes en parallèle et les boucles viendront s'y ajouter.
+- **Les scénarios** (menu Scénarios) : un programme complet que tu composes. Un but (la consigne principale), des
+  étapes, et ce qui suit chacune (`src/core/scenario-graph.ts`, `src/core/scenarios.ts`) :
+  - **une étape** est un agent avec sa consigne (vide : sa tâche habituelle), ou une **question pour toi**
+    (« Demander » : tu la reçois en notification et tu y réponds dans « À valider » ou sur la page de l'exécution,
+    où tu vois le résultat de l'étape d'avant ; ta réponse choisit la suite, et l'étape suivante la reçoit comme une
+    consigne de ta part) ;
+  - **ensuite** : une étape réussie, échouée ou dans tous les cas mène à une ou plusieurs étapes, ou à la fin.
+    Plusieurs suites partent **en même temps** ; une étape qui en suit plusieurs les attend toutes (une branche non
+    prise ne la bloque pas). Le même agent dans deux branches en même temps : la seconde attend qu'il ait fini ;
+  - **des sorties nommées** (« Des offres », « Rien de nouveau ») : l'agent choisit la sienne avec un outil qu'il ne
+    reçoit qu'à ce moment-là ; sans choix, la suite par défaut, sinon c'est un échec ;
+  - **un retour** (un lien vers une étape déjà passée) fait une boucle, avec un nombre de tours maximum : l'étape
+    relancée reçoit le résultat de celle qui la renvoie. Tours épuisés, l'agent le sait ; s'il renvoie encore, le
+    scénario s'arrête en échec (rien n'est fait à sa place, comme envoyer une lettre jugée mauvaise) ;
+  - **pour chaque** : l'étape tourne une fois par élément de la liste que lui donne l'étape d'avant (outil de liste,
+    20 éléments au plus), puis les réponses sont rassemblées pour la suite.
+
+  Chaque étape reçoit le but, sa consigne et les résultats des étapes qui mènent à elle, présentés comme des données ;
+  c'est une exécution normale de son agent (elle peut te poser une question ; ses actions « avec ton accord » arrivent
+  dans « À valider », sans que le scénario les attende). On le lance à la main, en simulation ou selon un horaire.
+  Un échec sans suite prévue arrête le scénario (pas un arrêt : il ne suit jamais la suite « si échec »), qui dit
+  pourquoi et te prévient s'il a été lancé par l'horaire. Garde-fous : un plafond en dollars par exécution, vérifié
+  avant chaque requête à Claude de chaque étape et des tâches qu'elles confient (aussi en simulation), et 30
+  exécutions d'étapes au plus. Un scénario
+  ne tourne pas deux fois à la fois, et il est figé au lancement. On le compose dans une liste (qui marche partout) ou
+  sur son schéma (React Flow) : on tire les liens, on les règle d'un clic, on déplace les étapes ; la page d'une
+  exécution montre le même schéma, coloré par l'état de chaque étape, et ce qui s'est passé.
 - **Hive confie des tâches à plusieurs agents en même temps** (deux au même agent restent l'une après l'autre).
 - **Un agent peut te poser une question** (outil `demander`, paquet Notifications) : tu la reçois en notification et
   dans « À valider », avec les réponses qu'il propose ; il attend (4 heures au plus), puis reprend avec ta réponse, ou
@@ -552,7 +570,8 @@ src/
     tools.ts          niveaux d'accès, simulation, mise en attente
     journal.ts        le journal des exécutions
     notes.ts, state.ts, approvals.ts, settings.ts, scheduler.ts
-    scenarios.ts      les scénarios : leurs étapes, et le moteur qui les lance l'une après l'autre
+    scenario-graph.ts la forme d'un scénario (étapes, liens) et les règles du graphe, en fonctions pures
+    scenarios.ts      les scénarios, et le moteur qui lance leurs étapes
     conversations.ts  les conversations du chat
     push.ts, notifications.ts  l'envoi des notifications et quand les envoyer
     vault.ts          le coffre

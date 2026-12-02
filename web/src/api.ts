@@ -47,42 +47,77 @@ export interface Run {
   ended_at: string | null;
   conversation_id: number | null;
   parent_run_id: number | null;
-  /** L'exécution de scénario dont elle est une étape, et l'id de l'étape. */
+  /** L'exécution de scénario dont elle est une étape, l'id de l'étape, et l'élément traité (pour chaque). */
   scenario_run_id: number | null;
   scenario_step: string | null;
+  scenario_item: number | null;
 }
 
-// ---- Scénarios (src/core/scenarios.ts)
+// ---- Scénarios (src/core/scenarios.ts, src/core/scenario-graph.ts)
+/** La fin du scénario, comme destination d'un lien. */
+export const END = '#fin';
 export interface ScenarioStep {
-  /** Absent pour une étape pas encore enregistrée : le serveur lui en donne un. */
-  id?: string;
+  id: string;
+  /** agent (par défaut) ou demander (une question pour toi). */
+  kind?: 'agent' | 'demander';
   agent: string;
-  /** Vide : la tâche habituelle de l'agent. */
+  /** Vide : la tâche habituelle de l'agent. La question, pour une étape « Demander ». */
   task: string;
+  /** Pour chaque : une fois par élément de la liste donnée par l'étape d'avant. */
+  forEach?: boolean;
+  position?: { x: number; y: number };
+}
+export interface ScenarioLink {
+  from: string;
+  /** Une étape, ou END. */
+  to: string;
+  when: 'termine' | 'erreur' | 'toujours' | 'choix';
+  choice?: string;
+  /** Un retour (vers une étape déjà passée) : le nombre de tours maximum. */
+  max?: number;
 }
 export interface ScenarioInput {
   name: string;
   goal: string;
   steps: ScenarioStep[];
+  links: ScenarioLink[];
+  /** Plafond en dollars d'une exécution (null : sans plafond). */
+  maxCost: number | null;
   enabled: boolean;
   schedule: string | null;
+}
+export type StepStatus = 'attente' | 'en_cours' | 'termine' | 'erreur' | 'annule' | 'ignoree';
+export interface StepState {
+  status: StepStatus;
+  runIds: number[];
+  choice: string | null;
+  list: string[] | null;
+  result: string | null;
+  message: string | null;
+  items: { total: number; done: number; failed: number } | null;
+  questionId: number | null;
+  attachRunId: number | null;
+  back: { from: string; turn: number; max: number; result: string | null } | null;
 }
 export interface ScenarioRun {
   id: number;
   scenario_id: number | null;
   name: string;
   goal: string;
-  steps: Array<Required<ScenarioStep>>;
+  steps: ScenarioStep[];
+  links: ScenarioLink[];
   trigger: 'manuel' | 'planifie';
   dry_run: number;
   status: RunStatus;
   error: string | null;
+  max_cost: number | null;
+  /** null : une exécution d'avant les liens (la page la déduit des exécutions des étapes). Absent dans les listes. */
+  state?: { steps: Record<string, StepState>; trace: Array<{ at: string; step: string | null; text: string }> } | null;
   started_at: string;
   ended_at: string | null;
 }
 export interface Scenario extends ScenarioInput {
   id: number;
-  steps: Array<Required<ScenarioStep>>;
   created_at: string;
   updated_at: string;
   runningRunId: number | null;
@@ -170,6 +205,9 @@ export interface Question {
   id: number;
   run_id: number;
   agent_id: string;
+  /** Une question d'une étape « Demander » : son exécution de scénario, et le nom du scénario. */
+  scenario_run_id: number | null;
+  scenario_name: string | null;
   question: string;
   choices: string[];
   answer: string | null;
@@ -263,7 +301,7 @@ export const api = {
   updateScenario: (id: number, scenario: ScenarioInput) => request<Scenario>('PUT', `/api/scenarios/${id}`, scenario),
   deleteScenario: (id: number) => request<{ ok: boolean }>('DELETE', `/api/scenarios/${id}`),
   startScenario: (id: number, dryRun: boolean) => request<{ scenarioRunId: number }>('POST', `/api/scenarios/${id}/runs`, { dryRun }),
-  scenarioRun: (id: number) => request<{ run: ScenarioRun; stepRuns: StepRun[] }>('GET', `/api/scenario-runs/${id}`),
+  scenarioRun: (id: number) => request<{ run: ScenarioRun; cost: number; stepRuns: StepRun[]; questions: Question[] }>('GET', `/api/scenario-runs/${id}`),
   cancelScenarioRun: (id: number) => request<{ cancelled: boolean }>('POST', `/api/scenario-runs/${id}/cancel`),
 };
 

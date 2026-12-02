@@ -1,25 +1,12 @@
 // Les scénarios : un programme complet que tu composes. Un but, puis des agents qui travaillent l'un après l'autre,
 // chacun avec sa consigne, lancés d'une traite, à la main ou selon un horaire (src/core/scenarios.ts).
-import { useEffect, useState } from 'react';
-import { api, type AgentSummary, type Scenario, type ScenarioInput, type ScenarioRun, type ScenarioStep } from '../api';
+import { Suspense, lazy, useEffect, useState } from 'react';
+import { END, api, type Scenario, type ScenarioInput, type ScenarioLink, type ScenarioRun, type ScenarioStep } from '../api';
 import { describeCron } from '../cron-text';
 import { ago, dateTime, duration, ErrorBox, go, Icon, StatusBadge, TRIGGER_LABEL, useData } from '../lib';
 import { ScheduleField } from '../schedule';
+import { LinkFields, StepMarker, backLinks, chainOf, entrySteps, isChain, isQuestion, newStepId, stepName } from '../scenario';
 
-/** Où en est une étape : son numéro dans une alvéole, dont la couleur dit son état. */
-export type StepState = 'todo' | 'ready' | 'running' | 'done' | 'failed' | 'skipped';
-export function StepMarker({ n, state = 'todo' }: { n: number | '+'; state?: StepState }) {
-  return (
-    <svg className={`step-marker ${state}`} width="32" height="32" viewBox="0 0 32 32" aria-hidden>
-      <path d="M16 2.5 27.7 9.25v13.5L16 29.5 4.3 22.75V9.25z" />
-      <text x="16" y="16" dominantBaseline="central" textAnchor="middle">
-        {n}
-      </text>
-    </svg>
-  );
-}
-
-const nameOf = (agents: AgentSummary[] | undefined, id: string) => agents?.find((a) => a.id === id)?.name ?? `${id} (introuvable)`;
 
 const launchInfo = (scenario: Scenario) =>
   scenario.enabled && scenario.schedule
@@ -64,7 +51,7 @@ export function ScenariosPage() {
                 <strong>{s.name}</strong>
                 {s.runningRunId !== null && <span className="badge info">En cours</span>}
               </span>
-              <span className="scenario-chain">{s.steps.map((step) => nameOf(agents, step.agent)).join(' → ')}</span>
+              <span className="scenario-chain">{s.steps.map((step) => stepName(step, agents)).join(isChain(s.steps, s.links) ? ' → ' : ' · ')}</span>
               <span className="scenario-meta">{launchInfo(s)}</span>
               <span className="scenario-meta">
                 {s.lastRun ? (
@@ -84,8 +71,27 @@ export function ScenariosPage() {
   );
 }
 
-const EMPTY: ScenarioInput = { name: '', goal: '', steps: [{ agent: '', task: '' }], enabled: false, schedule: null };
-const asInput = (s: Scenario): ScenarioInput => ({ name: s.name, goal: s.goal, steps: s.steps, enabled: s.enabled, schedule: s.schedule });
+const ScenarioGraph = lazy(() => import('./ScenarioGraph'));
+
+const emptyScenario = (): ScenarioInput => ({
+  name: '',
+  goal: '',
+  steps: [{ id: 'e1', agent: '', task: '' }],
+  links: [],
+  maxCost: 2,
+  enabled: false,
+  schedule: null,
+});
+const asInput = (s: Scenario): ScenarioInput => ({
+  name: s.name,
+  goal: s.goal,
+  steps: s.steps,
+  links: s.links,
+  maxCost: s.maxCost,
+  enabled: s.enabled,
+  schedule: s.schedule,
+});
+const QUESTION = '#demander';
 
 /** Un scénario : le composer (nouveau ou existant), le lancer, et ses exécutions. */
 export function ScenarioPage({ id }: { id?: number }) {
@@ -95,6 +101,7 @@ export function ScenarioPage({ id }: { id?: number }) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string }>();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
 
   // Le brouillon part du scénario enregistré (une seule fois : le rafraîchissement ne doit pas écraser ta saisie).
   useEffect(() => {
@@ -102,13 +109,16 @@ export function ScenarioPage({ id }: { id?: number }) {
     setMessage(undefined);
   }, [id]);
   useEffect(() => {
-    if (!draft && (scenario || !id)) setDraft(scenario ? asInput(scenario) : EMPTY);
+    if (!draft && (scenario || !id)) setDraft(scenario ? asInput(scenario) : emptyScenario());
   }, [scenario, id, draft]);
 
   const usable = (agents ?? []).filter((a) => !a.error);
   if (error && !scenario) return <ErrorBox message={error} />;
   if (!draft) return <p className="muted">Chargement…</p>;
 
+  const { steps, links } = draft;
+  const back = backLinks(steps, links);
+  const entries = entrySteps(steps, links);
   const dirty = !scenario || JSON.stringify(asInput(scenario)) !== JSON.stringify(draft);
   const blockedWhy = scenario?.runningRunId != null ? 'Déjà en cours' : dirty ? 'Enregistre d’abord tes modifications' : undefined;
   const blocked = blockedWhy !== undefined;
@@ -116,18 +126,45 @@ export function ScenarioPage({ id }: { id?: number }) {
     setDraft({ ...draft, ...patch });
     setMessage(undefined);
   };
-  const setStep = (i: number, patch: Partial<ScenarioStep>) => set({ steps: draft.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
+  const setStep = (i: number, patch: Partial<ScenarioStep>) => set({ steps: steps.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
+  const setLinks = (next: ScenarioLink[]) => set({ links: next });
   const move = (i: number, by: -1 | 1) => {
-    const steps = [...draft.steps];
-    [steps[i], steps[i + by]] = [steps[i + by]!, steps[i]!];
-    set({ steps });
+    const next = [...steps];
+    [next[i], next[i + by]] = [next[i + by]!, next[i]!];
+    // Une simple suite (chaque étape vers la suivante) suit l'ordre de la liste ; un graphe garde ses liens.
+    set({ steps: next, links: isChain(steps, links) ? chainOf(next) : links });
+  };
+  const addStep = (kind: 'agent' | 'demander') => {
+    const step: ScenarioStep = kind === 'demander' ? { id: newStepId(steps), kind, agent: '', task: '' } : { id: newStepId(steps), agent: '', task: '' };
+    const last = steps.at(-1);
+    // La nouvelle étape suit la dernière, si celle-ci ne menait nulle part.
+    const follow = last && !links.some((l) => l.from === last.id) ? [{ from: last.id, to: step.id, when: 'termine' as const }] : [];
+    set({ steps: [...steps, step], links: [...links, ...follow] });
+    setSelected(step.id);
+  };
+  const removeStep = (i: number) => {
+    const gone = steps[i]!.id;
+    const next = steps.filter((_, j) => j !== i);
+    // Une simple suite se referme (a → c quand on retire b) ; un graphe perd seulement les liens de l'étape.
+    set({ steps: next, links: isChain(steps, links) ? chainOf(next) : links.filter((l) => l.from !== gone && l.to !== gone) });
+  };
+  const addLink = (from: ScenarioStep) => {
+    const index = steps.indexOf(from);
+    const target = steps[index + 1]?.id ?? END;
+    const link: ScenarioLink = isQuestion(from) ? { from: from.id, to: target, when: 'choix', choice: '' } : { from: from.id, to: target, when: 'termine' };
+    setLinks([...links, link]);
+  };
+  const select = (stepId: string) => {
+    setSelected(stepId);
+    document.getElementById(`etape-${stepId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
   async function save() {
     setSaving(true);
     try {
-      const body = { ...draft!, schedule: draft!.schedule?.trim() || null };
-      if (draft!.steps.some((s) => !s.agent)) throw new Error('Choisis un agent pour chaque étape.');
+      // Un retour sans nombre de tours en reçoit un (2) ; les autres liens n'en ont pas besoin.
+      const bodyLinks = links.map((l) => (back.has(l) ? { ...l, max: l.max ?? 2 } : { ...l, max: undefined }));
+      const body = { ...draft!, links: bodyLinks, schedule: draft!.schedule?.trim() || null };
       const saved = scenario ? await api.updateScenario(scenario.id, body) : await api.createScenario(body);
       setDraft(asInput(saved));
       setMessage({ ok: true, text: 'Enregistré.' });
@@ -169,7 +206,7 @@ export function ScenarioPage({ id }: { id?: number }) {
           <p className="lead">
             {scenario
               ? launchInfo(scenario)
-              : 'Un but, puis les étapes dans l’ordre. Chaque agent garde son rôle, ses outils et ce que tu lui as appris ; il reçoit en plus le but, sa consigne et le résultat de l’étape d’avant.'}
+              : 'Un but, puis les étapes et ce qui suit chacune. Chaque agent garde son rôle, ses outils et ce que tu lui as appris ; il reçoit en plus le but, sa consigne et les résultats des étapes qui mènent à lui.'}
           </p>
           {scenario?.runningRunId != null && (
             <p className="run-origin">
@@ -215,15 +252,38 @@ export function ScenarioPage({ id }: { id?: number }) {
         </label>
 
         <h2>Étapes</h2>
+        <Suspense fallback={<p className="muted small">Chargement du schéma…</p>}>
+          <ScenarioGraph
+            steps={steps}
+            links={links}
+            agents={agents}
+            selectedStep={selected}
+            onStepsChange={(next) => set({ steps: next })}
+            onLinksChange={setLinks}
+            onSelectStep={select}
+          />
+        </Suspense>
+
         <ol className="step-track editing">
-          {draft.steps.map((step, i) => {
+          {steps.map((step, i) => {
             const agent = usable.find((a) => a.id === step.agent);
+            const question = isQuestion(step);
+            const outgoing = links.map((link, index) => ({ link, index })).filter(({ link }) => link.from === step.id);
             return (
-              <li key={step.id ?? `nouvelle-${i}`} className="step">
-                <StepMarker n={i + 1} state={step.agent ? 'ready' : 'todo'} />
+              <li key={step.id} id={`etape-${step.id}`} className={`step${selected === step.id ? ' selected' : ''}`} onFocus={() => setSelected(step.id)}>
+                <StepMarker n={i + 1} state={step.agent || question ? 'ready' : 'todo'} />
                 <div className="step-body">
                   <div className="row step-head">
-                    <select value={step.agent} onChange={(e) => setStep(i, { agent: e.target.value })} aria-label={`Agent de l’étape ${i + 1}`}>
+                    <select
+                      value={question ? QUESTION : step.agent}
+                      onChange={(e) =>
+                        setStep(
+                          i,
+                          e.target.value === QUESTION ? { kind: 'demander', agent: '', forEach: undefined } : { kind: undefined, agent: e.target.value },
+                        )
+                      }
+                      aria-label={`Qui fait l’étape ${i + 1}`}
+                    >
                       <option value="">Choisis un agent…</option>
                       {step.agent && !agent && <option value={step.agent}>{step.agent} (introuvable)</option>}
                       {usable.map((a) => (
@@ -231,6 +291,7 @@ export function ScenarioPage({ id }: { id?: number }) {
                           {a.name}
                         </option>
                       ))}
+                      <option value={QUESTION}>Demander : une question pour toi</option>
                     </select>
                     <span className="step-tools">
                       <button type="button" className="ghost icon-only" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Monter l’étape ${i + 1}`}>
@@ -240,17 +301,12 @@ export function ScenarioPage({ id }: { id?: number }) {
                         type="button"
                         className="ghost icon-only"
                         onClick={() => move(i, 1)}
-                        disabled={i === draft.steps.length - 1}
+                        disabled={i === steps.length - 1}
                         aria-label={`Descendre l’étape ${i + 1}`}
                       >
                         <Icon name="down" size={16} />
                       </button>
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() => set({ steps: draft.steps.filter((_, j) => j !== i) })}
-                        disabled={draft.steps.length === 1}
-                      >
+                      <button type="button" className="ghost" onClick={() => removeStep(i)} disabled={steps.length === 1}>
                         Retirer
                       </button>
                     </span>
@@ -259,10 +315,43 @@ export function ScenarioPage({ id }: { id?: number }) {
                     rows={2}
                     value={step.task}
                     onChange={(e) => setStep(i, { task: e.target.value })}
-                    aria-label={`Consigne de l’étape ${i + 1}`}
-                    placeholder={agent?.settings?.task ? `Vide : sa tâche habituelle (« ${agent.settings.task} »)` : 'Sa consigne pour cette étape'}
+                    aria-label={question ? `Question de l’étape ${i + 1}` : `Consigne de l’étape ${i + 1}`}
+                    placeholder={
+                      question
+                        ? 'ex. On envoie ces candidatures ? (tu la reçois en notification, avec le résultat de l’étape d’avant)'
+                        : agent?.settings?.task
+                          ? `Vide : sa tâche habituelle (« ${agent.settings.task} »)`
+                          : 'Sa consigne pour cette étape'
+                    }
                   />
-                  <small className="muted">{i === 0 ? 'Commence le scénario.' : `Reçoit le résultat de l’étape ${i}.`}</small>
+                  {!question && (
+                    <label className="check">
+                      <input type="checkbox" checked={!!step.forEach} onChange={(e) => setStep(i, { forEach: e.target.checked || undefined })} />
+                      Pour chaque élément de la liste donnée par l’étape d’avant (une exécution par élément)
+                    </label>
+                  )}
+                  <div className="step-links">
+                    <small className="muted">{entries.has(step.id) ? 'Démarre le scénario. ' : ''}Ensuite :</small>
+                    {outgoing.length === 0 && <small className="muted">fin du scénario.</small>}
+                    {outgoing.map(({ link, index }) => (
+                      <LinkFields
+                        key={index}
+                        link={link}
+                        from={step}
+                        steps={steps}
+                        agents={agents}
+                        back={back.has(link)}
+                        onChange={(next) => setLinks(links.map((l, j) => (j === index ? next : l)))}
+                        onRemove={() => setLinks(links.filter((_, j) => j !== index))}
+                      />
+                    ))}
+                    <div className="row">
+                      <button type="button" className="ghost small-button" onClick={() => addLink(step)}>
+                        <Icon name="plus" size={14} />
+                        {question ? 'Ajouter une réponse' : 'Ajouter une suite'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </li>
             );
@@ -271,15 +360,38 @@ export function ScenarioPage({ id }: { id?: number }) {
             <StepMarker n="+" />
             <div className="step-body">
               <div className="row">
-                <button type="button" onClick={() => set({ steps: [...draft.steps, { agent: '', task: '' }] })} disabled={draft.steps.length >= 12}>
+                <button type="button" onClick={() => addStep('agent')} disabled={steps.length >= 20}>
                   Ajouter une étape
+                </button>
+                <button type="button" className="ghost" onClick={() => addStep('demander')} disabled={steps.length >= 20}>
+                  Ajouter une question pour toi
                 </button>
               </div>
             </div>
           </li>
         </ol>
+        <p className="muted small">
+          Plusieurs suites pour la même condition partent en même temps ; une étape qui en suit plusieurs les attend toutes. Avec des sorties
+          nommées, l’agent choisit la sienne. Un lien vers une étape déjà passée fait une boucle, limitée en tours. Une étape « pour chaque » reçoit sa
+          liste de l’étape d’avant.
+        </p>
 
-        <h2>Lancement</h2>
+        <h2>Garde-fous et lancement</h2>
+        <div className="row form-pair">
+          <label className="field narrow">
+            <span>Plafond par exécution ($)</span>
+            <input
+              type="number"
+              min={0.1}
+              max={100}
+              step={0.1}
+              value={draft.maxCost ?? ''}
+              placeholder="Sans plafond"
+              onChange={(e) => set({ maxCost: e.target.value === '' ? null : Number(e.target.value) })}
+            />
+            <small>Vérifié avant chaque requête à Claude, de chaque étape, même en simulation. Au plus 30 exécutions d’étapes par lancement.</small>
+          </label>
+        </div>
         <label className="switch">
           <input type="checkbox" checked={draft.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
           <span className="switch-track" aria-hidden />
@@ -287,8 +399,9 @@ export function ScenarioPage({ id }: { id?: number }) {
         </label>
         <ScheduleField value={draft.schedule ?? ''} onChange={(schedule) => set({ schedule })} />
         <p className="muted small">
-          Une étape en échec arrête la suite, comme un agent déjà occupé ou à son plafond : le scénario dit pourquoi, et te prévient s’il a été
-          lancé par l’horaire. Les actions « avec ton accord » arrivent dans « À valider », sans que le scénario les attende.
+          Un échec sans suite prévue « si elle échoue » arrête le scénario, qui dit pourquoi et te prévient s’il a été lancé par l’horaire. Les
+          actions « avec ton accord » d’une étape arrivent dans « À valider » sans que le scénario les attende : pour décider avant d’aller plus
+          loin, ajoute une question pour toi.
         </p>
 
         <div className="row">

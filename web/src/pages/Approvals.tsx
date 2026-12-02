@@ -37,7 +37,8 @@ const STATUS_LABEL: Record<Approval['status'], [string, string]> = {
 };
 
 /** Une question d'un agent : un toucher sur une réponse proposée, ou une réponse libre. L'agent reprend aussitôt. */
-function QuestionCard({ question, agentName, onAnswered }: { question: Question; agentName: string; onAnswered: () => void }) {
+/** Une question d'un agent, ou d'une étape « Demander » d'un scénario (aussi sur la page de l'exécution du scénario). */
+export function QuestionCard({ question, agentName, onAnswered }: { question: Question; agentName: string; onAnswered: () => void }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -58,13 +59,23 @@ function QuestionCard({ question, agentName, onAnswered }: { question: Question;
   return (
     <article className="approval question-card">
       <header className="approval-head">
-        <span>
-          <strong>{agentName}</strong> te pose une question
-        </span>
+        {question.scenario_run_id !== null ? (
+          <span>
+            Le scénario <strong>{question.scenario_name ?? ''}</strong> attend ta réponse
+          </span>
+        ) : (
+          <span>
+            <strong>{agentName}</strong> te pose une question
+          </span>
+        )}
         <span className="muted" title={dateTime(question.created_at)}>
           {ago(question.created_at)}
         </span>
-        <a href={`#/runs/${question.run_id}`}>Voir l’exécution {question.run_id}</a>
+        {question.scenario_run_id !== null ? (
+          <a href={`#/scenario-runs/${question.scenario_run_id}`}>Voir le scénario et ce qu’il a fait</a>
+        ) : (
+          <a href={`#/runs/${question.run_id}`}>Voir l’exécution {question.run_id}</a>
+        )}
       </header>
       <p className="approval-summary">{question.question}</p>
       {question.choices.length > 0 && (

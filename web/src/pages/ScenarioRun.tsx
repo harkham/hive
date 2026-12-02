@@ -1,29 +1,66 @@
-// Une exécution de scénario : ses étapes telles qu'au lancement, où en est chacune, et ce qu'elle a rendu.
-import { api, type StepRun } from '../api';
+// Une exécution de scénario : sa carte (les étapes, colorées par leur état), puis chaque étape (ce qu'elle a choisi,
+// rendu, ce qui t'y attend), le résultat final et ce qui s'est passé, dans l'ordre.
+import { Suspense, lazy, useState } from 'react';
+import { api, END, type ScenarioRun, type StepRun, type StepState } from '../api';
 import { Markdown } from '../markdown';
-import { dateTime, duration, ErrorBox, Icon, StatusBadge, TRIGGER_LABEL, usd, useData } from '../lib';
-import { StepMarker, type StepState } from './Scenarios';
+import { dateTime, duration, ErrorBox, Fold, Icon, StatusBadge, TRIGGER_LABEL, usd, useData } from '../lib';
+import { StepMarker, backLinks, isQuestion, stepLook, stepName } from '../scenario';
+import { QuestionCard } from './Approvals';
 
-const stateOf = (run: StepRun | undefined, scenarioRunning: boolean): StepState => {
-  if (!run) return scenarioRunning ? 'todo' : 'skipped';
-  if (run.status === 'en_cours') return 'running';
-  return run.status === 'termine' ? 'done' : 'failed';
-};
+const ScenarioGraph = lazy(() => import('./ScenarioGraph'));
+
+/** Où en est chaque étape : enregistré par le moteur, ou déduit des exécutions (exécutions d'avant les liens). */
+function statesOf(run: ScenarioRun, stepRuns: StepRun[]): Record<string, StepState> {
+  if (run.state) return run.state.steps;
+  // Exécution d'avant les liens : déduit des exécutions des étapes.
+  return Object.fromEntries(
+    run.steps.map((step) => {
+      const runs = stepRuns.filter((r) => r.scenario_step === step.id);
+      const last = runs.at(-1);
+      const status = !last ? 'attente' : last.status === 'en_cours' ? 'en_cours' : last.status === 'termine' ? 'termine' : last.status === 'erreur' ? 'erreur' : 'annule';
+      const state: StepState = {
+        status,
+        runIds: runs.map((r) => r.id),
+        choice: null,
+        list: null,
+        result: last?.result ?? null,
+        message: last?.error ?? null,
+        items: null,
+        questionId: null,
+        attachRunId: last?.id ?? null,
+        back: null,
+      };
+      return [step.id, state];
+    }),
+  );
+}
 
 export function ScenarioRunPage({ id }: { id: number }) {
-  const { data, error } = useData(() => api.scenarioRun(id), [id], 2000);
+  const { data, error, reload } = useData(() => api.scenarioRun(id), [id], 2000);
   const { data: agents } = useData(api.agents, []);
+  const [selected, setSelected] = useState<string | null>(null);
   if (error && !data) return <ErrorBox message={error} />;
   if (!data) return <p className="muted">Chargement…</p>;
 
-  const { run, stepRuns } = data;
+  const { run, cost, stepRuns, questions } = data;
   const running = run.status === 'en_cours';
-  const nameOf = (agentId: string) => agents?.find((a) => a.id === agentId)?.name ?? agentId;
-  // Les exécutions de chaque étape, par son id (plusieurs le jour où une étape pourra se répéter) : la dernière compte.
-  const runsOf = (stepId: string) => stepRuns.filter((r) => r.scenario_step === stepId);
-  const reached = run.steps.filter((s) => runsOf(s.id).length > 0).length;
-  const last = run.steps.at(-1);
-  const finalResult = run.status === 'termine' && last ? runsOf(last.id).at(-1)?.result : null;
+  const states = statesOf(run, stepRuns);
+  const back = backLinks(run.steps, run.links);
+  const reached = run.steps.filter((s) => (states[s.id]?.runIds.length ?? 0) > 0 || states[s.id]?.questionId).length;
+  // Le résultat final : ce qu'ont rendu les étapes terminées dont aucune suite n'a tourné après elles.
+  const finals =
+    run.status === 'termine'
+      ? run.steps.filter((step) => {
+          const state = states[step.id];
+          if (state?.status !== 'termine' || !state.result) return false;
+          const next = run.links.filter((l) => l.from === step.id && !back.has(l) && l.to !== END).map((l) => states[l.to]?.status);
+          return !next.some((status) => status === 'termine' || status === 'erreur');
+        })
+      : [];
+  const select = (stepId: string) => {
+    setSelected(stepId);
+    document.getElementById(`etape-${stepId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
 
   return (
     <>
@@ -71,34 +108,67 @@ export function ScenarioRunPage({ id }: { id: number }) {
           </dd>
         </div>
         <div>
-          <dt>Coût estimé</dt>
-          <dd>{usd(stepRuns.reduce((sum, r) => sum + r.cost_usd, 0))}</dd>
+          <dt title="Les étapes, et les tâches qu’elles ont confiées à d’autres agents">Coût estimé</dt>
+          <dd>
+            {usd(cost)}
+            {run.max_cost !== null && <span className="muted"> / {usd(run.max_cost)}</span>}
+          </dd>
         </div>
       </dl>
 
       {run.error && <div className="error-box">{run.error}</div>}
 
+      {run.steps.length > 1 && (
+        <Suspense fallback={null}>
+          <div className="panel flow-panel">
+            <ScenarioGraph steps={run.steps} links={run.links} agents={agents} states={states} running={running} selectedStep={selected} onSelectStep={select} />
+          </div>
+        </Suspense>
+      )}
+
       <ol className="step-track">
         {run.steps.map((step, i) => {
-          const runs = runsOf(step.id);
+          const state = states[step.id]!;
+          const look = stepLook(state.status, running);
+          const runs = stepRuns.filter((r) => r.scenario_step === step.id);
           const current = runs.at(-1);
-          const state = stateOf(current, running);
+          const question = questions.find((q) => q.id === state.questionId);
+          const isFinal = finals.includes(step);
           return (
-            <li key={step.id} className={`step ${state}`}>
-              <StepMarker n={i + 1} state={state} />
+            <li key={step.id} id={`etape-${step.id}`} className={`step ${look.marker}${selected === step.id ? ' selected' : ''}`}>
+              <StepMarker n={i + 1} state={look.marker} />
               <div className="step-body">
                 <div className="row step-head">
-                  <a className="step-agent" href={`#/agents/${step.agent}`}>
-                    {nameOf(step.agent)}
-                  </a>
-                  {current ? <StatusBadge status={current.status} /> : <span className="muted small">{running ? 'À venir' : 'Pas lancée'}</span>}
+                  {isQuestion(step) ? (
+                    <span className="step-agent">Demander</span>
+                  ) : (
+                    <a className="step-agent" href={`#/agents/${step.agent}`}>
+                      {stepName(step, agents)}
+                    </a>
+                  )}
+                  <span className={`badge ${look.tone}`}>{look.label}</span>
+                  {step.forEach && <span className="badge muted">pour chaque</span>}
+                  {state.items && (
+                    <span className="muted small">
+                      {state.items.done} sur {state.items.total} élément{state.items.total > 1 ? 's' : ''}
+                      {state.items.failed > 0 && `, ${state.items.failed} en échec`}
+                    </span>
+                  )}
                   {current && (
                     <span className="muted small">
-                      {duration(current.started_at, current.ended_at)}, {usd(current.cost_usd)}
+                      {runs.length > 1 ? `${runs.length} exécutions, ` : ''}
+                      {usd(runs.reduce((sum, r) => sum + r.cost_usd, 0))}
                     </span>
                   )}
                 </div>
                 <p className="step-task">{step.task || <span className="muted">Sa tâche habituelle</span>}</p>
+                {state.back && (
+                  <p className="muted small">
+                    Relancée par un retour (tour {state.back.turn} sur {state.back.max}).
+                  </p>
+                )}
+                {state.choice && <p className="step-choice">{isQuestion(step) ? 'Réponse' : 'A choisi'} « {state.choice} »</p>}
+                {question?.status === 'en_attente' && <QuestionCard question={question} agentName={run.name} onAnswered={reload} />}
                 {current && current.waiting.questions > 0 && (
                   <a className="attention compact" href="#/validations">
                     <Icon name="approve" size={16} />
@@ -116,29 +186,44 @@ export function ScenarioRunPage({ id }: { id: number }) {
                     <span className="attention-cta">Voir</span>
                   </a>
                 )}
-                {/* Le résultat de la dernière étape d'un scénario terminé : en entier, en dessous. */}
-                {current?.result && !(finalResult && step.id === last?.id) && (
+                {state.result && !isFinal && (
                   <div className="step-result">
-                    <Markdown text={current.result} />
+                    <Markdown text={state.result} />
                   </div>
                 )}
-                {current?.error && <p className="bad-text small">{current.error}</p>}
-                {runs.map((r) => (
-                  <a key={r.id} className="small step-link" href={`#/runs/${r.id}`}>
-                    Journal de l’exécution {r.id}
-                  </a>
-                ))}
+                {state.message && state.status !== 'termine' && <p className={state.status === 'erreur' ? 'bad-text small' : 'muted small'}>{state.message}</p>}
+                {runs.length > 0 && (
+                  <span className="step-links-runs">
+                    {runs.map((r) => (
+                      <a key={r.id} className="small step-link" href={`#/runs/${r.id}`}>
+                        Journal {r.scenario_item !== null ? `de l’élément ${r.scenario_item + 1}` : runs.length > 1 ? `n°${r.id}` : 'de l’exécution'}
+                      </a>
+                    ))}
+                  </span>
+                )}
               </div>
             </li>
           );
         })}
       </ol>
 
-      {finalResult && (
-        <section className="outcome">
-          <h2>Résultat final</h2>
-          <Markdown text={finalResult} />
+      {finals.map((step) => (
+        <section key={step.id} className="outcome">
+          <h2>{finals.length > 1 ? `Résultat de l’étape ${run.steps.indexOf(step) + 1} · ${stepName(step, agents)}` : 'Résultat final'}</h2>
+          <Markdown text={states[step.id]!.result!} />
         </section>
+      ))}
+
+      {run.state && run.state.trace.length > 0 && (
+        <Fold summary={`Ce qui s’est passé (${run.state.trace.length})`}>
+          <ol className="scenario-trace">
+            {run.state.trace.map((entry, i) => (
+              <li key={i}>
+                <time>{new Date(entry.at).toLocaleTimeString('fr-FR')}</time> {entry.text}
+              </li>
+            ))}
+          </ol>
+        </Fold>
       )}
     </>
   );

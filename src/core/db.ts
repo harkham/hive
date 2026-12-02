@@ -280,6 +280,19 @@ const migrations: string[] = [
   ALTER TABLE runs ADD COLUMN scenario_step TEXT;
   CREATE INDEX runs_scenario ON runs(scenario_run_id);
   `,
+  `
+  -- Scénarios en graphe (definition.links : branches, parallèle, retours ; étapes « Demander » et « pour chaque »).
+  -- Le plafond en dollars d'une exécution de scénario (NULL : sans plafond), copié dans chaque exécution.
+  ALTER TABLE scenarios ADD COLUMN max_cost REAL;
+  ALTER TABLE scenario_runs ADD COLUMN max_cost REAL;
+  -- Où en est chaque étape (ignorée, choix, tours, éléments) et ce qui s'est passé : { steps, trace } (JSON).
+  ALTER TABLE scenario_runs ADD COLUMN state TEXT;
+  -- Pour chaque : l'élément de la liste traité par cette exécution (0, 1, 2…).
+  ALTER TABLE runs ADD COLUMN scenario_item INTEGER;
+  -- Une question d'une étape « Demander » : l'exécution de scénario qui attend ta réponse (run_id et agent_id sont
+  -- ceux de l'étape d'avant, dont tu juges le résultat).
+  ALTER TABLE questions ADD COLUMN scenario_run_id INTEGER REFERENCES scenario_runs(id) ON DELETE CASCADE;
+  `,
 ];
 
 let database: DatabaseSync | undefined;

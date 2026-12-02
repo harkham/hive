@@ -1,7 +1,10 @@
 // Routes des scénarios (src/core/scenarios.ts) : les composer, les lancer, suivre leurs exécutions.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { scenarioQuestions } from './core/questions.ts';
 import { getAgent } from './core/registry.ts';
+import { definitionFrom } from './core/scenarios.ts';
+import { END, MAX_STEPS, validateDefinition } from './core/scenario-graph.ts';
 import {
   cancelScenarioRun,
   createScenario,
@@ -12,42 +15,64 @@ import {
   listScenarioRuns,
   listScenarios,
   runningScenarioRun,
+  scenarioRunCost,
   startScenario,
   stepRuns,
   updateScenario,
   waitingFor,
   type Scenario,
   type ScenarioInput,
+  type ScenarioRun,
 } from './core/scenarios.ts';
 import { nextScenarioRunOf, previewSchedule, refreshSchedules } from './core/scheduler.ts';
 
 const Id = z.object({ id: z.coerce.number().int() });
 
+const StepId = z.string().regex(/^[\w-]{1,32}$/);
 const ScenarioBody = z.object({
   name: z.string().trim().min(1).max(80),
   goal: z.string().trim().min(1).max(8000),
   steps: z
     .array(
       z.object({
-        id: z
-          .string()
-          .regex(/^[\w-]{1,32}$/)
-          .optional(),
-        agent: z.string().min(1),
+        id: StepId.optional(),
+        kind: z.enum(['agent', 'demander']).optional(),
+        agent: z.string(),
         task: z.string().max(8000),
+        forEach: z.boolean().optional(),
+        position: z.object({ x: z.number().finite(), y: z.number().finite() }).optional(),
       }),
     )
     .min(1, 'Ajoute au moins une étape.')
-    .max(12),
+    .max(MAX_STEPS),
+  links: z
+    .array(
+      z.object({
+        from: StepId,
+        to: z.union([StepId, z.literal(END)]),
+        when: z.enum(['termine', 'erreur', 'toujours', 'choix']),
+        choice: z.string().trim().max(60).optional(),
+        max: z.number().int().min(1).max(10).optional(),
+      }),
+    )
+    .max(60)
+    .optional(),
+  maxCost: z.number().positive().max(100).nullable().default(null),
   enabled: z.boolean().default(false),
   schedule: z.string().trim().nullable().default(null),
 });
 
 const httpError = (statusCode: number, message: string) => Object.assign(new Error(message), { statusCode });
 
-/** Refuse un agent inconnu ou un horaire invalide, avant d'enregistrer. */
+/** Refuse un scénario mal formé (agent inconnu, lien vers rien, retour sans limite…) ou un horaire invalide. */
 function check(input: ScenarioInput): ScenarioInput {
-  for (const step of input.steps) if (!getAgent(step.agent)?.def) throw httpError(400, `Agent inconnu : ${step.agent}`);
+  let error: string | null;
+  try {
+    error = validateDefinition(definitionFrom(input), (agent) => !!getAgent(agent)?.def);
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e);
+  }
+  if (error) throw httpError(400, error);
   if (input.schedule) {
     const preview = previewSchedule(input.schedule);
     if ('error' in preview) throw httpError(400, `Horaire invalide : ${preview.error}`);
@@ -55,10 +80,17 @@ function check(input: ScenarioInput): ScenarioInput {
   return input;
 }
 
+/** Une exécution dans une liste : sans son état détaillé (résultats, listes, trace), lu seulement sur sa page. */
+const brief = (run: ScenarioRun | undefined) => {
+  if (!run) return null;
+  const { state: _state, ...rest } = run;
+  return rest;
+};
+
 const summary = (scenario: Scenario) => ({
   ...scenario,
   runningRunId: runningScenarioRun(scenario.id),
-  lastRun: lastScenarioRun(scenario.id) ?? null,
+  lastRun: brief(lastScenarioRun(scenario.id)),
   nextRun: nextScenarioRunOf(scenario.id),
 });
 
@@ -79,7 +111,7 @@ export async function registerScenariosApi(app: FastifyInstance): Promise<void> 
 
   app.get('/api/scenarios/:id', async (req) => {
     const scenario = found(Id.parse(req.params).id);
-    return { ...summary(scenario), runs: listScenarioRuns(scenario.id) };
+    return { ...summary(scenario), runs: listScenarioRuns(scenario.id).map(brief) };
   });
 
   app.put('/api/scenarios/:id', async (req) => {
@@ -120,7 +152,14 @@ export async function registerScenariosApi(app: FastifyInstance): Promise<void> 
     if (!run) throw httpError(404, `Exécution de scénario n°${id} introuvable`);
     const runs = stepRuns(id);
     const waiting = waitingFor(runs.map((r) => r.id));
-    return { run, stepRuns: runs.map((r) => ({ ...r, waiting: waiting.get(r.id) ?? { approvals: 0, questions: 0 } })) };
+    return {
+      run,
+      // Étapes et tâches qu'elles ont confiées : ce que le plafond compte.
+      cost: scenarioRunCost(id),
+      stepRuns: runs.map((r) => ({ ...r, waiting: waiting.get(r.id) ?? { approvals: 0, questions: 0 } })),
+      // Les questions des étapes « Demander » : on peut y répondre depuis la page de l'exécution.
+      questions: scenarioQuestions(id),
+    };
   });
 
   app.post('/api/scenario-runs/:id/cancel', async (req) => ({ cancelled: cancelScenarioRun(Id.parse(req.params).id) }));

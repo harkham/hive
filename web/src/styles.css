@@ -3294,3 +3294,207 @@ button.icon-only {
     animation: none;
   }
 }
+
+/* ---- Scénarios en graphe : les liens d'une étape (« Ensuite »), le schéma (React Flow) aux couleurs de Hive. */
+/* L'étape choisie dans le schéma : un trait de miel devant elle. */
+.step.selected > .step-body {
+  box-shadow: -10px 0 0 -7px var(--honey);
+}
+.step-links {
+  display: grid;
+  gap: 6px;
+}
+.link-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.link-row > select {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+}
+.link-row > .link-choice {
+  flex: 1 1 140px;
+  width: auto;
+}
+.link-arrow {
+  color: var(--faint);
+}
+.link-max {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--honey);
+  font-size: 12.5px;
+  font-weight: 560;
+}
+.link-max input {
+  width: 4.2rem;
+}
+button.small-button {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.step-choice {
+  margin: 0;
+  color: var(--claude);
+  font-weight: 600;
+}
+.step-links-runs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.step-marker.skipped path {
+  stroke-dasharray: 3 3;
+}
+.scenario-trace {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+}
+.scenario-trace time {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-panel {
+  padding: 8px;
+}
+.flow-wrap {
+  display: grid;
+  gap: 8px;
+}
+.flow-canvas {
+  height: 320px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  overflow: hidden;
+}
+.flow-panel .flow-canvas {
+  border: 0;
+  background: transparent;
+}
+.flow-canvas .react-flow {
+  --xy-background-color: transparent;
+  --xy-background-pattern-color: var(--line);
+  --xy-edge-stroke: var(--line-strong);
+  --xy-edge-stroke-selected: var(--honey);
+  --xy-edge-label-background-color: var(--surface);
+  --xy-edge-label-color: var(--muted);
+  --xy-connectionline-stroke: var(--honey);
+  --xy-handle-background-color: var(--surface);
+  --xy-handle-border-color: var(--line-strong);
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-background-color-hover: var(--raised);
+  --xy-controls-button-color: var(--ink);
+  --xy-controls-button-border-color: var(--line);
+  --xy-attribution-background-color: transparent;
+  font-family: var(--sans);
+}
+.flow-canvas .react-flow__attribution a {
+  color: var(--faint);
+}
+.flow-canvas .react-flow__handle {
+  width: 10px;
+  height: 10px;
+}
+.flow-canvas .react-flow__edge-textbg {
+  rx: 4;
+}
+.flow-canvas .react-flow__edge-text {
+  font-size: 11.5px;
+  font-weight: 560;
+}
+.flow-edge.bad .react-flow__edge-path {
+  stroke: var(--bad);
+  stroke-dasharray: 5 4;
+}
+.flow-edge.loop .react-flow__edge-path {
+  stroke: var(--honey);
+  stroke-dasharray: 5 4;
+}
+.flow-edge.choice .react-flow__edge-path {
+  stroke: var(--claude);
+}
+.flow-edge.dim {
+  opacity: 0.45;
+}
+.flow-node {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 200px;
+  padding: 8px 12px 8px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+}
+.flow-node.selected {
+  border-color: var(--honey);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--honey) 22%, transparent);
+}
+.flow-node-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.flow-node-text strong {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-stretch: 110%;
+  font-weight: 640;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.flow-node-text small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.flow-node-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.flow-node-badges .badge {
+  font-size: 10.5px;
+}
+.flow-end {
+  padding: 6px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.flow-link-panel {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--honey) 40%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--honey) 6%, transparent);
+}
+.flow-hint {
+  margin: 0;
+}
+.flow-canvas .flow-side-handle {
+  opacity: 0;
+}
+.flow-canvas .react-flow__node:hover .flow-side-handle {
+  opacity: 1;
+}
+

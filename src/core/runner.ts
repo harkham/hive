@@ -17,7 +17,7 @@ import { getSettings } from './settings.ts';
 import { stateFor } from './state.ts';
 import { executeToolCalls, stringify, toToolDefinition } from './tools.ts';
 import { resolveAgentTools } from './toolsources.ts';
-import type { AgentContext, Attachment, BetaMessage, ClaudeParams, ToolContext, Trigger } from './types.ts';
+import type { AgentContext, AnyTool, Attachment, BetaMessage, ClaudeParams, ToolContext, Trigger } from './types.ts';
 
 /** L'appel réel à l'API. Remplaçable (les tests passent une fausse fonction pour ne rien dépenser). */
 export type ClaudeCall = (params: ClaudeParams, signal: AbortSignal) => Promise<BetaMessage>;
@@ -49,8 +49,12 @@ export interface StartOptions {
   parentRunId?: number;
   /** Nombre de délégations en chaîne jusqu'ici (0 pour une exécution lancée par toi). */
   depth?: number;
-  /** Étape d'un scénario : l'exécution du scénario et l'id de l'étape. */
-  scenario?: { runId: number; step: string };
+  /** Étape d'un scénario : l'exécution du scénario, l'id de l'étape, et l'élément traité (pour chaque). */
+  scenario?: { runId: number; step: string; item?: number };
+  /** Outils ajoutés pour cette exécution seulement (le scénario : choisir la suite, transmettre une liste). */
+  extraTools?: AnyTool[];
+  /** Vérifié avant chaque requête à Claude, comme le plafond de l'agent : un message arrête l'exécution. */
+  limit?: () => string | null;
 }
 
 /** Au-delà, un agent ne peut plus confier de tâche : évite qu'ils se renvoient la balle sans fin. */
@@ -60,7 +64,9 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
   const agent = getReadyAgent(agentId);
   const settings = getSettings(agent);
   // Outils du harnais + outils ajoutés depuis l'interface, figés pour toute l'exécution.
-  const tools = resolveAgentTools(agent);
+  // Un outil ajouté par le scénario passe devant un outil de l'agent du même nom (il n'y en a qu'un par nom pour l'API).
+  const extra = options.extraTools ?? [];
+  const tools = [...resolveAgentTools(agent).filter((t) => !extra.some((e) => e.name === t.name)), ...extra];
   const task = options.task?.trim() || settings.task;
   const dryRun = options.dryRun ?? false;
   const depth = options.depth ?? 0;
@@ -100,6 +106,8 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
         claudeCall: options.claudeCall,
         parentRunId: runId,
         depth: depth + 1,
+        // Le plafond d'un scénario vaut aussi pour les tâches que ses étapes confient.
+        limit: options.limit,
       });
       const target = getAgent(targetId)?.def?.name ?? targetId;
       recordEvent(runId, 'sous_execution', `Tâche confiée à ${target} (exécution n°${child.runId})`, { runId: child.runId, agentId: targetId });
@@ -131,6 +139,8 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
       // Plafond de dépenses atteint : plus aucune requête ce mois-ci (une exécution en cours s'arrête aussi).
       const budget = budgetStatus(agent);
       if (budget.over) throw new Error(budgetReached(agent, budget));
+      const limited = options.limit?.();
+      if (limited) throw new Error(limited);
       requests++;
       recordEvent(runId, 'requete_claude', `Requête n°${requests} → ${params.model}`, withoutBase64(params));
       const started = performance.now();
