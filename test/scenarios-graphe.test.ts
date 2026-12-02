@@ -467,6 +467,21 @@ test('une sortie ignorée à un tour de boucle est redécidée au tour suivant',
     stepRuns(run.id).map((r) => r.scenario_step),
     ['a', 'b', 'd', 'b', 'c'],
   );
+
+  // Toujours « À revoir » : les tours s'épuisent sur Corrige, la sortie « Bonne » n'a jamais été prise : échec.
+  reviews = -99;
+  const stuck = await startScenario(s.id, {
+    trigger: 'manuel',
+    claudeCall: async (params) => {
+      if (!firstText(params).startsWith('Relis')) return reply('Fait.');
+      return toolThen(params, 'scenario_choisir_suite', { suite: 'À revoir' }, 'Vu.');
+    },
+  }).done;
+  assert.deepEqual([stuck.status, stuck.error], ['erreur', 'L’étape 4 (Alerte) : la boucle vers l’étape 2 (Relecture) a fait ses 3 tours sans aboutir.']);
+  assert.deepEqual(
+    stepRuns(stuck.id).map((r) => r.scenario_step),
+    ['a', 'b', 'd', 'b', 'd', 'b', 'd', 'b', 'd'],
+  );
 });
 
 test('un échec non rattrapé pendant qu’une question attend : le scénario finit tout de suite, la question est annulée', async () => {
@@ -599,6 +614,7 @@ test('ta réponse à « Demander » arrive à la suite comme une consigne ; une 
     [link('a', 'b'), link('b', 'b', 'toujours', { max: 1 }), link('b', 'c'), link('c', 'a', 'toujours', { max: 1 })],
   );
   const loops = await startScenario(nested.id, { trigger: 'manuel', claudeCall: async () => reply('Fait.') }).done;
+  assert.equal(loops.status, 'termine', 'une simple répétition, sans sortie, finit normalement');
   assert.deepEqual(
     stepRuns(loops.id).map((r) => r.scenario_step),
     ['a', 'b', 'b', 'c', 'a', 'b', 'b', 'c'],
