@@ -43,6 +43,10 @@ Tests : `npm test` (112 tests : faux Claude, vrai serveur MCP local, Google, reg
 - [ ] **Sauvegarde : une vraie restauration** : l'envoi, la rotation et le déchiffrement sont testés (Google simulé),
       et un envoi réel dans le dossier choisi a été vérifié. Restaurer une fois une sauvegarde sur une copie de Hive
       (en local) pour valider la marche à suivre du README.
+- [ ] **Scénarios avec le vrai modèle** : testés avec un faux Claude seulement (branches, parallèle, retours,
+      « pour chaque », « Demander »). Lancer un scénario en simulation puis pour de vrai, et vérifier que l'agent
+      choisit bien sa sortie (`scenario_choisir_suite`) et qu'une étape suivie d'un « pour chaque » donne une liste
+      propre (`scenario_transmettre_liste`). Regarder aussi ce que coûte une exécution, pour régler le plafond.
 - [ ] Interface vérifiée seulement sur des captures (Chrome sans interface, 500 px de large minimum) : regarder sur
       un vrai téléphone.
 - [ ] Tarifs de `src/core/cost.ts` : estimation à recouper avec la facture sur platform.claude.com.
@@ -112,6 +116,36 @@ le lobby (sans session : redirection vers la connexion, API comprise), certifica
 
 Choix assumés (pas des oublis) : modifier le code des harnais depuis l'interface seulement en local (en production le
 code vient du dépôt ; les agents, eux, sont des données modifiables partout) ; pas d'authentification dans l'application (en production, c'est le lobby qui protège).
+
+## Scénarios
+
+Les plus utiles, dans cet ordre (pour envoyer des candidatures sans risque et sans tout repayer) :
+
+- [ ] **Attendre tes validations avant de continuer** : une option par étape, « attendre que j'aie validé ses
+      actions ». Aujourd'hui, une action « avec ton accord » arrive dans « À valider » mais le scénario continue.
+      Indispensable avant une étape qui envoie des mails.
+- [ ] **Reprendre à l'étape en échec** : relancer depuis l'étape qui a échoué en gardant les résultats des étapes
+      d'avant, au lieu de tout refaire (et tout repayer).
+- [ ] **Notification de fin avec le résultat** (« Candidatures du jour : 2 lettres prêtes »), pas seulement en cas
+      d'échec.
+
+Pour les utiliser plus souvent :
+
+- [ ] **Paramètres au lancement** (« ville : Rennes », « poste : React »), transmis à toutes les étapes, pour
+      réutiliser un même scénario.
+- [ ] **Lancer un scénario de l'extérieur** avec une clé d'API, comme un agent (`POST /hooks/…`).
+- [ ] **Modèles prêts à l'emploi** (« Candidatures », « Veille puis Carnet ») et un bouton « Dupliquer ».
+
+Plus tard, si le besoin apparaît :
+
+- [ ] « Pour chaque » en parallèle (il faudrait qu'un même agent puisse tourner plusieurs fois à la fois).
+- [ ] Un scénario comme étape d'un autre.
+- [ ] Deux retours en parallèle vers la même étape : l'étape repart, sa première exécution est payée puis oubliée.
+- [ ] Dans un graphe avec une boucle, monter une étape dans la liste peut changer quel lien est le retour (et quelle
+      étape démarre) : le signaler dans l'éditeur.
+- [ ] La question d'une étape « Demander » part sans extrait du résultat de l'étape d'avant (lisible sur la page
+      de l'exécution) : en ajouter un court dans la notification.
+- [ ] Éditer le schéma sur téléphone est peu pratique (la liste marche partout).
 
 ## Agents à construire
 
