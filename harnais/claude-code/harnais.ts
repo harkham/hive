@@ -16,9 +16,14 @@
  * - en simulation : outils de lecture seulement, rien n'est modifié ni commité.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline';
 import { claudeCodeToken, overLimit, saveUsage, getUsage, usageFromRateLimit } from '../../src/core/claude-code.ts';
-import { envGit, espaceDe, preparer, terminer, type Bilan, type Preparation } from '../../src/core/espaces.ts';
+import { envGit, espaceDe, git, homeClaudeCode, pousser, preparer, terminer, type AccesGithub, type Bilan, type Preparation } from '../../src/core/espaces.ts';
+import { githubToken, openPullRequest } from '../../src/core/github.ts';
+import { ouvrirPont, outilsPont } from '../../src/core/pont-mcp.ts';
+import { depotDe } from '../../src/core/projets.ts';
 import { defineHarness, type AgentContext } from '../../src/sdk.ts';
 
 /** Au-delà, Claude Code est arrêté (une attente de ton accord sur un serveur peut durer jusqu'à 4 heures). */
@@ -154,7 +159,12 @@ export default defineHarness({
     occupes.add(ctx.agent.id);
     try {
       const simulation = ctx.run.dryRun;
-      const preparation = simulation ? null : await preparer(ctx.agent.id, ctx.run.id, null);
+      // Le dépôt GitHub retenu à la connexion du projet, et le jeton : sans eux, le travail reste dans l'espace.
+      const depot = depotDe(ctx.agent.id);
+      const jeton = githubToken();
+      const github: AccesGithub | null = depot && jeton ? { repo: depot.repo, defaultBranch: depot.defaultBranch, token: jeton } : null;
+      if (depot && !jeton) ctx.log('Pas de jeton GitHub : la branche restera dans l’espace de travail, sans pull request.');
+      const preparation = simulation ? null : await preparer(ctx.agent.id, ctx.run.id, github);
       if (preparation?.recupere) ctx.log(`Travail d’une exécution interrompue rangé sur ${preparation.recupere}`);
       if (preparation) ctx.log(`Branche ${preparation.branche}, depuis ${preparation.base}`);
       let texte: string;
@@ -167,14 +177,41 @@ export default defineHarness({
           ctx.log(bilan.branche ? `${bilan.commits} commit${bilan.commits > 1 ? 's' : ''} sur ${bilan.branche}` : 'Aucune modification : branche supprimée', bilan);
         }
       }
-      return [texte, bilan?.branche ? `Branche ${bilan.branche} : ${bilan.commits} commit${bilan.commits > 1 ? 's' : ''}${bilan.enCours ? ' (dont le travail en cours, commité par Hive)' : ''}.` : null]
-        .filter(Boolean)
-        .join('\n\n');
+      const lignes = [texte];
+      if (bilan?.branche) {
+        lignes.push(`Branche ${bilan.branche} : ${bilan.commits} commit${bilan.commits > 1 ? 's' : ''}${bilan.enCours ? ' (dont le travail en cours, commité par Hive)' : ''}.`);
+        if (github) lignes.push(await publier(ctx, github, bilan.branche, bilan, texte));
+      }
+      return lignes.join('\n\n');
     } finally {
       occupes.delete(ctx.agent.id);
     }
   },
 });
+
+/** Pousse la branche et ouvre sa pull request : c'est là que tu relis et décides. Renvoie la ligne du résultat. */
+async function publier(ctx: AgentContext, github: AccesGithub, branche: string, bilan: Bilan, texte: string): Promise<string> {
+  try {
+    await pousser(ctx.agent.id, branche, github);
+    ctx.log(`Branche poussée sur ${github.repo}`);
+    const sujets = (await git(espaceDe(ctx.agent.id), ['log', '--format=%s', `origin/${github.defaultBranch}..${branche}`])).split('\n').filter(Boolean);
+    const titre = sujets.length === 1 ? sujets[0]! : extrait(ctx.task, 100);
+    const pr = await openPullRequest({
+      repo: github.repo,
+      head: branche,
+      base: github.defaultBranch,
+      title: titre,
+      body: `${texte}\n\n---\n${bilan.commits} commit${bilan.commits > 1 ? 's' : ''}, fait${bilan.commits > 1 ? 's' : ''} par Claude Code depuis Hive (exécution n°${ctx.run.id} de ${ctx.agent.name}).\n\n\`\`\`\n${bilan.stat}\n\`\`\``,
+    });
+    ctx.log(`Pull request n°${pr.number} ouverte`, pr);
+    return `Pull request : ${pr.url}`;
+  } catch (error) {
+    // Le travail n'est pas perdu : la branche reste dans l'espace de travail.
+    const message = error instanceof Error ? error.message : String(error);
+    ctx.log(`Publication sur GitHub impossible : ${message}`);
+    return `Publication sur GitHub impossible (${message}) : la branche reste dans l’espace de travail.`;
+  }
+}
 
 /** Lance Claude Code et suit son flux jusqu'au bout ; renvoie sa réponse finale (ou la raison d'un arrêt prévu). */
 function lancer(ctx: AgentContext, token: string, preparation: Preparation | null): Promise<string> {
@@ -188,6 +225,19 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
   ]
     .filter(Boolean)
     .join('\n\n');
+  // Les outils de Hive activés pour l'agent (carnet, serveurs…), par le pont MCP de cette exécution. Le fichier de
+  // configuration (avec le secret du pont) n'est lisible que par Hive, et disparaît avec l'exécution.
+  const pont = ouvrirPont(ctx);
+  if (!pont && outilsPont(ctx).length > 0) ctx.log('Outils de Hive indisponibles pour Claude Code : Hive ne tourne pas en serveur (lancé depuis le terminal).');
+  const configMcp = pont ? path.join(homeClaudeCode(), `mcp-${ctx.run.id}.json`) : null;
+  if (pont && configMcp) {
+    fs.writeFileSync(configMcp, JSON.stringify({ mcpServers: { hive: { type: 'http', url: pont.url, headers: { Authorization: `Bearer ${pont.secret}` } } } }), { mode: 0o600 });
+    ctx.log(`Outils de Hive pour Claude Code : ${pont.outils.map((o) => o.name).join(', ')}`);
+  }
+  const fermerPont = () => {
+    pont?.fermer();
+    if (configMcp) fs.rmSync(configMcp, { force: true });
+  };
   const args = [
     '-p',
     '--output-format', 'stream-json',
@@ -195,16 +245,25 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
     '--model', ctx.settings.model,
     '--effort', ctx.settings.effort,
     '--append-system-prompt', consignes,
-    '--allowedTools', ...(preparation ? OUTILS : OUTILS_SIMULATION),
+    // Seulement le pont de Hive : pas les serveurs MCP qu'un .mcp.json du dépôt déclarerait.
+    '--strict-mcp-config',
+    ...(configMcp ? ['--mcp-config', configMcp] : []),
+    // mcp__hive : Hive applique lui-même les niveaux d'accès de ses outils (et la simulation).
+    '--allowedTools', ...(preparation ? OUTILS : OUTILS_SIMULATION), ...(pont ? ['mcp__hive'] : []),
     '--disallowedTools', ...INTERDITS,
   ];
 
-  return new Promise((resolve, reject) => {
+  return new Promise<string>((resolve, reject) => {
     surveillerSortie();
     // Le token passe par l'environnement seulement : ni sur la ligne de commande, ni dans le journal.
     const enfant = spawn('claude', args, {
       cwd: espaceDe(ctx.agent.id),
-      env: envGit({ CLAUDE_CODE_OAUTH_TOKEN: token, DISABLE_AUTOUPDATER: '1' }),
+      env: envGit({
+        CLAUDE_CODE_OAUTH_TOKEN: token,
+        DISABLE_AUTOUPDATER: '1',
+        // Un outil de Hive peut attendre ta réponse (une commande sur un serveur « avec ton accord ») : 4 h au plus.
+        MCP_TOOL_TIMEOUT: String(4.25 * 3600_000),
+      }),
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: true,
     });
@@ -265,5 +324,5 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
       else reject(new Error(final.texte || `Claude Code a échoué (${String(final.data.fin)}).`));
     });
     enfant.stdin.end(ctx.task);
-  });
+  }).finally(fermerPont);
 }

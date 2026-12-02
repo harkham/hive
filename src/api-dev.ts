@@ -1,0 +1,159 @@
+// Routes de la section Développement : l'abonnement Claude Code, GitHub, les projets (agents au harnais « Claude Code »
+// et leur dépôt) et les serveurs SSH. Plus /mcp/execution, le pont par lequel Claude Code appelle les outils de Hive
+// pendant une exécution (sans session : avec le secret de l'exécution, voir src/core/pont-mcp.ts).
+import { execFile } from 'node:child_process';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import {
+  claudeCodeToken,
+  forgetClaudeCodeToken,
+  getClaudeCodeSettings,
+  getUsage,
+  overLimit,
+  saveClaudeCodeSettings,
+  saveClaudeCodeToken,
+  sonderAbonnement,
+} from './core/claude-code.ts';
+import { forgetGithubToken, githubAccount, githubToken, listGithubRepos, saveGithubToken } from './core/github.ts';
+import { contenuMcp, pontPour } from './core/pont-mcp.ts';
+import { connecterDepot, listProjets, oublierEspace } from './core/projets.ts';
+import { deleteAgent, getAgent } from './core/registry.ts';
+import { isAgentRunning } from './core/runner.ts';
+import { lastRun } from './core/runs.ts';
+import { nextRunOf } from './core/scheduler.ts';
+import { createServeur, deleteServeur, listServeurs, testerServeur, updateServeur } from './core/serveurs.ts';
+
+const Id = z.object({ id: z.coerce.number().int() });
+const AgentId = z.object({ id: z.string().min(1) });
+
+const ServeurInput = z.object({
+  name: z.string().trim().min(1).max(40),
+  host: z.string().trim().min(1).max(253),
+  port: z.number().int().min(1).max(65535).default(22),
+  username: z.string().trim().min(1).max(64),
+  mode: z.enum(['accord', 'auto']).default('accord'),
+});
+
+/** Claude Code est-il installé sur cette machine ? (vérifié une fois) */
+let installe: Promise<string | null> | undefined;
+const claudeInstalle = () =>
+  (installe ??= new Promise((resolve) => execFile('claude', ['--version'], { timeout: 15_000 }, (error, stdout) => resolve(error ? null : stdout.trim()))));
+
+/** Le compte GitHub du jeton, gardé en mémoire (relu après un changement de jeton). */
+let compte: Promise<string | null> | undefined;
+const compteGithub = () => (compte ??= githubAccount().catch(() => null));
+
+async function vue() {
+  const projets = await listProjets();
+  const usage = getUsage();
+  return {
+    abonnement: {
+      token: Boolean(claudeCodeToken()),
+      installe: await claudeInstalle(),
+      settings: getClaudeCodeSettings(),
+      usage,
+      depasse: overLimit(usage),
+    },
+    github: { connecte: Boolean(githubToken()), compte: githubToken() ? await compteGithub() : null },
+    projets: projets.map((p) => ({ ...p, running: isAgentRunning(p.agentId), lastRun: lastRun(p.agentId) ?? null, nextRun: nextRunOf(p.agentId) })),
+    serveurs: listServeurs(),
+  };
+}
+
+export async function registerDevApi(app: FastifyInstance): Promise<void> {
+  app.get('/api/dev', async () => vue());
+
+  // ---- L'abonnement Claude Code
+  app.put('/api/dev/abonnement/token', async (req) => {
+    saveClaudeCodeToken(z.object({ token: z.string().min(1).max(500) }).parse(req.body).token);
+    return vue();
+  });
+  app.delete('/api/dev/abonnement/token', async () => {
+    forgetClaudeCodeToken();
+    return vue();
+  });
+  app.put('/api/dev/abonnement', async (req) => {
+    saveClaudeCodeSettings(
+      z.object({ weekLimit: z.number().int().min(1).max(100), sessionLimit: z.number().int().min(1).max(100).nullable() }).partial().parse(req.body),
+    );
+    return vue();
+  });
+  app.post('/api/dev/abonnement/actualiser', async () => {
+    await sonderAbonnement();
+    return vue();
+  });
+
+  // ---- GitHub
+  app.put('/api/dev/github', async (req) => {
+    const login = await saveGithubToken(z.object({ token: z.string().min(1).max(500) }).parse(req.body).token);
+    compte = Promise.resolve(login);
+    return vue();
+  });
+  app.delete('/api/dev/github', async () => {
+    forgetGithubToken();
+    compte = undefined;
+    return vue();
+  });
+  app.get('/api/dev/github/depots', async () => listGithubRepos());
+
+  // ---- Les projets
+  app.post('/api/dev/projets', async (req) => {
+    const input = z.object({ repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/, 'Dépôt attendu sous la forme propriétaire/nom'), name: z.string().max(60).optional() }).parse(req.body);
+    const id = await connecterDepot(input);
+    return { id, ...(await vue()) };
+  });
+  // Retire le projet : l'agent, ses réglages et son espace de travail (les branches non poussées avec). GitHub n'est pas touché.
+  app.delete('/api/dev/projets/:id', async (req) => {
+    const { id } = AgentId.parse(req.params);
+    if (getAgent(id)?.harness !== 'claude-code') throw Object.assign(new Error(`Pas un projet : ${id}`), { statusCode: 404 });
+    if (isAgentRunning(id)) throw Object.assign(new Error('Il travaille en ce moment : arrête-le d’abord.'), { statusCode: 409 });
+    await deleteAgent(id);
+    oublierEspace(id);
+    return vue();
+  });
+
+  // ---- Les serveurs
+  app.post('/api/dev/serveurs', async (req) => {
+    const serveur = createServeur(ServeurInput.parse(req.body));
+    return { id: serveur.id, ...(await vue()) };
+  });
+  app.put('/api/dev/serveurs/:id', async (req) => {
+    updateServeur(Id.parse(req.params).id, ServeurInput.parse(req.body));
+    return vue();
+  });
+  app.delete('/api/dev/serveurs/:id', async (req) => {
+    deleteServeur(Id.parse(req.params).id);
+    return vue();
+  });
+  app.post('/api/dev/serveurs/:id/tester', async (req) => testerServeur(Id.parse(req.params).id));
+
+  // ---- Le pont MCP : un serveur MCP sans état par requête, pour l'exécution que désigne le secret.
+  app.post('/mcp/execution', async (req, reply) => {
+    const pont = pontPour(req.headers.authorization);
+    if (!pont) return reply.status(401).send({ error: 'Pont fermé ou secret inconnu.' });
+    const server = new Server({ name: 'hive', version: '1.0.0' }, { capabilities: { tools: {} } });
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: pont.outils }));
+    server.setRequestHandler(CallToolRequestSchema, async (request) => {
+      try {
+        return contenuMcp(await pont.executer(request.params.name, request.params.arguments ?? {}));
+      } catch (error) {
+        return { content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true };
+      }
+    });
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    reply.hijack();
+    reply.raw.on('close', () => {
+      void transport.close();
+      void server.close();
+    });
+    await server.connect(transport);
+    await transport.handleRequest(req.raw, reply.raw, req.body);
+  });
+  // Pas de flux d'événements ni de session : seulement des requêtes POST.
+  for (const method of ['GET', 'DELETE'] as const) {
+    app.route({ method, url: '/mcp/execution', handler: async (_req, reply) => reply.status(405).header('allow', 'POST').send({ error: 'POST seulement.' }) });
+  }
+}

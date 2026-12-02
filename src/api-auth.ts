@@ -31,6 +31,8 @@ const COOKIE = 'hive_session';
 export const OPEN_ROUTES = new Set([
   '/healthz',
   '/hooks/:agentId',
+  // Le pont de Claude Code vers les outils de Hive : il a le secret de son exécution (src/core/pont-mcp.ts).
+  '/mcp/execution',
   '/api/auth/etat',
   '/api/auth/connexion',
   '/api/auth/premiere-connexion',

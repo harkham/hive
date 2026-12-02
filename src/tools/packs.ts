@@ -10,6 +10,8 @@ import { listDevices } from '../core/push.ts';
 import { mailTools } from './mail.ts';
 import { fichiersTravailTools } from './fichiers-travail.ts';
 import { notifierTools } from './notifier.ts';
+import { listServeurs } from '../core/serveurs.ts';
+import { serveursTools } from './serveurs.ts';
 import { webTools } from './web.ts';
 
 export interface Pack {
@@ -67,6 +69,17 @@ export const packs: Pack[] = [
       'Écrire un fichier ou un PDF, lire ceux reçus des étapes d’avant (scénario) ou déposés pour l’agent, en déposer un dans le dossier partagé de Hive. Effacés à la fin de l’exécution.',
     tools: fichiersTravailTools,
     status: () => ({ ready: true }),
+  },
+  {
+    id: 'serveurs',
+    name: 'Serveurs',
+    description:
+      'Exécuter des commandes en SSH sur tes serveurs (Développement). Selon le serveur, chaque commande attend ton accord (question sur ton téléphone) ou s’exécute directement.',
+    tools: serveursTools,
+    status: () => {
+      const count = listServeurs().length;
+      return count > 0 ? { ready: true, message: `${count} serveur${count > 1 ? 's' : ''}` } : { ready: false, message: 'Ajoute un serveur dans Développement' };
+    },
   },
   {
     id: 'google-drive',

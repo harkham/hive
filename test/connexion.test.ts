@@ -42,7 +42,8 @@ test('chaque route hors de la liste ouverte demande une session', async () => {
   // La liste ouverte elle-même est figée ici : l'élargir doit être une décision, pas un oubli.
   assert.deepEqual(
     [...OPEN_ROUTES].sort(),
-    ['/*', '/api/auth/connexion', '/api/auth/etat', '/api/auth/premiere-connexion', '/confidentialite', '/healthz', '/hooks/:agentId'],
+    // /mcp/execution : le pont de Claude Code, protégé par le secret de son exécution (test/dev.test.ts).
+    ['/*', '/api/auth/connexion', '/api/auth/etat', '/api/auth/premiere-connexion', '/confidentialite', '/healthz', '/hooks/:agentId', '/mcp/execution'],
   );
   // L'arbre des routes (« ├── /api/agents (GET) » puis « │   └── /:id (PUT) ») : chaque niveau complète le chemin.
   const routes: Array<{ url: string; method: string }> = [];

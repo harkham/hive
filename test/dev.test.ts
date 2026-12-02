@@ -1,0 +1,172 @@
+// La section Développement sans réseau extérieur : le pont MCP (avec le vrai client MCP, comme Claude Code), et les
+// serveurs SSH face à un serveur SSH jetable écrit en JavaScript (ssh2), qui joue un petit shell.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import ssh2 from 'ssh2';
+
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hive-dev-'));
+
+const { default: Fastify } = await import('fastify');
+const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+const { registerDevApi } = await import('../src/api-dev.ts');
+const { definirAdressePont, ouvrirPont } = await import('../src/core/pont-mcp.ts');
+const { createServeur, executer, getServeur, listServeurs, testerServeur, updateServeur } = await import('../src/core/serveurs.ts');
+const { serveurCommande } = await import('../src/tools/serveurs.ts');
+const { db } = await import('../src/core/db.ts');
+import type { AgentContext, ToolContext } from '../src/core/types.ts';
+
+// ---- Le pont MCP
+
+const app = Fastify();
+await registerDevApi(app);
+await app.listen({ port: 0, host: '127.0.0.1' });
+definirAdressePont(`http://127.0.0.1:${(app.server.address() as AddressInfo).port}`);
+after(() => app.close());
+
+/** Une exécution imitée : deux outils déclarés, dont un exécuté par l'API (pas transmissible), et runTools. */
+function fauxContexte(appels: unknown[]): AgentContext {
+  return {
+    run: { id: 7, trigger: 'test', dryRun: false },
+    toolDefinitions: () => [
+      { name: 'echo', description: 'Renvoie le texte', input_schema: { type: 'object', properties: { texte: { type: 'string' } }, required: ['texte'] } },
+      { type: 'web_search_20260209', name: 'web_search' },
+    ],
+    runTools: async (blocks: Array<{ id: string; name: string; input: { texte: string } }>) =>
+      blocks.map((b) => {
+        appels.push(b.input);
+        return { type: 'tool_result', tool_use_id: b.id, content: `écho : ${b.input.texte}` };
+      }),
+  } as unknown as AgentContext;
+}
+
+async function client(url: string, secret: string) {
+  const c = new Client({ name: 'test', version: '1.0.0' });
+  await c.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${secret}` } } }));
+  return c;
+}
+
+test('le pont : Claude Code voit les outils de l’agent exécutés par Hive, et les appelle par runTools', async () => {
+  const appels: unknown[] = [];
+  const pont = ouvrirPont(fauxContexte(appels))!;
+  assert.ok(pont);
+  const c = await client(pont.url, pont.secret);
+  const { tools } = await c.listTools();
+  assert.deepEqual(tools.map((t) => t.name), ['echo'], 'web_search est exécuté par l’API : pas sur le pont');
+  const result = await c.callTool({ name: 'echo', arguments: { texte: 'salut' } });
+  assert.deepEqual(result.content, [{ type: 'text', text: 'écho : salut' }]);
+  assert.deepEqual(appels, [{ texte: 'salut' }]);
+  const inconnu = await c.callTool({ name: 'web_search', arguments: {} });
+  assert.equal(inconnu.isError, true);
+  await c.close();
+  pont.fermer();
+});
+
+test('le pont : sans le bon secret, ou une fois fermé, rien ne passe', async () => {
+  const pont = ouvrirPont(fauxContexte([]))!;
+  await assert.rejects(client(pont.url, 'mauvais-secret'));
+  pont.fermer();
+  await assert.rejects(client(pont.url, pont.secret));
+  const response = await fetch(pont.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(response.status, 401);
+});
+
+// ---- Les serveurs SSH, face à un serveur jetable
+
+let autorisee: ReturnType<typeof ssh2.utils.parseKey> | null = null;
+const recues: string[] = [];
+const sshd = new ssh2.Server({ hostKeys: [ssh2.utils.generateKeyPairSync('ed25519').private] }, (connexion) => {
+  connexion.on('authentication', (auth) => {
+    const cle = autorisee && !(autorisee instanceof Error) ? autorisee : null;
+    if (auth.method === 'publickey' && cle && auth.key.algo === cle.type && Buffer.compare(auth.key.data, cle.getPublicSSH()) === 0) {
+      if (!auth.signature) return auth.accept();
+      return cle.verify(auth.blob!, auth.signature, auth.hashAlgo) === true ? auth.accept() : auth.reject();
+    }
+    auth.reject(['publickey']);
+  });
+  connexion.on('ready', () => {
+    connexion.on('session', (accepter) => {
+      accepter().on('exec', (ok, _refus, info) => {
+        const flux = ok();
+        recues.push(info.command);
+        if (info.command.includes('whoami')) flux.write('hive@essai\n up 3 days\n');
+        else if (info.command.startsWith('echo ')) flux.write(`${info.command.slice(5)}\n`);
+        else if (info.command === 'erreur') {
+          flux.stderr.write('boum\n');
+          flux.exit(3);
+          return flux.end();
+        } else if (info.command === 'attente') return; // ne répond jamais
+        flux.exit(0);
+        flux.end();
+      });
+    });
+  });
+  connexion.on('error', () => undefined);
+});
+let port = 0;
+before(async () => {
+  await new Promise<void>((resolve) => sshd.listen(0, '127.0.0.1', () => resolve()));
+  port = (sshd.address() as AddressInfo).port;
+});
+after(() => sshd.close());
+
+function fauxOutil(extra: Partial<ToolContext> = {}): ToolContext {
+  return { agentId: 'a', runId: null, dryRun: false, log: () => undefined, ...extra } as ToolContext;
+}
+
+test('un serveur : sa clé créée par Hive (la privée au coffre), la clé du serveur retenue, les commandes et leur sortie', async () => {
+  const serveur = createServeur({ name: 'essai', host: '127.0.0.1', port, username: 'hive', mode: 'auto' });
+  assert.match(serveur.public_key, /^ssh-ed25519 /);
+  assert.ok(!('private_key' in serveur));
+  autorisee = ssh2.utils.parseKey(serveur.public_key) as ReturnType<typeof ssh2.utils.parseKey>;
+
+  const essai = await testerServeur(serveur.id);
+  assert.deepEqual(essai, { ok: true, message: 'hive@essai\n up 3 days' });
+  assert.match(getServeur(serveur.id)!.host_key ?? '', /^SHA256:/);
+
+  assert.deepEqual(await executer(serveur, 'echo bonjour'), { code: 0, stdout: 'bonjour\n', stderr: '', interrompue: false });
+  assert.deepEqual(await executer(serveur, 'erreur'), { code: 3, stdout: '', stderr: 'boum\n', interrompue: false });
+  assert.equal((await executer(serveur, 'attente', { delaiMs: 300 })).interrompue, true);
+  const arret = new AbortController();
+  setTimeout(() => arret.abort(), 100);
+  assert.equal((await executer(serveur, 'attente', { signal: arret.signal })).interrompue, true);
+});
+
+test('un serveur dont la clé a changé est refusé ; une autre adresse oublie la clé retenue', async () => {
+  const serveur = listServeurs().find((s) => s.name === 'essai')!;
+  db().prepare('UPDATE dev_servers SET host_key = ? WHERE id = ?').run('SHA256:autre', serveur.id);
+  await assert.rejects(executer(serveur, 'echo x'), /a changé/);
+  const deplace = updateServeur(serveur.id, { name: 'essai', host: 'localhost', port, username: 'hive', mode: 'auto' });
+  assert.equal(deplace.host_key, null);
+  updateServeur(serveur.id, { name: 'essai', host: '127.0.0.1', port, username: 'hive', mode: 'auto' });
+});
+
+test('serveur_commande : avec accord, la commande attend ta réponse ; refusée là où personne ne peut répondre', async () => {
+  const serveur = listServeurs().find((s) => s.name === 'essai')!;
+  updateServeur(serveur.id, { name: 'essai', host: '127.0.0.1', port, username: 'hive', mode: 'accord' });
+  const input = { serveur: 'Essai', commande: 'echo accord', raison: 'test', delai_minutes: 1 };
+  recues.length = 0;
+
+  const questions: string[] = [];
+  const oui = await serveurCommande.run(input, fauxOutil({ askUser: async (q) => (questions.push(q), 'Exécuter') }));
+  assert.match(String(oui), /Code de sortie : 0[\s\S]*accord/);
+  assert.match(questions[0]!, /Exécuter sur essai \(hive@127\.0\.0\.1\)[\s\S]*echo accord[\s\S]*Pourquoi : test/);
+
+  const non = await serveurCommande.run(input, fauxOutil({ askUser: async () => 'Refuser' }));
+  assert.match(String(non), /refusé/);
+  const silence = await serveurCommande.run(input, fauxOutil({ askUser: async () => null }));
+  assert.match(String(silence), /Pas de réponse/);
+  await assert.rejects(Promise.resolve(serveurCommande.run(input, fauxOutil())), /pas possible ici/);
+  assert.deepEqual(recues, ['echo accord'], 'seule la commande acceptée a été exécutée');
+
+  // Acceptée dans « À valider » (niveau « avec ton accord » choisi pour l'outil) : elle s'exécute sans redemander.
+  assert.match(String(await serveurCommande.run(input, fauxOutil({ approved: true }))), /Code de sortie : 0/);
+  // Automatique : directement, même sans personne pour répondre.
+  updateServeur(serveur.id, { name: 'essai', host: '127.0.0.1', port, username: 'hive', mode: 'auto' });
+  assert.match(String(await serveurCommande.run(input, fauxOutil())), /Code de sortie : 0/);
+  await assert.rejects(Promise.resolve(serveurCommande.run({ ...input, serveur: 'inconnu' }, fauxOutil())), /Serveur inconnu/);
+});

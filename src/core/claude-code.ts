@@ -1,6 +1,9 @@
 // L'abonnement Claude Code de la section Développement : le token (coffre), le seuil au-delà duquel Hive ne lance plus
 // rien, et le dernier niveau connu de l'abonnement, que Claude Code donne à chaque exécution (rate_limit_event).
+import { spawn } from 'node:child_process';
+import readline from 'node:readline';
 import { db, now, parseJson } from './db.ts';
+import { envGit, homeClaudeCode } from './espaces.ts';
 import { deleteSecret, getSecret, setSecret } from './vault.ts';
 
 /** Le token de `claude setup-token` (abonnement Pro, Max…), dans le coffre. */
@@ -98,4 +101,49 @@ export function usageFromRateLimit(info: unknown): Omit<Usage, 'at'> | null {
       : null;
   const week = window(windows?.seven_day);
   return week ? { week, session: window(windows?.five_hour) } : null;
+}
+
+/**
+ * Demande à Claude Code où en est l'abonnement : une requête minuscule (Haiku, « OK »), arrêtée dès que le niveau
+ * arrive. Consomme un peu de la session ; c'est le bouton « Actualiser » de la page Développement.
+ */
+export function sonderAbonnement(): Promise<Usage> {
+  const token = claudeCodeToken();
+  if (!token) return Promise.reject(Object.assign(new Error('Ajoute d’abord le token de l’abonnement.'), { statusCode: 400 }));
+  return new Promise((resolve, reject) => {
+    const enfant = spawn('claude', ['-p', '--output-format', 'stream-json', '--verbose', '--model', 'claude-haiku-5-5', '--tools', ''], {
+      cwd: homeClaudeCode(),
+      env: envGit({ CLAUDE_CODE_OAUTH_TOKEN: token, DISABLE_AUTOUPDATER: '1' }),
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let found: Omit<Usage, 'at'> | null = null;
+    let apiKey: string | null = null;
+    let erreurs = '';
+    const minuteur = setTimeout(() => enfant.kill('SIGTERM'), 60_000);
+    enfant.on('error', (error: NodeJS.ErrnoException) => {
+      clearTimeout(minuteur);
+      reject(error.code === 'ENOENT' ? new Error('Claude Code n’est pas installé ici : commande « claude » introuvable.') : error);
+    });
+    enfant.stderr.on('data', (chunk: Buffer) => (erreurs = (erreurs + chunk.toString()).slice(-2000)));
+    readline.createInterface({ input: enfant.stdout }).on('line', (ligne) => {
+      const message = parseJson<Record<string, any>>(ligne);
+      if (message?.type === 'system' && message.subtype === 'init' && message.apiKeySource !== 'none') {
+        apiKey = String(message.apiKeySource);
+        enfant.kill('SIGTERM');
+      }
+      if (message?.type === 'rate_limit_event' && !found) {
+        found = usageFromRateLimit(message.rate_limit_info);
+        enfant.kill('SIGTERM');
+      }
+    });
+    enfant.on('close', () => {
+      clearTimeout(minuteur);
+      if (apiKey) return reject(new Error(`Claude Code utiliserait une clé API (${apiKey}) : arrêté.`));
+      const usage = found as Omit<Usage, 'at'> | null;
+      if (!usage) return reject(new Error(`Claude Code n’a pas donné le niveau de l’abonnement.${erreurs.trim() ? ` ${erreurs.trim()}` : ''}`));
+      saveUsage(usage);
+      resolve(getUsage()!);
+    });
+    enfant.stdin.end('Réponds juste OK.');
+  });
 }

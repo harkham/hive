@@ -1,0 +1,119 @@
+// Les projets de la section Développement : un projet, c'est un agent au harnais « Claude Code » et le clone de son
+// dépôt dans data/espaces/<agent>/. Connecter un dépôt GitHub clone le dépôt et crée l'agent ; il se lance, se
+// planifie et s'utilise dans les scénarios comme n'importe quel agent.
+//
+// Le dépôt GitHub d'un projet est retenu ici, à sa connexion : Hive pousse vers cette adresse, jamais vers celle écrite
+// dans le .git/config du clone (que Claude Code a pu modifier).
+import fs from 'node:fs';
+import { db, now, parseJson } from './db.ts';
+import { authGithub, espaceDe, espacesDir, git, infoEspace, type EspaceInfo } from './espaces.ts';
+import { getGithubRepo, githubToken } from './github.ts';
+import { createAgent, getReadyAgent, listAgents } from './registry.ts';
+import { getSettings } from './settings.ts';
+
+export interface ProjetDepot {
+  /** « proprietaire/nom » sur GitHub. */
+  repo: string;
+  defaultBranch: string;
+  connectedAt: string;
+}
+
+function readAll(): Record<string, ProjetDepot> {
+  const row = db().prepare("SELECT value FROM dev_settings WHERE key = 'projets'").get() as { value: string } | undefined;
+  return parseJson<Record<string, ProjetDepot>>(row?.value) ?? {};
+}
+
+function writeAll(projets: Record<string, ProjetDepot>): void {
+  db()
+    .prepare("INSERT INTO dev_settings (key, value, updated_at) VALUES ('projets', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+    .run(JSON.stringify(projets), now());
+}
+
+/** Le dépôt GitHub d'un projet, tel que retenu à sa connexion (null : projet local, sans GitHub). */
+export function depotDe(agentId: string): ProjetDepot | null {
+  return readAll()[agentId] ?? null;
+}
+
+export const CLAUDE_CODE = 'claude-code';
+
+const ROLE = (repo: string) => `Tu es le développeur du dépôt ${repo}. Ses instructions sont dans son CLAUDE.md : lis-les d'abord.
+
+- Une tâche à la fois, petite et vérifiée : lance les tests (ou le build) avant de commiter.
+- Si quelque chose est ambigu ou risqué, fais la version la plus prudente et dis-le dans ta réponse.
+- Ne touche ni aux secrets, ni à la configuration de déploiement, sauf si la tâche le demande.
+`;
+
+/** Un id d'agent libre, tiré du nom du dépôt (ni agent ni espace de travail de ce nom). */
+function freeId(repo: string): string {
+  const base =
+    (repo.split('/')[1] ?? repo)
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 28) || 'projet';
+  const taken = new Set(listAgents().map((a) => a.id));
+  for (let n = 1; ; n++) {
+    const id = n === 1 ? base : `${base}-${n}`;
+    if (!taken.has(id) && !fs.existsSync(espaceDe(id))) return id;
+  }
+}
+
+/** Clone le dépôt et crée son agent. */
+export async function connecterDepot(input: { repo: string; name?: string }): Promise<string> {
+  const token = githubToken();
+  if (!token) throw Object.assign(new Error('Ajoute d’abord ton jeton GitHub.'), { statusCode: 400 });
+  const repo = await getGithubRepo(input.repo);
+  const id = freeId(repo.fullName);
+  fs.mkdirSync(espacesDir(), { recursive: true });
+  try {
+    await git(espacesDir(), ['clone', '--quiet', `https://github.com/${repo.fullName}.git`, id], authGithub(token));
+    await createAgent({
+      id,
+      name: input.name?.trim() || repo.fullName.split('/')[1]!,
+      description: `Développe ${repo.fullName} avec Claude Code : une branche par tâche, puis une pull request.`,
+      harness: CLAUDE_CODE,
+      instructions: ROLE(repo.fullName),
+    });
+  } catch (error) {
+    fs.rmSync(espaceDe(id), { recursive: true, force: true });
+    throw error;
+  }
+  writeAll({ ...readAll(), [id]: { repo: repo.fullName, defaultBranch: repo.defaultBranch, connectedAt: now() } });
+  return id;
+}
+
+/** Retire le projet de la section : l'espace de travail est effacé (les branches non poussées avec). L'agent reste. */
+export function oublierEspace(agentId: string): void {
+  fs.rmSync(espaceDe(agentId), { recursive: true, force: true });
+  const all = readAll();
+  delete all[agentId];
+  writeAll(all);
+}
+
+export interface Projet {
+  agentId: string;
+  name: string;
+  depot: ProjetDepot | null;
+  espace: EspaceInfo;
+  settings: { enabled: boolean; schedule: string | null; model: string };
+}
+
+/** Les agents au harnais Claude Code, avec leur dépôt et leur espace de travail. */
+export async function listProjets(): Promise<Projet[]> {
+  const depots = readAll();
+  const agents = listAgents().filter((a) => a.harness === CLAUDE_CODE && a.def);
+  return Promise.all(
+    agents.map(async (agent) => {
+      const settings = getSettings(getReadyAgent(agent.id));
+      return {
+        agentId: agent.id,
+        name: agent.def!.name,
+        depot: depots[agent.id] ?? null,
+        espace: await infoEspace(agent.id),
+        settings: { enabled: settings.enabled, schedule: settings.schedule, model: settings.model },
+      };
+    }),
+  );
+}

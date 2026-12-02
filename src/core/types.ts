@@ -45,6 +45,10 @@ export interface ToolContext {
    * une tâche confiée : là, l'agent pose sa question dans sa réponse, sans bloquer la conversation.
    */
   askUser?(question: string, choices: string[]): Promise<string | null>;
+  /** L'appel vient d'être accepté par toi dans « À valider » (l'outil n'a plus à demander ton accord). */
+  approved?: boolean;
+  /** Annulé quand tu arrêtes l'exécution (absent après une validation). */
+  signal?: AbortSignal;
   /**
    * Ce que l'envoi de mails accepte pour cette exécution (formulaire de Courrier) : le compte, les destinataires (À et
    * Copie, exactement), l'objet donné et, en « texte exact », le texte. L'outil refuse ce qui en diffère, même si

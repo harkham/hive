@@ -114,6 +114,7 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
     notes: notesFor(agentId),
     state: stateFor(agentId),
     log: (message, data) => recordEvent(runId, 'log', message, data),
+    signal: controller.signal,
     // Confier une tâche à un autre agent : une exécution à part entière, rattachée à celle-ci. Elle hérite de la
     // simulation, et s'arrête si tu arrêtes celle-ci.
     async delegate(targetId, subTask) {
@@ -252,6 +253,7 @@ export async function acceptApproval(id: number): Promise<void> {
       notes: notesFor(agent.id),
       state: stateFor(agent.id),
       log: (message, data) => runId !== null && recordEvent(runId, 'log', message, data),
+      approved: true,
     };
     const result = stringify(await tool.run(tool.input.parse(approval.input), toolContext));
     decideApproval(id, 'acceptee', result);

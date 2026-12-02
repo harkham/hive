@@ -119,11 +119,23 @@ export interface Preparation {
   recupere: string | null;
 }
 
+/** Le dépôt GitHub du projet (retenu à sa connexion) et le jeton : de quoi récupérer et pousser. */
+export interface AccesGithub {
+  repo: string;
+  defaultBranch: string;
+  token: string;
+}
+
+const urlGithub = (repo: string) => `https://github.com/${repo}.git`;
+/** Pour les commandes qui parlent à GitHub : HTTPS seulement. */
+const HTTPS_SEUL = ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always'];
+
 /**
  * Prépare une exécution : range ce qu'une exécution interrompue aurait laissé (commité sur une branche à part, rien
- * n'est jeté), récupère la branche principale à jour (avec le jeton GitHub s'il y en a un), et crée la branche.
+ * n'est jeté), récupère la branche principale à jour, et crée la branche. Avec GitHub, la branche principale vient de
+ * l'adresse retenue à la connexion du projet, pas du remote du clone.
  */
-export async function preparer(agentId: string, runId: number, token: string | null): Promise<Preparation> {
+export async function preparer(agentId: string, runId: number, github: AccesGithub | null): Promise<Preparation> {
   const espace = espaceDe(agentId);
   if (!exists(espace)) throw new Error(`Pas de projet pour cet agent : connecte un dépôt dans Développement (dossier attendu : ${espace}).`);
   let recupere: string | null = null;
@@ -136,12 +148,19 @@ export async function preparer(agentId: string, runId: number, token: string | n
     await git(espace, ['add', '-A']);
     await git(espace, ['commit', '-m', 'Travail laissé par une exécution interrompue (rangé par Hive)']);
   }
-  const remote = await git(espace, ['remote', 'get-url', 'origin']).catch(() => null);
-  const principale = await defaultBranch(espace, remote !== null);
-  let base = principale;
-  if (remote) {
-    await git(espace, ['fetch', '--prune', 'origin'], token && githubRepoOf(remote) ? authGithub(token) : {});
+  let base: string;
+  if (github) {
+    const principale = github.defaultBranch;
+    await git(espace, [...HTTPS_SEUL, 'fetch', urlGithub(github.repo), `+refs/heads/${principale}:refs/remotes/origin/${principale}`], authGithub(github.token));
     base = `origin/${principale}`;
+  } else {
+    const remote = await git(espace, ['remote', 'get-url', 'origin']).catch(() => null);
+    const principale = await defaultBranch(espace, remote !== null);
+    base = principale;
+    if (remote) {
+      await git(espace, ['fetch', '--prune', 'origin']);
+      base = `origin/${principale}`;
+    }
   }
   const branche = `hive/execution-${runId}`;
   await git(espace, ['switch', '-C', branche, base]);
@@ -177,4 +196,9 @@ export async function terminer(agentId: string, preparation: Preparation): Promi
     return { branche: null, commits: 0, stat: '', enCours };
   }
   return { branche, commits, stat: await git(espace, ['diff', '--stat', `${base}...${branche}`]), enCours };
+}
+
+/** Pousse la branche sur GitHub, à l'adresse retenue à la connexion du projet. */
+export async function pousser(agentId: string, branche: string, github: AccesGithub): Promise<void> {
+  await git(espaceDe(agentId), [...HTTPS_SEUL, 'push', urlGithub(github.repo), `${branche}:refs/heads/${branche}`], authGithub(github.token));
 }
