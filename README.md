@@ -328,11 +328,40 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
   surtout pas Workflows), vérifié puis rangé dans le coffre (`src/core/github.ts`). Hive lance git avec les hooks
   neutralisés, la configuration globale ignorée, et le jeton dans l'environnement de la commande seulement.
 
+### Installer Claude Code
+
+En local (c'est là que la section fonctionne aujourd'hui), sur la machine où tourne Hive :
+
+1. **Le programme** : installe Claude Code (installeur officiel : `curl -fsSL https://claude.ai/install.sh | bash`,
+   voir la [doc d'installation](https://code.claude.com/docs/en/setup)). Il doit se trouver dans le `PATH` du processus
+   Hive (`claude --version` dans le même terminal que `npm run dev`). `git` aussi.
+2. **Le token de ton abonnement** : dans ton terminal, `claude setup-token` (abonnement Pro, Max…). Il ouvre une
+   connexion dans le navigateur et affiche un token valable un an. Colle-le dans Développement → Comptes → Claude
+   Code : il va dans le coffre et n'est plus affiché. Pas dans `.env`, et jamais dans une conversation (avec un
+   assistant ou ailleurs) : il donne accès à ton abonnement.
+3. **Vérifier** : la page indique la version de Claude Code, et « Actualiser » affiche le niveau de la semaine.
+
+Pas de clé API pour Claude Code : si `ANTHROPIC_API_KEY` était dans son environnement, elle passerait avant le token et
+tu paierais au tarif de l'API. Hive construit cet environnement sans elle (sans `.env`), et arrête l'exécution si
+Claude Code annonce une autre source que l'abonnement.
+
+### Pourquoi Claude Code n'est pas dans l'image de Hive
+
+Claude Code exécute le code des dépôts qu'il travaille (`npm test`, des scripts…) et lit des contenus extérieurs
+(changelogs, pages web). Dans le conteneur de Hive, il aurait les mêmes droits que Hive :
+
+- la clé du coffre (`HIVE_VAULT_KEY`) est dans l'environnement du processus Hive, lisible par tout ce qui tourne sous
+  le même utilisateur (`/proc/<pid>/environ`) ;
+- `/data` contient la base et le coffre chiffré : avec la clé, tous les secrets (token, jetons Google et GitHub, clés
+  SSH des serveurs, mots de passe SMTP).
+
+Un dépôt piégé, ou une consigne cachée dans une page lue, suffirait alors à tout lire et à l'envoyer ailleurs. Sur le
+serveur, Claude Code aura donc son propre conteneur, dans le même pod que Hive, qui ne voit que les clones, sans la clé
+du coffre ni les processus de Hive : voir [deploy/README.md](deploy/README.md), « Claude Code sur le serveur ».
+
 > [!WARNING]
-> **En local, pas de cloison** : Claude Code tourne sous le même utilisateur que Hive, et un `npm test` exécute le code
-> du dépôt. Il pourrait lire `data/` (base, clé du coffre). Avant de le faire tourner sur le serveur, il lui faut son
-> propre conteneur (sans la clé du coffre, avec son volume de travail), et la route `/mcp/execution` ne doit pas être
-> exposée par l'Ingress. Ce n'est pas encore fait : l'image de Hive n'a pas Claude Code.
+> **En local, pas de cloison** : Claude Code tourne sous le même utilisateur que Hive, et pourrait lire `data/` (base,
+> clé du coffre) de la même façon. Ne connecte en local que des dépôts dont tu connais le code.
 
 ## Le carnet
 

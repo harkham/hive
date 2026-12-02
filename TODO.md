@@ -17,9 +17,9 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
       - **Un serveur réel**, et une commande « avec ton accord » répondue depuis le téléphone. Vérifié avec un serveur
         SSH jetable : une réponse donnée après 6 minutes arrive bien à Claude Code (délai du serveur `hive` dans sa
         configuration MCP : sans lui, Claude Code abandonne un outil silencieux au bout de 5 minutes).
-      - **La production** : Claude Code n'est pas dans l'image. Avant de l'y mettre : un conteneur à part (sans
-        `HIVE_VAULT_KEY`, son volume de travail), et `/mcp/execution` hors de l'Ingress (le secret par exécution ne
-        suffit pas à le laisser ouvert sur Internet).
+      - **La production** : Claude Code n'est pas sur le serveur. Le plan (conteneur à part dans le pod, lanceur,
+        `/mcp/execution` limitée à 127.0.0.1, git dans l'image, volume, NetworkPolicy) est dans deploy/README.md,
+        « Claude Code sur le serveur ».
       - **L'interface** vue sur captures seulement (clair, sombre, 400 px), avec des données d'exemple.
 
 - [ ] **Aucun vrai appel à Claude pour l'instant** (pas de clé API sur le Mac au moment de l'écriture). Saisir la clé
