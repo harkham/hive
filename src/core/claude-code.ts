@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 import { db, now, parseJson } from './db.ts';
-import { envGit, homeClaudeCode } from './espaces.ts';
+import { envGit, homeJetable } from './espaces.ts';
 import { deleteSecret, getSecret, setSecret } from './vault.ts';
 
 /** Le token de `claude setup-token` (abonnement Pro, Max…), dans le coffre. */
@@ -110,10 +110,11 @@ export function usageFromRateLimit(info: unknown): Omit<Usage, 'at'> | null {
 export function sonderAbonnement(): Promise<Usage> {
   const token = claudeCodeToken();
   if (!token) return Promise.reject(Object.assign(new Error('Ajoute d’abord le token de l’abonnement.'), { statusCode: 400 }));
-  return new Promise((resolve, reject) => {
+  const home = homeJetable('sonde');
+  return new Promise<Usage>((resolve, reject) => {
     const enfant = spawn('claude', ['-p', '--output-format', 'stream-json', '--verbose', '--model', 'claude-haiku-5-5', '--tools', '', '--setting-sources', 'user', '--strict-mcp-config'], {
-      cwd: homeClaudeCode(),
-      env: envGit({ CLAUDE_CODE_OAUTH_TOKEN: token, DISABLE_AUTOUPDATER: '1' }),
+      cwd: home.chemin,
+      env: envGit({ HOME: home.chemin, CLAUDE_CODE_OAUTH_TOKEN: token, DISABLE_AUTOUPDATER: '1' }),
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let found: Omit<Usage, 'at'> | null = null;
@@ -145,5 +146,5 @@ export function sonderAbonnement(): Promise<Usage> {
       resolve(getUsage()!);
     });
     enfant.stdin.end('Réponds juste OK.');
-  });
+  }).finally(home.effacer);
 }

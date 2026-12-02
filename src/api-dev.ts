@@ -138,16 +138,24 @@ export async function registerDevApi(app: FastifyInstance): Promise<void> {
   app.post('/mcp/execution', async (req, reply) => {
     const pont = pontPour(req.headers.authorization);
     if (!pont) return reply.status(401).send({ error: 'Pont fermé ou secret inconnu.' });
-    const server = new Server({ name: 'hive', version: '1.0.0' }, { capabilities: { tools: {} } });
+    const server = new Server({ name: 'hive', version: '1.0.0' }, { capabilities: { tools: {}, logging: {} } });
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: pont.outils }));
-    server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+      // Un outil peut attendre ta réponse pendant des heures : un message toutes les 30 s garde la connexion vivante
+      // (un client HTTP abandonne une réponse muette au bout de quelques minutes).
+      const battement = setInterval(() => {
+        void extra.sendNotification({ method: 'notifications/message', params: { level: 'info', logger: 'hive', data: 'Toujours en cours…' } }).catch(() => undefined);
+      }, 30_000);
       try {
         return contenuMcp(await pont.executer(request.params.name, request.params.arguments ?? {}));
       } catch (error) {
         return { content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true };
+      } finally {
+        clearInterval(battement);
       }
     });
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    // En flux (SSE) : la réponse commence tout de suite, le résultat arrive quand l'outil a fini.
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     reply.hijack();
     reply.raw.on('close', () => {
       void transport.close();

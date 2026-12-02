@@ -19,8 +19,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { claudeCodeToken, overLimit, saveUsage, getUsage, usageFromRateLimit } from '../../src/core/claude-code.ts';
-import { envGit, espaceDe, espacePret, git, homeClaudeCode, pousser, preparer, terminer, type AccesGithub, type Bilan, type Preparation } from '../../src/core/espaces.ts';
+import { claudeCodeToken, overLimit, saveUsage, getUsage, sonderAbonnement, usageFromRateLimit } from '../../src/core/claude-code.ts';
+import { envGit, espaceDe, espacePret, git, homeJetable, pousser, preparer, terminer, type AccesGithub, type Bilan, type Preparation } from '../../src/core/espaces.ts';
 import { githubToken, openPullRequest } from '../../src/core/github.ts';
 import { dossierPonts, ouvrirPont, outilsPont } from '../../src/core/pont-mcp.ts';
 import { depotDe } from '../../src/core/projets.ts';
@@ -28,6 +28,11 @@ import { defineHarness, type AgentContext } from '../../src/sdk.ts';
 
 /** Au-delà, Claude Code est arrêté (une attente de ton accord sur un serveur peut durer jusqu'à 4 heures). */
 const DUREE_MAX_MIN = 5 * 60;
+/**
+ * Pendant le travail, Hive redemande où en est l'abonnement à cet intervalle (une requête minuscule) : Claude Code ne
+ * le dit lui-même qu'au début, et une longue tâche pourrait sinon dépasser le seuil.
+ */
+const SONDE_MIN = 10;
 /** Ce que Claude Code peut faire sans demander. En headless, tout le reste est refusé (et noté dans le journal). */
 const OUTILS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash(git:*)', 'Bash(npm:*)', 'Bash(ls:*)'];
 const OUTILS_SIMULATION = ['Read', 'Glob', 'Grep', 'Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(ls:*)'];
@@ -112,7 +117,7 @@ export function lireMessage(message: Message): Suite[] {
 }
 
 const pourcent = (fraction: number) => `${Math.round(fraction * 100)} %`;
-export function ligneAbonnement(usage: NonNullable<ReturnType<typeof usageFromRateLimit>>): string {
+export function ligneAbonnement(usage: Pick<NonNullable<ReturnType<typeof usageFromRateLimit>>, 'week' | 'session'>): string {
   return `Abonnement : semaine ${usage.week ? pourcent(usage.week.utilization) : '?'}${usage.session ? `, session ${pourcent(usage.session.utilization)}` : ''}`;
 }
 
@@ -221,6 +226,11 @@ async function publier(ctx: AgentContext, github: AccesGithub, branche: string, 
 function lancer(ctx: AgentContext, token: string, preparation: Preparation | null): Promise<string> {
   // Arrêté pendant la préparation (git fetch…) : on ne lance rien (le signal déjà annulé ne préviendrait plus).
   ctx.signal.throwIfAborted();
+  // Ce que Claude Code affiche peut contenir son environnement (un « npm run env ») : le token et le secret du pont
+  // sont masqués dans tout ce que Hive garde (journal, résultat) ou publie (pull request).
+  const secrets = [token];
+  const masquer = (texte: string) => secrets.reduce((t, s) => t.replaceAll(s, '[secret masqué]'), texte);
+  const log = (titre: string, data?: unknown) => ctx.log(masquer(titre), data === undefined ? undefined : JSON.parse(masquer(JSON.stringify(data))));
   const projet = instructionsProjet(espaceDe(ctx.agent.id));
   const consignes = [
     ctx.instructions().trim(),
@@ -236,15 +246,18 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
   // Les outils de Hive activés pour l'agent (carnet, serveurs…), par le pont MCP de cette exécution. Le fichier de
   // configuration (avec le secret du pont) est hors des espaces de travail, et disparaît avec l'exécution.
   const pont = ouvrirPont(ctx);
+  if (pont) secrets.push(pont.secret);
   if (!pont && outilsPont(ctx).length > 0) ctx.log('Outils de Hive indisponibles pour Claude Code : Hive ne tourne pas en serveur (lancé depuis le terminal).');
   const configMcp = pont ? path.join(dossierPonts(), `${ctx.run.id}.json`) : null;
   if (pont && configMcp) {
     fs.writeFileSync(configMcp, JSON.stringify({ mcpServers: { hive: { type: 'http', url: pont.url, headers: { Authorization: `Bearer ${pont.secret}` } } } }), { mode: 0o600 });
     ctx.log(`Outils de Hive pour Claude Code : ${pont.outils.map((o) => o.name).join(', ')}`);
   }
+  const home = homeJetable(`${ctx.agent.id}-${ctx.run.id}`);
   const fermerPont = () => {
     pont?.fermer();
     if (configMcp) fs.rmSync(configMcp, { force: true });
+    home.effacer();
   };
   const args = [
     '-p',
@@ -271,7 +284,7 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
     const enfant = spawn('claude', args, {
       cwd: espaceDe(ctx.agent.id),
       env: envGit({
-        HOME: homeClaudeCode(ctx.agent.id),
+        HOME: home.chemin,
         CLAUDE_CODE_OAUTH_TOKEN: token,
         DISABLE_AUTOUPDATER: '1',
         // Un outil de Hive peut attendre ta réponse (une commande sur un serveur « avec ton accord ») : 4 h au plus.
@@ -292,13 +305,27 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
       tuer(enfant);
     };
     const minuteur = setTimeout(() => stop(`Durée maximale atteinte (${DUREE_MAX_MIN / 60} h) : Claude Code arrêté.`, true), DUREE_MAX_MIN * 60_000);
+    const sonde = setInterval(() => {
+      sonderAbonnement().then(
+        (usage) => {
+          ctx.log(`${ligneAbonnement(usage)} (vérification en cours de route)`, usage);
+          const depasse = overLimit(usage);
+          if (depasse) stop(`Seuil atteint : ${depasse}. Claude Code arrêté.`, false);
+        },
+        (error: Error) => ctx.log(`Vérification de l’abonnement impossible : ${error.message}`),
+      );
+    }, SONDE_MIN * 60_000);
+    const finirSuivi = () => {
+      clearTimeout(minuteur);
+      clearInterval(sonde);
+      enfants.delete(enfant);
+      ctx.signal.removeEventListener('abort', surAbandon);
+    };
     const surAbandon = () => tuer(enfant);
     ctx.signal.addEventListener('abort', surAbandon, { once: true });
 
     enfant.on('error', (error: NodeJS.ErrnoException) => {
-      clearTimeout(minuteur);
-      enfants.delete(enfant);
-      ctx.signal.removeEventListener('abort', surAbandon);
+      finirSuivi();
       reject(error.code === 'ENOENT' ? new Error('Claude Code n’est pas installé ici : commande « claude » introuvable.') : error);
     });
     enfant.stderr.on('data', (chunk: Buffer) => {
@@ -310,11 +337,11 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
       try {
         message = JSON.parse(ligne);
       } catch {
-        ctx.log('Ligne illisible de Claude Code', { ligne: court(ligne, 500) });
+        log('Ligne illisible de Claude Code', { ligne: court(ligne, 500) });
         return;
       }
       for (const suite of lireMessage(message)) {
-        if (suite.type === 'journal') ctx.log(suite.titre, suite.data);
+        if (suite.type === 'journal') log(suite.titre, suite.data);
         else if (suite.type === 'arret') stop(suite.raison, suite.erreur);
         else if (suite.type === 'abonnement') {
           saveUsage(suite.usage);
@@ -325,17 +352,15 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
       }
     });
     enfant.on('close', (code) => {
-      clearTimeout(minuteur);
-      enfants.delete(enfant);
-      ctx.signal.removeEventListener('abort', surAbandon);
+      finirSuivi();
       if (ctx.signal.aborted) return reject(new Error('Arrêté à la demande'));
       const fin = arret as { raison: string; erreur: boolean } | null;
       if (fin) return fin.erreur ? reject(new Error(fin.raison)) : resolve(fin.raison);
       const final = resultat as Extract<Suite, { type: 'resultat' }> | null;
-      if (!final) return reject(new Error(`Claude Code s’est arrêté sans résultat (code ${code}).${erreurs.trim() ? `\n${erreurs.trim()}` : ''}`));
-      ctx.log('Bilan de Claude Code', final.data);
-      if (final.ok) resolve(final.texte);
-      else reject(new Error(final.texte || `Claude Code a échoué (${String(final.data.fin)}).`));
+      if (!final) return reject(new Error(masquer(`Claude Code s’est arrêté sans résultat (code ${code}).${erreurs.trim() ? `\n${erreurs.trim()}` : ''}`)));
+      log('Bilan de Claude Code', final.data);
+      if (final.ok) resolve(masquer(final.texte));
+      else reject(new Error(masquer(final.texte) || `Claude Code a échoué (${String(final.data.fin)}).`));
     });
     enfant.stdin.end(ctx.task);
   }).finally(fermerPont);

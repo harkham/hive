@@ -21,6 +21,17 @@ export const espaceDe = (agentId: string) => path.join(espacesDir(), agentId);
  */
 export const homeClaudeCode = (nom = 'commun') => path.join(espacesDir(), '.home', nom);
 
+/**
+ * Un HOME neuf pour un lancement de Claude Code, effacé ensuite : rien de ce qu'une exécution y écrirait (des réglages,
+ * un hook) n'atteint la suivante.
+ */
+export function homeJetable(prefixe: string): { chemin: string; effacer(): void } {
+  const parent = path.join(espacesDir(), '.home');
+  fs.mkdirSync(parent, { recursive: true });
+  const chemin = fs.mkdtempSync(path.join(parent, `${prefixe}-`));
+  return { chemin, effacer: () => fs.rmSync(chemin, { recursive: true, force: true }) };
+}
+
 export const IDENTITE_GIT = {
   GIT_AUTHOR_NAME: 'Hive (Claude Code)',
   GIT_AUTHOR_EMAIL: 'hive@localhost',

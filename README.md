@@ -294,8 +294,10 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
   dans `data/espaces/<agent>/`. « Connecter un dépôt » clone le dépôt GitHub et crée l'agent : il se lance, se
   planifie (son horaire, dans ses réglages) et entre dans les scénarios comme les autres. Ses instructions vont dans le
   `CLAUDE.md` à la racine du dépôt, que Hive lit et joint à son prompt avec son rôle (instructions.md). Claude Code ne
-  charge pas lui-même les réglages du dépôt (`.claude/`, `CLAUDE.md` des sous-dossiers) : un dépôt ne peut ni lui
-  ajouter des hooks ou des permissions, ni envoyer le token ailleurs.
+  charge pas lui-même les réglages du dépôt (`.claude/`, `CLAUDE.md` des sous-dossiers), et chaque lancement a un
+  HOME neuf, effacé ensuite : ni le dépôt ni une exécution précédente ne peuvent lui ajouter des hooks ou des
+  permissions, ou envoyer le token ailleurs. Le token et le secret du pont sont masqués dans le journal, le résultat et
+  la pull request.
 - **Une branche par tâche** : chaque exécution part de la branche principale à jour, travaille sur
   `hive/execution-<n>` et commite. À la fin, Hive commite ce qui ne l'a pas été, pousse la branche et ouvre une pull
   request : c'est là que tu relis et décides. Rien n'est jamais fait sur la branche principale, et Hive pousse vers
@@ -305,10 +307,11 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
   que l'abonnement (une clé API), l'exécution s'arrête avant de rien facturer. Le journal montre ce qu'il fait (fichiers
   lus et modifiés, commandes, résultats) ; il n'a que quelques outils (lire, modifier, `git`, `npm`), le reste lui est
   refusé.
-- **La réserve** : Claude Code donne à chaque exécution où en sont la semaine et la session de ton abonnement
-  (`rate_limit_event`). Hive le garde et l'affiche en alvéoles ; au seuil choisi (60 % de la semaine par défaut),
-  rien ne se lance, et ce qui tourne s'arrête, son travail commité sur sa branche (`src/core/claude-code.ts`).
-  « Actualiser » le redemande par une requête minuscule. Les plafonds en dollars ne s'appliquent pas : c'est
+- **La réserve** : Claude Code donne au début de chaque exécution où en sont la semaine et la session de ton abonnement
+  (`rate_limit_event`), et Hive le redemande toutes les 10 minutes pendant le travail (une requête minuscule à
+  Haiku). Hive le garde et l'affiche en alvéoles ; au seuil choisi (60 % de la semaine par défaut), rien ne se lance,
+  et ce qui tourne s'arrête (au plus 10 minutes après), son travail commité sur sa branche
+  (`src/core/claude-code.ts`). « Actualiser » le redemande aussi. Les plafonds en dollars ne s'appliquent pas : c'est
   l'abonnement.
 - **Les outils de Hive pour Claude Code** : pendant une exécution, Hive ouvre un serveur MCP réservé à elle
   (`/mcp/execution`, avec un secret propre à l'exécution, fermé à la fin). Claude Code y trouve les outils activés pour

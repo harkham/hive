@@ -12,8 +12,8 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
       tests, commit), un outil refusé, l'arrêt au seuil (avant de lancer, et au premier `rate_limit_event`), un appel
       aux outils de Hive par le pont MCP jusqu'à un serveur SSH jetable, « Actualiser ». Reste à vérifier :
       - **GitHub** : rien n'a tourné avec un vrai jeton (connexion d'un dépôt, clone privé, push, pull request).
-      - **Le seuil en cours de route** : un seul `rate_limit_event` a été vu par exécution, au début. Si Claude Code
-        n'en renvoie pas quand le niveau change, une longue tâche peut dépasser le seuil avant de s'arrêter.
+      - **Le seuil en cours de route** : Claude Code ne donne le niveau qu'au début ; Hive le redemande toutes les
+        10 minutes (testé avec un faux Claude Code, pas encore vu se déclencher sur une vraie longue tâche).
       - **Un serveur réel**, et une commande « avec ton accord » sur le téléphone (question, réponse, sortie reçue
         par Claude Code avant les 4 heures de `MCP_TOOL_TIMEOUT`).
       - **La production** : Claude Code n'est pas dans l'image. Avant de l'y mettre : un conteneur à part (sans
