@@ -33,6 +33,8 @@ const DUREE_MAX_MIN = 5 * 60;
  * le dit lui-même qu'au début, et une longue tâche pourrait sinon dépasser le seuil.
  */
 const SONDE_MIN = 10;
+/** Ce qu'un outil de Hive peut durer pour Claude Code : une commande « avec ton accord » attend ta réponse 4 h au plus. */
+const ATTENTE_OUTIL_MS = 4.25 * 3600_000;
 /** Ce que Claude Code peut faire sans demander. En headless, tout le reste est refusé (et noté dans le journal). */
 const OUTILS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash(git:*)', 'Bash(npm:*)', 'Bash(ls:*)'];
 const OUTILS_SIMULATION = ['Read', 'Glob', 'Grep', 'Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(ls:*)'];
@@ -250,7 +252,9 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
   if (!pont && outilsPont(ctx).length > 0) ctx.log('Outils de Hive indisponibles pour Claude Code : Hive ne tourne pas en serveur (lancé depuis le terminal).');
   const configMcp = pont ? path.join(dossierPonts(), `${ctx.run.id}.json`) : null;
   if (pont && configMcp) {
-    fs.writeFileSync(configMcp, JSON.stringify({ mcpServers: { hive: { type: 'http', url: pont.url, headers: { Authorization: `Bearer ${pont.secret}` } } } }), { mode: 0o600 });
+    // timeout : Claude Code abandonne un outil resté silencieux 5 minutes ; celui de Hive peut attendre ta réponse.
+    const hive = { type: 'http', url: pont.url, headers: { Authorization: `Bearer ${pont.secret}` }, timeout: ATTENTE_OUTIL_MS };
+    fs.writeFileSync(configMcp, JSON.stringify({ mcpServers: { hive } }), { mode: 0o600 });
     ctx.log(`Outils de Hive pour Claude Code : ${pont.outils.map((o) => o.name).join(', ')}`);
   }
   const home = homeJetable(`${ctx.agent.id}-${ctx.run.id}`);
@@ -288,7 +292,7 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
         CLAUDE_CODE_OAUTH_TOKEN: token,
         DISABLE_AUTOUPDATER: '1',
         // Un outil de Hive peut attendre ta réponse (une commande sur un serveur « avec ton accord ») : 4 h au plus.
-        MCP_TOOL_TIMEOUT: String(4.25 * 3600_000),
+        MCP_TOOL_TIMEOUT: String(ATTENTE_OUTIL_MS),
       }),
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: true,

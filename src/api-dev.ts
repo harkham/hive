@@ -143,8 +143,16 @@ export async function registerDevApi(app: FastifyInstance): Promise<void> {
     server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       // Un outil peut attendre ta réponse pendant des heures : un message toutes les 30 s garde la connexion vivante
       // (un client HTTP abandonne une réponse muette au bout de quelques minutes).
+      // Une progression si le client a donné un jeton pour cet appel (elle compte comme activité), un message sinon.
+      const jeton = request.params._meta?.progressToken;
+      let tours = 0;
       const battement = setInterval(() => {
-        void extra.sendNotification({ method: 'notifications/message', params: { level: 'info', logger: 'hive', data: 'Toujours en cours…' } }).catch(() => undefined);
+        tours++;
+        const notification =
+          jeton !== undefined
+            ? { method: 'notifications/progress' as const, params: { progressToken: jeton, progress: tours, message: 'Toujours en cours…' } }
+            : { method: 'notifications/message' as const, params: { level: 'info' as const, logger: 'hive', data: 'Toujours en cours…' } };
+        void extra.sendNotification(notification).catch(() => undefined);
       }, 30_000);
       try {
         return contenuMcp(await pont.executer(request.params.name, request.params.arguments ?? {}));

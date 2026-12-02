@@ -14,8 +14,9 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
       - **GitHub** : rien n'a tourné avec un vrai jeton (connexion d'un dépôt, clone privé, push, pull request).
       - **Le seuil en cours de route** : Claude Code ne donne le niveau qu'au début ; Hive le redemande toutes les
         10 minutes (testé avec un faux Claude Code, pas encore vu se déclencher sur une vraie longue tâche).
-      - **Un serveur réel**, et une commande « avec ton accord » sur le téléphone (question, réponse, sortie reçue
-        par Claude Code avant les 4 heures de `MCP_TOOL_TIMEOUT`).
+      - **Un serveur réel**, et une commande « avec ton accord » répondue depuis le téléphone. Vérifié avec un serveur
+        SSH jetable : une réponse donnée après 6 minutes arrive bien à Claude Code (délai du serveur `hive` dans sa
+        configuration MCP : sans lui, Claude Code abandonne un outil silencieux au bout de 5 minutes).
       - **La production** : Claude Code n'est pas dans l'image. Avant de l'y mettre : un conteneur à part (sans
         `HIVE_VAULT_KEY`, son volume de travail), et `/mcp/execution` hors de l'Ingress (le secret par exécution ne
         suffit pas à le laisser ouvert sur Internet).
