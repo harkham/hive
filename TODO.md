@@ -7,6 +7,20 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
 
 ## Pas encore vérifié
 
+- [ ] **Développement (branche `developpement`, pas encore déployée)**. Vérifié en vrai, en local, le 2026-12-02 :
+      Claude Code headless avec le token d'abonnement (`apiKeySource: none`), une tâche sur un dépôt local (branche,
+      tests, commit), un outil refusé, l'arrêt au seuil (avant de lancer, et au premier `rate_limit_event`), un appel
+      aux outils de Hive par le pont MCP jusqu'à un serveur SSH jetable, « Actualiser ». Reste à vérifier :
+      - **GitHub** : rien n'a tourné avec un vrai jeton (connexion d'un dépôt, clone privé, push, pull request).
+      - **Le seuil en cours de route** : un seul `rate_limit_event` a été vu par exécution, au début. Si Claude Code
+        n'en renvoie pas quand le niveau change, une longue tâche peut dépasser le seuil avant de s'arrêter.
+      - **Un serveur réel**, et une commande « avec ton accord » sur le téléphone (question, réponse, sortie reçue
+        par Claude Code avant les 4 heures de `MCP_TOOL_TIMEOUT`).
+      - **La production** : Claude Code n'est pas dans l'image. Avant de l'y mettre : un conteneur à part (sans
+        `HIVE_VAULT_KEY`, son volume de travail), et `/mcp/execution` hors de l'Ingress (le secret par exécution ne
+        suffit pas à le laisser ouvert sur Internet).
+      - **L'interface** vue sur captures seulement (clair, sombre, 400 px), avec des données d'exemple.
+
 - [ ] **Aucun vrai appel à Claude pour l'instant** (pas de clé API sur le Mac au moment de l'écriture). Saisir la clé
       dans Réglages (le refus d'une fausse clé par l'API est vérifié), lancer `npm run agent -- carnet "Que sais-tu de moi ?"` et vérifier que l'API accepte les paramètres du harnais
       modèle : `thinking: { type: 'adaptive', display: 'summarized' }`, `output_config.effort`, et la bascule vers un

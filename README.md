@@ -285,6 +285,50 @@ aussi en simulation. Deux exceptions : `web_search` et `web_fetch` sont exécut�
 peut ni les simuler ni les retenir ; et une tâche confiée à un autre agent (`agent_…`) ne peut pas être « avec ton
 accord », car acceptée plus tard, sa réponse n'aurait plus personne à qui revenir.
 
+## Le développement
+
+La page **Développement** fait travailler **Claude Code** sur tes dépôts, avec ton **abonnement** Claude (Pro, Max…)
+plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
+
+- **Un projet, c'est un agent** au harnais « Claude Code » (`harnais/claude-code/harnais.ts`) et le clone de son dépôt
+  dans `data/espaces/<agent>/`. « Connecter un dépôt » clone le dépôt GitHub et crée l'agent : il se lance, se
+  planifie (son horaire, dans ses réglages) et entre dans les scénarios comme les autres. Ses instructions vont dans le
+  `CLAUDE.md` du dépôt, que Claude Code lit tout seul ; son rôle (instructions.md) s'ajoute à son prompt.
+- **Une branche par tâche** : chaque exécution part de la branche principale à jour, travaille sur
+  `hive/execution-<n>` et commite. À la fin, Hive commite ce qui ne l'a pas été, pousse la branche et ouvre une pull
+  request : c'est là que tu relis et décides. Rien n'est jamais fait sur la branche principale, et Hive pousse vers
+  l'adresse retenue à la connexion du projet, pas vers celle du clone (`src/core/espaces.ts`, `src/core/projets.ts`).
+- **Claude Code en mode headless** (`claude -p`, flux `stream-json`), avec le token de `claude setup-token` rangé dans
+  le coffre. Son environnement est construit de zéro (sans `.env`, avec un HOME à lui) : s'il annonce une autre source
+  que l'abonnement (une clé API), l'exécution s'arrête avant de rien facturer. Le journal montre ce qu'il fait (fichiers
+  lus et modifiés, commandes, résultats) ; il n'a que quelques outils (lire, modifier, `git`, `npm`), le reste lui est
+  refusé.
+- **La réserve** : Claude Code donne à chaque exécution où en sont la semaine et la session de ton abonnement
+  (`rate_limit_event`). Hive le garde et l'affiche en alvéoles ; au seuil choisi (60 % de la semaine par défaut),
+  rien ne se lance, et ce qui tourne s'arrête, son travail commité sur sa branche (`src/core/claude-code.ts`).
+  « Actualiser » le redemande par une requête minuscule. Les plafonds en dollars ne s'appliquent pas : c'est
+  l'abonnement.
+- **Les outils de Hive pour Claude Code** : pendant une exécution, Hive ouvre un serveur MCP réservé à elle
+  (`/mcp/execution`, avec un secret propre à l'exécution, fermé à la fin). Claude Code y trouve les outils activés pour
+  l'agent dans son onglet Outils (carnet, mail, serveurs…), qui passent par `ctx.runTools` : niveaux d'accès,
+  simulation et journal s'appliquent (`src/core/pont-mcp.ts`). Seulement quand Hive tourne en serveur (pas avec
+  `npm run agent`).
+- **Les serveurs** : Hive crée une paire de clés par serveur (la privée au coffre) ; la publique s'ajoute, précédée de
+  `restrict`, dans le `~/.ssh/authorized_keys` d'un **utilisateur dédié** du serveur, jamais ton compte. La clé du
+  serveur est retenue à la première connexion, puis exigée. Le paquet **Serveurs** (`serveurs_liste`,
+  `serveur_commande`) s'active sur n'importe quel agent. Chaque serveur a son mode : **avec ton accord** (chaque
+  commande t'arrive en question, avec sa raison, et l'agent attend ta réponse ; impossible dans le chat et pour une
+  tâche confiée, où la commande est refusée) ou **automatique** (`src/core/serveurs.ts`, `src/tools/serveurs.ts`).
+- **GitHub** : un jeton « fine-grained » limité aux dépôts choisis, avec Contents et Pull requests en écriture (et
+  surtout pas Workflows), vérifié puis rangé dans le coffre (`src/core/github.ts`). Hive lance git avec les hooks
+  neutralisés, la configuration globale ignorée, et le jeton dans l'environnement de la commande seulement.
+
+> [!WARNING]
+> **En local, pas de cloison** : Claude Code tourne sous le même utilisateur que Hive, et un `npm test` exécute le code
+> du dépôt. Il pourrait lire `data/` (base, clé du coffre). Avant de le faire tourner sur le serveur, il lui faut son
+> propre conteneur (sans la clé du coffre, avec son volume de travail), et la route `/mcp/execution` ne doit pas être
+> exposée par l'Ingress. Ce n'est pas encore fait : l'image de Hive n'a pas Claude Code.
+
 ## Le carnet
 
 Ta mémoire libre : préférences, règles, informations pratiques. Chaque note est lue soit par tous les agents (y
@@ -405,7 +449,7 @@ dit combien de ses outils sont activés, et permet de tous les activer et de ré
 viennent de deux sortes de sources.
 
 **Les paquets intégrés** (`src/tools/packs.ts`) sont du code du dépôt : aujourd'hui `carnet`, `web`, `notifications`,
-`google-drive` et `france-travail`.
+`mail`, `fichiers-travail`, `serveurs`, `google-drive` et `france-travail`.
 
 **Les serveurs MCP** (Model Context Protocol) s'installent depuis la page Outils. Hive est le client MCP : leurs
 appels passent par `ctx.runTools`, donc par le journal, la simulation et la validation. Un outil MCP activé
@@ -616,6 +660,7 @@ sauvegarder).
 harnais/
   modele/             la boucle standard (et le rôle proposé à un nouvel agent)
   chat/               la boucle du chat principal
+  claude-code/        confie la tâche à Claude Code (headless, abonnement), sur le dépôt de l'agent
 agents/               les agents livrés (Hive, Carnet), copiés dans data/agents au premier démarrage
 src/
   sdk.ts              ce qu'un harnais importe : defineHarness, defineTool, defineServerTool, textOf, z
@@ -628,6 +673,12 @@ src/
     journal.ts        le journal des exécutions
     notes.ts, state.ts, approvals.ts, settings.ts, scheduler.ts
     mail.ts           l'envoi de mails : comptes SMTP ou Google (API Gmail), pièces jointes, limite par jour
+    claude-code.ts    l'abonnement Claude Code : token, seuil, niveau de la semaine et de la session
+    espaces.ts        les espaces de travail de Claude Code : une branche par exécution, git sûr
+    projets.ts        les projets : connecter un dépôt (clone + agent), leur liste
+    github.ts         le jeton GitHub, les dépôts, les pull requests
+    serveurs.ts       les serveurs SSH : clés, clé du serveur retenue, exécution d'une commande
+    pont-mcp.ts       le pont MCP par lequel Claude Code appelle les outils de Hive
     run-files.ts      les fichiers d'une exécution : cloisonnés, passés d'une étape à l'autre, effacés à la fin
     shared-files.ts   le dossier partagé (data/fichiers), aux chemins confinés
     pdf.ts            un PDF à partir de Markdown
@@ -644,7 +695,7 @@ src/
     toolsources.ts    les outils effectifs d'un agent
     db.ts             la base SQLite et ses migrations
   app.ts              le serveur web (la connexion devant tout, src/api-auth.ts), écouté par server.ts
-  api.ts, api-tools.ts, api-chat.ts, api-push.ts, api-hooks.ts, api-scenarios.ts, api-mail.ts, api-files.ts,
+  api.ts, api-tools.ts, api-chat.ts, api-push.ts, api-hooks.ts, api-scenarios.ts, api-mail.ts, api-files.ts, api-dev.ts,
   server.ts, cli.ts
 web/                  l'interface (React, Vite) ; public/ : manifeste, service worker et icônes de l'app
 test/                 les tests (faux Claude, vrai serveur MCP local, Google et registre simulés)
