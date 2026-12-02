@@ -111,7 +111,7 @@ export function sonderAbonnement(): Promise<Usage> {
   const token = claudeCodeToken();
   if (!token) return Promise.reject(Object.assign(new Error('Ajoute d’abord le token de l’abonnement.'), { statusCode: 400 }));
   return new Promise((resolve, reject) => {
-    const enfant = spawn('claude', ['-p', '--output-format', 'stream-json', '--verbose', '--model', 'claude-haiku-5-5', '--tools', ''], {
+    const enfant = spawn('claude', ['-p', '--output-format', 'stream-json', '--verbose', '--model', 'claude-haiku-5-5', '--tools', '', '--setting-sources', 'user', '--strict-mcp-config'], {
       cwd: homeClaudeCode(),
       env: envGit({ CLAUDE_CODE_OAUTH_TOKEN: token, DISABLE_AUTOUPDATER: '1' }),
       stdio: ['pipe', 'pipe', 'pipe'],

@@ -88,7 +88,29 @@ export interface Sortie {
 }
 
 const MAX_SORTIE = 20_000;
-const tronquer = (text: string) => (text.length > MAX_SORTIE ? `${text.slice(0, MAX_SORTIE / 2)}\n[… ${text.length - MAX_SORTIE} caractères coupés …]\n${text.slice(-MAX_SORTIE / 2)}` : text);
+
+/** Une sortie gardée au fil de l'eau : le début et la fin seulement, quelle que soit sa taille. */
+class Tampon {
+  private debut = '';
+  private fin = '';
+  private coupes = 0;
+  ajouter(chunk: string): void {
+    if (this.debut.length < MAX_SORTIE / 2) {
+      const place = MAX_SORTIE / 2 - this.debut.length;
+      this.debut += chunk.slice(0, place);
+      chunk = chunk.slice(place);
+    }
+    if (!chunk) return;
+    this.fin += chunk;
+    if (this.fin.length > MAX_SORTIE / 2) {
+      this.coupes += this.fin.length - MAX_SORTIE / 2;
+      this.fin = this.fin.slice(-MAX_SORTIE / 2);
+    }
+  }
+  texte(): string {
+    return this.coupes ? `${this.debut}\n[… ${this.coupes} caractères coupés …]\n${this.fin}` : this.debut + this.fin;
+  }
+}
 
 /** Exécute une commande sur le serveur, avec un délai, et s'arrête si signal est annulé. */
 export function executer(serveur: Serveur, commande: string, options: { delaiMs?: number; signal?: AbortSignal } = {}): Promise<Sortie> {
@@ -97,8 +119,8 @@ export function executer(serveur: Serveur, commande: string, options: { delaiMs?
   options.signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const client = new ssh2.Client();
-    let stdout = '';
-    let stderr = '';
+    const stdout = new Tampon();
+    const stderr = new Tampon();
     let fini = false;
     let interrompue = false;
     let refus: string | null = null;
@@ -112,7 +134,7 @@ export function executer(serveur: Serveur, commande: string, options: { delaiMs?
     };
     const couper = () => {
       interrompue = true;
-      finir(() => resolve({ code: null, stdout: tronquer(stdout), stderr: tronquer(stderr), interrompue }));
+      finir(() => resolve({ code: null, stdout: stdout.texte(), stderr: stderr.texte(), interrompue }));
     };
     const minuteur = setTimeout(couper, options.delaiMs ?? 120_000);
     const surArret = () => couper();
@@ -121,9 +143,9 @@ export function executer(serveur: Serveur, commande: string, options: { delaiMs?
     client.on('ready', () => {
       client.exec(commande, (error, stream) => {
         if (error) return finir(() => reject(error));
-        stream.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
-        stream.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
-        stream.on('close', (code: number | null) => finir(() => resolve({ code, stdout: tronquer(stdout), stderr: tronquer(stderr), interrompue })));
+        stream.on('data', (chunk: Buffer) => stdout.ajouter(chunk.toString()));
+        stream.stderr.on('data', (chunk: Buffer) => stderr.ajouter(chunk.toString()));
+        stream.on('close', (code: number | null) => finir(() => resolve({ code, stdout: stdout.texte(), stderr: stderr.texte(), interrompue })));
       });
     });
     client.on('error', (error) => finir(() => reject(new Error(refus ?? `Connexion à ${serveur.name} impossible : ${error.message}`))));

@@ -42,9 +42,13 @@ let installe: Promise<string | null> | undefined;
 const claudeInstalle = () =>
   (installe ??= new Promise((resolve) => execFile('claude', ['--version'], { timeout: 15_000 }, (error, stdout) => resolve(error ? null : stdout.trim()))));
 
-/** Le compte GitHub du jeton, gardé en mémoire (relu après un changement de jeton). */
+/** Le compte GitHub du jeton, gardé en mémoire (relu après un changement de jeton, ou après un échec). */
 let compte: Promise<string | null> | undefined;
-const compteGithub = () => (compte ??= githubAccount().catch(() => null));
+const compteGithub = () =>
+  (compte ??= githubAccount().catch(() => {
+    compte = undefined;
+    return null;
+  }));
 
 async function vue() {
   const projets = await listProjets();

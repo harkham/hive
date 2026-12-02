@@ -148,7 +148,7 @@ function Reserve({ view, onView }: { view: DevView; onView: SetView }) {
             <span>% de la semaine</span>
           </label>
           {limit !== undefined && limit !== abonnement.settings.weekLimit && (
-            <button className="primary" disabled={busy || !(limit >= 1 && limit <= 100)} onClick={() => run(() => devApi.saveLimits({ weekLimit: limit })).then((v) => v && (onView(v), setLimit(undefined)))}>
+            <button className="primary" disabled={busy || !Number.isInteger(limit) || limit < 1 || limit > 100} onClick={() => run(() => devApi.saveLimits({ weekLimit: limit })).then((v) => v && (onView(v), setLimit(undefined)))}>
               Enregistrer
             </button>
           )}

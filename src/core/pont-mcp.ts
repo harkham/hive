@@ -6,6 +6,9 @@
 // accord », simulation et journal s'appliquent. Le pont s'ouvre avec un secret propre à l'exécution et se ferme avec
 // elle : aucune session de Hive n'est nécessaire, et aucune autre exécution n'est atteignable avec ce secret.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from '../config.ts';
 import type { AgentContext, BetaToolResultBlockParam } from './types.ts';
 
 export interface OutilPont {
@@ -22,6 +25,13 @@ export interface Pont {
 
 const ponts = new Map<string, Pont>();
 let adresse: string | null = null;
+
+/** Le dossier des fichiers de configuration du pont (avec son secret) : hors des espaces de travail, pour Hive seul. */
+export function dossierPonts(): string {
+  const dossier = path.join(config.dataDir, 'ponts');
+  fs.mkdirSync(dossier, { recursive: true, mode: 0o700 });
+  return dossier;
+}
 
 /** Appelé par le serveur une fois à l'écoute : sans lui (npm run agent), pas de pont. */
 export function definirAdressePont(base: string): void {
@@ -62,8 +72,10 @@ export function pontPour(authorization: string | undefined): Pont | undefined {
   const secret = authorization?.match(/^Bearer\s+(\S+)$/)?.[1];
   if (!secret) return undefined;
   // Comparaison à temps constant : le secret ne se devine pas caractère par caractère.
+  const recu = Buffer.from(secret);
   for (const [known, pont] of ponts) {
-    if (known.length === secret.length && crypto.timingSafeEqual(Buffer.from(known), Buffer.from(secret))) return pont;
+    const attendu = Buffer.from(known);
+    if (attendu.length === recu.length && crypto.timingSafeEqual(attendu, recu)) return pont;
   }
   return undefined;
 }

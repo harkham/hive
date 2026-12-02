@@ -15,8 +15,11 @@ const run = promisify(execFile);
 
 export const espacesDir = () => path.join(config.dataDir, 'espaces');
 export const espaceDe = (agentId: string) => path.join(espacesDir(), agentId);
-/** Le HOME de Claude Code : vide de toute configuration personnelle, gardé d'une exécution à l'autre. */
-export const homeClaudeCode = () => path.join(espacesDir(), '.home');
+/**
+ * Un HOME pour Claude Code : vide de toute configuration personnelle, gardé d'une exécution à l'autre. Un par agent
+ * (ses sessions ne se mélangent pas à celles des autres) ; « commun » pour les commandes git de Hive et la sonde.
+ */
+export const homeClaudeCode = (nom = 'commun') => path.join(espacesDir(), '.home', nom);
 
 export const IDENTITE_GIT = {
   GIT_AUTHOR_NAME: 'Hive (Claude Code)',
@@ -27,10 +30,11 @@ export const IDENTITE_GIT = {
 
 /** L'environnement des commandes git de Hive : construit de zéro, sans .env ni configuration personnelle. */
 export function envGit(extra: Record<string, string> = {}): Record<string, string> {
-  fs.mkdirSync(homeClaudeCode(), { recursive: true });
+  const home = extra.HOME ?? homeClaudeCode();
+  fs.mkdirSync(home, { recursive: true });
   return {
     PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
-    HOME: homeClaudeCode(),
+    HOME: home,
     LANG: process.env.LANG ?? 'C.UTF-8',
     GIT_TERMINAL_PROMPT: '0',
     GIT_CONFIG_NOSYSTEM: '1',
@@ -49,7 +53,7 @@ export function authGithub(token: string): Record<string, string> {
   };
 }
 
-const SURETE = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'credential.helper='];
+const SURETE = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'credential.helper=', '-c', 'protocol.ext.allow=never'];
 
 export async function git(espace: string, args: string[], extra: Record<string, string> = {}): Promise<string> {
   try {
@@ -117,6 +121,8 @@ export interface Preparation {
   branche: string;
   /** Une branche de récupération, si une exécution interrompue avait laissé du travail non commité. */
   recupere: string | null;
+  /** La branche principale n'a pas pu être mise à jour (dépôt privé sans jeton…) : on part de la dernière connue. */
+  avertissement: string | null;
 }
 
 /** Le dépôt GitHub du projet (retenu à sa connexion) et le jeton : de quoi récupérer et pousser. */
@@ -127,8 +133,49 @@ export interface AccesGithub {
 }
 
 const urlGithub = (repo: string) => `https://github.com/${repo}.git`;
-/** Pour les commandes qui parlent à GitHub : HTTPS seulement. */
-const HTTPS_SEUL = ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always'];
+/** Pour les commandes qui parlent au réseau : HTTPS seulement, certificat vérifié, sans proxy. */
+const HTTPS_SEUL = ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always', '-c', 'http.sslVerify=true', '-c', 'http.proxy='];
+
+/**
+ * Remet le dépôt dans un état connu avant que Hive y lance git : Claude Code a pu écrire dans .git/config (un filtre
+ * exécuté au « git add », un programme de signature au commit, un proxy ou une réécriture d'adresse au push…). La
+ * configuration est réécrite d'après un modèle fixe (seule l'adresse HTTPS du remote est gardée), et les attributs
+ * locaux sont effacés.
+ */
+async function assainir(espace: string): Promise<void> {
+  const dotGit = path.join(espace, '.git');
+  const stat = fs.lstatSync(dotGit);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error(`${dotGit} n’est pas un dossier : espace de travail refusé.`);
+  const lire = (key: string) => git(espace, ['config', '--file', path.join(dotGit, 'config'), '--get', key]).catch(() => '');
+  const url = await lire('remote.origin.url');
+  const sha256 = (await lire('extensions.objectformat')) === 'sha256';
+  const lignes = ['[core]', `\trepositoryformatversion = ${sha256 ? 1 : 0}`, '\tfilemode = true', '\tbare = false', '\tlogallrefupdates = true'];
+  if (sha256) lignes.push('[extensions]', '\tobjectformat = sha256');
+  if (/^https:\/\/[^\s"\\]+$/.test(url)) lignes.push('[remote "origin"]', `\turl = ${url}`, '\tfetch = +refs/heads/*:refs/remotes/origin/*');
+  fs.writeFileSync(path.join(dotGit, 'config'), `${lignes.join('\n')}\n`);
+  fs.rmSync(path.join(dotGit, 'info', 'attributes'), { force: true });
+}
+
+/** Sort d'un rebase, d'un merge, d'un cherry-pick ou d'un revert laissé en cours : le travail reste dans l'arbre. */
+async function quitterOperations(espace: string): Promise<void> {
+  const dotGit = path.join(espace, '.git');
+  const operations: Array<[string[], string]> = [
+    [['rebase-merge', 'rebase-apply'], 'rebase'],
+    [['MERGE_HEAD'], 'merge'],
+    [['CHERRY_PICK_HEAD'], 'cherry-pick'],
+    [['REVERT_HEAD'], 'revert'],
+  ];
+  for (const [marques, commande] of operations) {
+    if (!marques.some((m) => fs.existsSync(path.join(dotGit, m)))) continue;
+    await git(espace, [commande, '--quit']).catch(() => undefined);
+    for (const m of marques) fs.rmSync(path.join(dotGit, m), { recursive: true, force: true });
+  }
+}
+
+const sale = async (espace: string) => (await git(espace, ['status', '--porcelain'])) !== '';
+
+/** Le projet a-t-il son clone ? */
+export const espacePret = (agentId: string) => exists(espaceDe(agentId));
 
 /**
  * Prépare une exécution : range ce qu'une exécution interrompue aurait laissé (commité sur une branche à part, rien
@@ -138,8 +185,10 @@ const HTTPS_SEUL = ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=al
 export async function preparer(agentId: string, runId: number, github: AccesGithub | null): Promise<Preparation> {
   const espace = espaceDe(agentId);
   if (!exists(espace)) throw new Error(`Pas de projet pour cet agent : connecte un dépôt dans Développement (dossier attendu : ${espace}).`);
+  await assainir(espace);
+  await quitterOperations(espace);
   let recupere: string | null = null;
-  if (await git(espace, ['status', '--porcelain'])) {
+  if (await sale(espace)) {
     const current = await git(espace, ['branch', '--show-current']);
     if (!current.startsWith('hive/')) {
       recupere = `hive/recupere-${runId}`;
@@ -149,6 +198,7 @@ export async function preparer(agentId: string, runId: number, github: AccesGith
     await git(espace, ['commit', '-m', 'Travail laissé par une exécution interrompue (rangé par Hive)']);
   }
   let base: string;
+  let avertissement: string | null = null;
   if (github) {
     const principale = github.defaultBranch;
     await git(espace, [...HTTPS_SEUL, 'fetch', urlGithub(github.repo), `+refs/heads/${principale}:refs/remotes/origin/${principale}`], authGithub(github.token));
@@ -158,13 +208,16 @@ export async function preparer(agentId: string, runId: number, github: AccesGith
     const principale = await defaultBranch(espace, remote !== null);
     base = principale;
     if (remote) {
-      await git(espace, ['fetch', '--prune', 'origin']);
-      base = `origin/${principale}`;
+      // Sans jeton (dépôt privé) ou sans réseau : on part de la dernière version connue de la branche principale.
+      await git(espace, [...HTTPS_SEUL, 'fetch', '--prune', 'origin']).catch((error: Error) => {
+        avertissement = `Branche principale pas mise à jour (${error.message.split('\n')[0]}) : départ de la dernière version connue.`;
+      });
+      if (await git(espace, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${principale}`]).catch(() => '')) base = `origin/${principale}`;
     }
   }
   const branche = `hive/execution-${runId}`;
   await git(espace, ['switch', '-C', branche, base]);
-  return { base, branche, recupere };
+  return { base, branche, recupere, avertissement };
 }
 
 export interface Bilan {
@@ -175,16 +228,33 @@ export interface Bilan {
   stat: string;
   /** Du travail non commité, commité par Hive à la fin. */
   enCours: boolean;
+  /** Du travail laissé hors de la branche de l'exécution (Claude Code en a changé), commité à part. */
+  recupere: string | null;
 }
 
 /** Après l'exécution : commite ce qui ne l'a pas été, compte les commits, et supprime la branche si elle est vide. */
 export async function terminer(agentId: string, preparation: Preparation): Promise<Bilan> {
   const espace = espaceDe(agentId);
   const { base, branche } = preparation;
+  await assainir(espace);
+  await quitterOperations(espace);
+  // Claude Code a pu changer de branche malgré la consigne (ou s'arrêter sur une HEAD détachée) : son travail non
+  // commité va sur une branche à part, puis on revient sur celle de l'exécution.
+  let recupere: string | null = null;
+  if ((await git(espace, ['branch', '--show-current'])) !== branche) {
+    if (await sale(espace)) {
+      recupere = `${branche}-recupere`;
+      await git(espace, ['switch', '-C', recupere]);
+      await git(espace, ['add', '-A']);
+      await git(espace, ['commit', '-m', 'Travail laissé hors de la branche de l’exécution (rangé par Hive)']);
+    }
+    await git(espace, ['switch', branche]).catch(() => undefined);
+  }
+  if (!(await git(espace, ['rev-parse', '--verify', '--quiet', `refs/heads/${branche}`]).catch(() => ''))) {
+    return { branche: null, commits: 0, stat: '', enCours: false, recupere };
+  }
   let enCours = false;
-  if (await git(espace, ['status', '--porcelain'])) {
-    // Claude Code a pu changer de branche malgré la consigne : on revient sur celle de l'exécution.
-    if ((await git(espace, ['branch', '--show-current'])) !== branche) await git(espace, ['switch', branche]).catch(() => undefined);
+  if (await sale(espace)) {
     await git(espace, ['add', '-A']);
     await git(espace, ['commit', '-m', 'Travail en cours, arrêté avant la fin (commité par Hive)']);
     enCours = true;
@@ -193,12 +263,14 @@ export async function terminer(agentId: string, preparation: Preparation): Promi
   if (commits === 0) {
     await git(espace, ['switch', '--detach', base]);
     await git(espace, ['branch', '-D', branche]);
-    return { branche: null, commits: 0, stat: '', enCours };
+    return { branche: null, commits: 0, stat: '', enCours, recupere };
   }
-  return { branche, commits, stat: await git(espace, ['diff', '--stat', `${base}...${branche}`]), enCours };
+  return { branche, commits, stat: await git(espace, ['diff', '--stat', `${base}...${branche}`]), enCours, recupere };
 }
 
 /** Pousse la branche sur GitHub, à l'adresse retenue à la connexion du projet. */
 export async function pousser(agentId: string, branche: string, github: AccesGithub): Promise<void> {
-  await git(espaceDe(agentId), [...HTTPS_SEUL, 'push', urlGithub(github.repo), `${branche}:refs/heads/${branche}`], authGithub(github.token));
+  const espace = espaceDe(agentId);
+  await assainir(espace);
+  await git(espace, [...HTTPS_SEUL, 'push', urlGithub(github.repo), `${branche}:refs/heads/${branche}`], authGithub(github.token));
 }

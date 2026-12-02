@@ -206,6 +206,9 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
       recordEvent(runId, 'erreur', message, { stack: error instanceof Error ? error.stack : String(error) });
     } finally {
       running.delete(runId);
+      // Ce qui traîne encore (une question sans réponse, un outil appelé par Claude Code juste avant d'être arrêté) :
+      // annulé, pour qu'une réponse tardive ne lance rien au nom d'une exécution finie.
+      controller.abort();
       if (options.conversationId !== undefined) touchConversation(options.conversationId);
     }
     // Ses fichiers sont effacés quand plus rien ne les attend (dans un scénario : à la fin du scénario).

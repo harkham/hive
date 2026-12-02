@@ -20,9 +20,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { claudeCodeToken, overLimit, saveUsage, getUsage, usageFromRateLimit } from '../../src/core/claude-code.ts';
-import { envGit, espaceDe, git, homeClaudeCode, pousser, preparer, terminer, type AccesGithub, type Bilan, type Preparation } from '../../src/core/espaces.ts';
+import { envGit, espaceDe, espacePret, git, homeClaudeCode, pousser, preparer, terminer, type AccesGithub, type Bilan, type Preparation } from '../../src/core/espaces.ts';
 import { githubToken, openPullRequest } from '../../src/core/github.ts';
-import { ouvrirPont, outilsPont } from '../../src/core/pont-mcp.ts';
+import { dossierPonts, ouvrirPont, outilsPont } from '../../src/core/pont-mcp.ts';
 import { depotDe } from '../../src/core/projets.ts';
 import { defineHarness, type AgentContext } from '../../src/sdk.ts';
 
@@ -153,6 +153,7 @@ export default defineHarness({
   async run(ctx) {
     const deja = overLimit(getUsage());
     if (deja) return `Rien lancé : ${deja}. Hive reprendra quand l’abonnement aura de la marge.`;
+    if (!espacePret(ctx.agent.id)) throw new Error(`Pas de projet pour cet agent : connecte un dépôt dans Développement (dossier attendu : ${espaceDe(ctx.agent.id)}).`);
     const token = claudeCodeToken();
     if (!token) throw new Error('Pas de token d’abonnement Claude Code : ajoute-le dans Développement (créé avec « claude setup-token »).');
     if (occupes.has(ctx.agent.id)) throw new Error('Claude Code travaille déjà sur ce projet : réessaie quand il aura fini.');
@@ -166,6 +167,7 @@ export default defineHarness({
       if (depot && !jeton) ctx.log('Pas de jeton GitHub : la branche restera dans l’espace de travail, sans pull request.');
       const preparation = simulation ? null : await preparer(ctx.agent.id, ctx.run.id, github);
       if (preparation?.recupere) ctx.log(`Travail d’une exécution interrompue rangé sur ${preparation.recupere}`);
+      if (preparation?.avertissement) ctx.log(preparation.avertissement);
       if (preparation) ctx.log(`Branche ${preparation.branche}, depuis ${preparation.base}`);
       let texte: string;
       let bilan: Bilan | null = null;
@@ -174,10 +176,12 @@ export default defineHarness({
       } finally {
         if (preparation) {
           bilan = await terminer(ctx.agent.id, preparation);
+          if (bilan.recupere) ctx.log(`Travail laissé hors de la branche de l’exécution : rangé sur ${bilan.recupere}`);
           ctx.log(bilan.branche ? `${bilan.commits} commit${bilan.commits > 1 ? 's' : ''} sur ${bilan.branche}` : 'Aucune modification : branche supprimée', bilan);
         }
       }
       const lignes = [texte];
+      if (bilan?.recupere) lignes.push(`Du travail laissé hors de la branche a été rangé sur ${bilan.recupere} (dans l’espace de travail).`);
       if (bilan?.branche) {
         lignes.push(`Branche ${bilan.branche} : ${bilan.commits} commit${bilan.commits > 1 ? 's' : ''}${bilan.enCours ? ' (dont le travail en cours, commité par Hive)' : ''}.`);
         if (github) lignes.push(await publier(ctx, github, bilan.branche, bilan, texte));
@@ -215,8 +219,12 @@ async function publier(ctx: AgentContext, github: AccesGithub, branche: string, 
 
 /** Lance Claude Code et suit son flux jusqu'au bout ; renvoie sa réponse finale (ou la raison d'un arrêt prévu). */
 function lancer(ctx: AgentContext, token: string, preparation: Preparation | null): Promise<string> {
+  // Arrêté pendant la préparation (git fetch…) : on ne lance rien (le signal déjà annulé ne préviendrait plus).
+  ctx.signal.throwIfAborted();
+  const projet = instructionsProjet(espaceDe(ctx.agent.id));
   const consignes = [
     ctx.instructions().trim(),
+    projet ? `Les instructions du projet (son CLAUDE.md, lu pour toi par Hive) :\n\n${projet}` : null,
     'Tu travailles pour Hive, sans personne pour te répondre en direct : ne pose pas de question, fais au mieux et dis-le dans ta réponse finale.',
     preparation
       ? `Tu es sur la branche ${preparation.branche}, créée pour toi. Commite ton travail avec des messages clairs. Ne change pas de branche et ne pousse rien : Hive s'en charge.`
@@ -226,10 +234,10 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
     .filter(Boolean)
     .join('\n\n');
   // Les outils de Hive activés pour l'agent (carnet, serveurs…), par le pont MCP de cette exécution. Le fichier de
-  // configuration (avec le secret du pont) n'est lisible que par Hive, et disparaît avec l'exécution.
+  // configuration (avec le secret du pont) est hors des espaces de travail, et disparaît avec l'exécution.
   const pont = ouvrirPont(ctx);
   if (!pont && outilsPont(ctx).length > 0) ctx.log('Outils de Hive indisponibles pour Claude Code : Hive ne tourne pas en serveur (lancé depuis le terminal).');
-  const configMcp = pont ? path.join(homeClaudeCode(), `mcp-${ctx.run.id}.json`) : null;
+  const configMcp = pont ? path.join(dossierPonts(), `${ctx.run.id}.json`) : null;
   if (pont && configMcp) {
     fs.writeFileSync(configMcp, JSON.stringify({ mcpServers: { hive: { type: 'http', url: pont.url, headers: { Authorization: `Bearer ${pont.secret}` } } } }), { mode: 0o600 });
     ctx.log(`Outils de Hive pour Claude Code : ${pont.outils.map((o) => o.name).join(', ')}`);
@@ -245,6 +253,10 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
     '--model', ctx.settings.model,
     '--effort', ctx.settings.effort,
     '--append-system-prompt', consignes,
+    // Pas les réglages du dépôt (.claude/settings.json) : ils pourraient ajouter des hooks, des permissions, ou envoyer
+    // le token ailleurs (ANTHROPIC_BASE_URL). Le HOME de l'agent est vide : rien d'autre n'est chargé. Revers : Claude
+    // Code ne lit plus le CLAUDE.md lui-même, Hive le lui donne (plus haut).
+    '--setting-sources', 'user',
     // Seulement le pont de Hive : pas les serveurs MCP qu'un .mcp.json du dépôt déclarerait.
     '--strict-mcp-config',
     ...(configMcp ? ['--mcp-config', configMcp] : []),
@@ -259,6 +271,7 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
     const enfant = spawn('claude', args, {
       cwd: espaceDe(ctx.agent.id),
       env: envGit({
+        HOME: homeClaudeCode(ctx.agent.id),
         CLAUDE_CODE_OAUTH_TOKEN: token,
         DISABLE_AUTOUPDATER: '1',
         // Un outil de Hive peut attendre ta réponse (une commande sur un serveur « avec ton accord ») : 4 h au plus.
@@ -268,6 +281,7 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
       detached: true,
     });
     enfants.add(enfant);
+    if (ctx.signal.aborted) tuer(enfant);
     let arret: { raison: string; erreur: boolean } | null = null;
     let resultat: Extract<Suite, { type: 'resultat' }> | null = null;
     let erreurs = '';
@@ -325,4 +339,24 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
     });
     enfant.stdin.end(ctx.task);
   }).finally(fermerPont);
+}
+
+/** Au-delà, le CLAUDE.md est coupé : il va dans le prompt système à chaque requête. */
+const MAX_INSTRUCTIONS = 40_000;
+
+/**
+ * Le CLAUDE.md à la racine du projet, s'il y en a un : un vrai fichier, pas un lien (qui pourrait désigner un fichier
+ * hors du dépôt, envoyé ensuite à Claude).
+ */
+export function instructionsProjet(espace: string): string | null {
+  const fichier = path.join(espace, 'CLAUDE.md');
+  try {
+    const stat = fs.lstatSync(fichier);
+    if (!stat.isFile()) return null;
+    const texte = fs.readFileSync(fichier, 'utf8').trim();
+    if (!texte) return null;
+    return texte.length > MAX_INSTRUCTIONS ? `${texte.slice(0, MAX_INSTRUCTIONS)}\n\n[… CLAUDE.md coupé : lis la suite dans le fichier]` : texte;
+  } catch {
+    return null;
+  }
 }

@@ -73,6 +73,11 @@ test('le pont : sans le bon secret, ou une fois fermé, rien ne passe', async ()
   await assert.rejects(client(pont.url, pont.secret));
   const response = await fetch(pont.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   assert.equal(response.status, 401);
+  // Un secret de la bonne longueur en caractères mais pas en octets : 401, pas une erreur du serveur.
+  const autre = ouvrirPont(fauxContexte([]))!;
+  const accentue = await fetch(autre.url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${'é'.repeat(autre.secret.length)}` }, body: '{}' });
+  assert.equal(accentue.status, 401);
+  autre.fermer();
 });
 
 // ---- Les serveurs SSH, face à un serveur jetable
@@ -100,6 +105,7 @@ const sshd = new ssh2.Server({ hostKeys: [ssh2.utils.generateKeyPairSync('ed2551
           flux.exit(3);
           return flux.end();
         } else if (info.command === 'attente') return; // ne répond jamais
+        else if (info.command === 'bavard') for (let i = 0; i < 200; i++) flux.write(`${String(i).padStart(4, '0')} ${'x'.repeat(995)}\n`);
         flux.exit(0);
         flux.end();
       });
@@ -131,6 +137,12 @@ test('un serveur : sa clé créée par Hive (la privée au coffre), la clé du s
   assert.deepEqual(await executer(serveur, 'echo bonjour'), { code: 0, stdout: 'bonjour\n', stderr: '', interrompue: false });
   assert.deepEqual(await executer(serveur, 'erreur'), { code: 3, stdout: '', stderr: 'boum\n', interrompue: false });
   assert.equal((await executer(serveur, 'attente', { delaiMs: 300 })).interrompue, true);
+  // Une sortie énorme : gardée au fil de l'eau, le début et la fin seulement.
+  const bavard = await executer(serveur, 'bavard');
+  assert.ok(bavard.stdout.length < 21_000, `${bavard.stdout.length} caractères gardés`);
+  assert.match(bavard.stdout, /^0000 x+/);
+  assert.match(bavard.stdout, /caractères coupés/);
+  assert.match(bavard.stdout, /0199 x+\n$/);
   const arret = new AbortController();
   setTimeout(() => arret.abort(), 100);
   assert.equal((await executer(serveur, 'attente', { signal: arret.signal })).interrompue, true);

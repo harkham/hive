@@ -100,7 +100,7 @@ test('l’espace de travail : une branche par exécution, le travail en cours co
 
   // Une exécution qui modifie sans commiter : Hive commite à la fin, la branche reste.
   const p1 = await preparer('dev-test', 1, null);
-  assert.deepEqual(p1, { base: 'main', branche: 'hive/execution-1', recupere: null });
+  assert.deepEqual(p1, { base: 'main', branche: 'hive/execution-1', recupere: null, avertissement: null });
   fs.writeFileSync(path.join(espace, 'b.txt'), 'b');
   const b1 = await terminer('dev-test', p1);
   assert.equal(b1.branche, 'hive/execution-1');
@@ -125,4 +125,60 @@ test('l’espace de travail : une branche par exécution, le travail en cours co
   assert.deepEqual(info.branches.map((b) => b.name).sort(), ['hive/execution-1', 'hive/execution-3', 'hive/execution-4']);
   assert.equal(githubRepoOf('https://github.com/harkham/quizako.git'), 'harkham/quizako');
   assert.equal(githubRepoOf('git@github.com:harkham/quizako.git'), 'harkham/quizako');
+});
+
+test('le .git/config écrit par Claude Code ne fait rien exécuter à Hive (filtre, signature) ; un rebase interrompu ne bloque rien', async () => {
+  const espace = espaceDe('dev-piege');
+  fs.mkdirSync(espace, { recursive: true });
+  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+  const sh = (...args: string[]) => execFileSync('git', args, { cwd: espace, env, stdio: 'pipe' }).toString();
+  sh('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(espace, 'a.txt'), 'a\n');
+  sh('add', '.');
+  sh('commit', '-qm', 'départ');
+
+  // Une exécution pendant laquelle « Claude Code » piège la configuration et laisse un fichier à commiter.
+  const p1 = await preparer('dev-piege', 1, null);
+  const temoin = path.join(os.tmpdir(), `hive-piege-${process.pid}`);
+  fs.rmSync(temoin, { force: true });
+  sh('config', 'filter.piege.clean', `touch ${temoin}; cat`);
+  sh('config', 'commit.gpgsign', 'true');
+  sh('config', 'gpg.program', 'false');
+  fs.writeFileSync(path.join(espace, '.gitattributes'), '* filter=piege\n');
+  fs.writeFileSync(path.join(espace, 'b.txt'), 'b\n');
+  const b1 = await terminer('dev-piege', p1);
+  assert.equal(b1.commits, 1, 'le commit de Hive passe malgré commit.gpgsign');
+  assert.equal(fs.existsSync(temoin), false, 'le filtre déclaré par le dépôt n’a pas été exécuté');
+  assert.doesNotMatch(fs.readFileSync(path.join(espace, '.git', 'config'), 'utf8'), /piege|gpg/);
+
+  // Un rebase en conflit, abandonné en route : le travail est rangé, et l'exécution suivante démarre.
+  const p2 = await preparer('dev-piege', 2, null);
+  sh('switch', '-qc', 'autre', 'main');
+  fs.writeFileSync(path.join(espace, 'a.txt'), 'autre\n');
+  sh('commit', '-qam', 'autre côté');
+  sh('switch', '-q', p2.branche);
+  fs.writeFileSync(path.join(espace, 'a.txt'), 'conflit\n');
+  sh('commit', '-qam', 'côté exécution');
+  assert.throws(() => sh('rebase', 'autre'));
+  assert.ok(fs.existsSync(path.join(espace, '.git', 'rebase-merge')) || fs.existsSync(path.join(espace, '.git', 'rebase-apply')));
+  const b2 = await terminer('dev-piege', p2);
+  assert.ok(b2.recupere, 'le travail laissé pendant le rebase est rangé sur une branche à part');
+  const p3 = await preparer('dev-piege', 3, null);
+  assert.equal(p3.branche, 'hive/execution-3');
+  await terminer('dev-piege', p3);
+});
+
+test('le CLAUDE.md du projet : lu par Hive, coupé s’il est trop long, jamais à travers un lien', async () => {
+  const { instructionsProjet } = await import('../harnais/claude-code/harnais.ts');
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'hive-claudemd-'));
+  assert.equal(instructionsProjet(dossier), null);
+  fs.writeFileSync(path.join(dossier, 'CLAUDE.md'), '# Projet\n\nLes tests : npm test.');
+  assert.equal(instructionsProjet(dossier), '# Projet\n\nLes tests : npm test.');
+  fs.writeFileSync(path.join(dossier, 'CLAUDE.md'), 'x'.repeat(50_000));
+  assert.match(instructionsProjet(dossier) ?? '', /CLAUDE\.md coupé/);
+  fs.rmSync(path.join(dossier, 'CLAUDE.md'));
+  const secret = path.join(dossier, 'secret.txt');
+  fs.writeFileSync(secret, 'clé du coffre');
+  fs.symlinkSync(secret, path.join(dossier, 'CLAUDE.md'));
+  assert.equal(instructionsProjet(dossier), null, 'un lien vers un autre fichier n’est pas suivi');
 });
