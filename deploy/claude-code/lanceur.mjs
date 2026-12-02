@@ -1,0 +1,144 @@
+// Le lanceur de Claude Code, dans son conteneur du pod de Hive (voir deploy/README.md, « Claude Code sur le serveur »).
+// Hive lui demande de lancer `claude` (POST /lancer) au lieu de le lancer lui-même : Claude Code tourne ainsi loin de
+// la base et du coffre de Hive, qu'il ne voit pas. Ce conteneur ne voit que les clones (ESPACES_DIR).
+//
+// - N'écoute que sur 127.0.0.1 : seuls les conteneurs du pod peuvent l'appeler.
+// - Ne lance que `claude`, avec son propre PATH, dans un dossier sous ESPACES_DIR (chemin réel vérifié).
+// - Chaque lancement a un dossier privé, dans ce conteneur (hors du volume partagé), effacé à la fin : son HOME neuf et
+//   les fichiers que Hive envoie (la configuration du pont, avec son secret). « {{prive}} » dans les arguments le
+//   désigne.
+// - Répond une enveloppe JSON par ligne : {t:'out',d} (sortie standard, ligne par ligne), {t:'err',d}, {t:'ping'}
+//   toutes les 30 s (une connexion muette serait coupée), puis {t:'fin',code} ou {t:'echec',erreur}.
+// - Connexion fermée par Hive (« Arrêter ») : Claude Code et ses enfants sont tués.
+// - Ne journalise jamais le corps des requêtes : il contient le token de l'abonnement.
+import { execFile, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline';
+
+const PORT = Number(process.env.PORT ?? 8090);
+const ESPACES_DIR = process.env.ESPACES_DIR ?? '/data/espaces';
+fs.mkdirSync(ESPACES_DIR, { recursive: true });
+const ESPACES = fs.realpathSync(ESPACES_DIR);
+const MAX_CORPS = 2 * 1024 * 1024;
+const groupes = new Set();
+
+const tuer = (enfant) => {
+  try {
+    process.kill(-enfant.pid, 'SIGTERM');
+  } catch {
+    // déjà fini
+  }
+};
+
+function lire(req) {
+  return new Promise((resolve, reject) => {
+    let taille = 0;
+    const morceaux = [];
+    req.on('data', (chunk) => {
+      taille += chunk.length;
+      if (taille > MAX_CORPS) reject(new Error('Requête trop grosse'));
+      else morceaux.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(morceaux).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+function dansEspaces(cwd) {
+  try {
+    const reel = fs.realpathSync(cwd);
+    return reel === ESPACES || reel.startsWith(ESPACES + path.sep) ? reel : null;
+  } catch {
+    return null;
+  }
+}
+
+async function lancer(req, res) {
+  let demande;
+  try {
+    demande = JSON.parse(await lire(req));
+  } catch {
+    res.writeHead(400).end('Requête illisible');
+    return;
+  }
+  const { args, cwd, env, stdin, fichiers } = demande ?? {};
+  const dossier = typeof cwd === 'string' ? dansEspaces(cwd) : null;
+  if (!Array.isArray(args) || !args.every((a) => typeof a === 'string') || !dossier || typeof env !== 'object' || env === null) {
+    res.writeHead(400).end('Lancement refusé : arguments ou dossier invalides');
+    return;
+  }
+  res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
+  const envoyer = (enveloppe) => res.write(`${JSON.stringify(enveloppe)}\n`);
+
+  const prive = fs.mkdtempSync(path.join(os.tmpdir(), 'lancement-'));
+  const home = path.join(prive, 'home');
+  fs.mkdirSync(home);
+  for (const [nom, contenu] of Object.entries(fichiers ?? {})) {
+    if (typeof contenu === 'string') fs.writeFileSync(path.join(prive, path.basename(nom)), contenu, { mode: 0o600 });
+  }
+  let fini = false;
+  const terminer = (enveloppe) => {
+    if (fini) return;
+    fini = true;
+    clearInterval(battement);
+    fs.rmSync(prive, { recursive: true, force: true });
+    envoyer(enveloppe);
+    res.end();
+  };
+  const battement = setInterval(() => envoyer({ t: 'ping' }), 30_000);
+
+  const enfant = spawn('claude', args.map((a) => a.replaceAll('{{prive}}', prive)), {
+    cwd: dossier,
+    env: { ...Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === 'string')), PATH: process.env.PATH, HOME: home },
+    stdio: ['pipe', 'pipe', 'pipe'],
+    detached: true,
+  });
+  groupes.add(enfant);
+  enfant.on('error', (error) => {
+    groupes.delete(enfant);
+    terminer({ t: 'echec', erreur: error.code ?? error.message });
+  });
+  enfant.stderr.on('data', (chunk) => envoyer({ t: 'err', d: chunk.toString() }));
+  readline.createInterface({ input: enfant.stdout }).on('line', (d) => envoyer({ t: 'out', d }));
+  enfant.on('close', (code) => {
+    groupes.delete(enfant);
+    terminer({ t: 'fin', code });
+  });
+  // Hive a fermé la connexion (« Arrêter », ou Hive redémarre) : on arrête tout.
+  res.on('close', () => {
+    if (!fini) tuer(enfant);
+  });
+  enfant.stdin.on('error', () => undefined);
+  enfant.stdin.end(typeof stdin === 'string' ? stdin : '');
+}
+
+const serveur = http.createServer((req, res) => {
+  if (req.method === 'POST' && req.url === '/lancer') {
+    lancer(req, res).catch((error) => {
+      if (!res.headersSent) res.writeHead(500).end(String(error?.message ?? error));
+      else res.end();
+    });
+  } else if (req.method === 'GET' && req.url === '/version') {
+    execFile('claude', ['--version'], { timeout: 15_000 }, (error, stdout) => {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ version: error ? null : stdout.trim() }));
+    });
+  } else {
+    res.writeHead(404).end();
+  }
+});
+// Aucun délai côté serveur : une tâche peut durer des heures (le battement garde la connexion vivante).
+serveur.requestTimeout = 0;
+serveur.headersTimeout = 60_000;
+serveur.listen(PORT, '127.0.0.1', () => console.log(`Lanceur de Claude Code : 127.0.0.1:${serveur.address().port}, espaces ${ESPACES}`));
+
+// Arrêt du conteneur : les Claude Code en cours (et leurs enfants) sont tués, puis on sort.
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.once(signal, () => {
+    groupes.forEach(tuer);
+    serveur.close();
+    setTimeout(() => process.exit(0), 1500).unref();
+  });
+}

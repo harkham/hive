@@ -37,45 +37,42 @@ sortir vers Internet, en plus de HTTPS. Si ta configuration remplace cette polit
 
 ### Claude Code sur le serveur (section Développement)
 
-**État** : pas encore installé. La page Développement affiche « Claude Code n'est pas installé sur ce serveur », et
-aucun projet ne peut y travailler. La route `/mcp/execution` (le pont de Claude Code vers les outils de Hive) répond 401
-sans le secret d'une exécution ; comme aucune exécution ne l'ouvre, elle ne donne accès à rien.
-
-**Pourquoi il n'est pas dans l'image de Hive** : dans le même conteneur, Claude Code (qui exécute le code des dépôts)
-pourrait lire la clé du coffre et `/data`, donc tous les secrets. Détail dans le README, « Pourquoi Claude Code n'est
-pas dans l'image de Hive ».
-
-**Ce qu'il reste à faire** : un conteneur à part, dans le même pod que Hive.
+Claude Code tourne dans **son propre conteneur, dans le pod de Hive** (`deploy/claude-code/`), pas dans l'image de
+Hive : dans le même conteneur, lui qui exécute le code des dépôts pourrait lire la clé du coffre et `/data`, donc tous
+les secrets (détail dans le README, « Pourquoi Claude Code n'est pas dans l'image de Hive »).
 
 ```
 pod hive
 ├─ conteneur hive          /data entier (base, coffre), HIVE_VAULT_KEY, git
-│      │ « lance claude avec ces arguments » (127.0.0.1 seulement)
+│      │ « lance claude avec ces arguments » (lanceur, 127.0.0.1:8090)
 │      ▼
-└─ conteneur claude-code   Claude Code, git, node et npm
-                           ne voit que /data/espaces (les clones), sans la clé du coffre ni les processus de Hive
+└─ conteneur claude-code   Claude Code (version figée dans son Dockerfile), git, node et npm
+                           ne voit que /data/espaces (volume hive-espaces : les clones)
                            appelle les outils de Hive par le pont (127.0.0.1:8080, le même pod)
 ```
 
-1. **Une image `deploy/claude-code/`** : Debian légère (sur Alpine, Claude Code demande des paquets en plus et le choix de son binaire a connu des bugs),
-   Node, git, Claude Code, et un petit lanceur qui exécute `claude` à la demande de Hive. Il n'écoute que sur
-   127.0.0.1 : seuls les conteneurs du pod peuvent l'appeler.
-2. **Le harnais** passe par ce lanceur quand une variable d'environnement le désigne, au lieu de lancer `claude`
-   lui-même (en local, rien ne change). La sonde de l'abonnement aussi.
-3. **`/mcp/execution` n'accepte plus que 127.0.0.1** : fermée depuis Internet sans toucher à l'Ingress, joignable
-   par le conteneur Claude Code puisqu'il est dans le pod.
-4. **L'image de Hive reçoit git** : Hive prépare les branches, les range et les pousse lui-même (Alpine n'a pas git).
-5. **Le Deployment** : le second conteneur, avec le volume `hive-data` monté seulement sur `espaces/` (même chemin
-   que chez Hive), sans `envFrom: hive-env`, et une limite de mémoire d'environ 2 Go (builds, tests).
-6. **Le volume** : 2 Go, c'est trop juste pour des clones et leurs `node_modules` : 10 à 20 Go, selon ce que permet le
-   stockage de k3s.
-7. **La NetworkPolicy** : ouvrir la sortie SSH (port 22, ou ceux de tes serveurs) pour le paquet Serveurs ; seuls
-   HTTPS et SMTP sortent aujourd'hui. HTTPS suffit à Claude Code (API, GitHub, npm).
-8. **Vérifier en local** avec Docker (deux conteneurs qui partagent un volume, comme dans le pod), puis sur le serveur :
-   une tâche, l'arrêt au seuil, le pont, une commande SSH.
+- **Le lanceur** (`deploy/claude-code/lanceur.mjs`) n'écoute que sur 127.0.0.1 : seuls les conteneurs du pod
+  l'appellent. Il ne lance que `claude`, dans un dossier sous `/data/espaces`, avec un HOME neuf à chaque fois, et
+  renvoie sa sortie ligne par ligne (avec un battement toutes les 30 s, pour qu'une longue attente ne coupe rien).
+  Hive l'utilise dès que `CLAUDE_CODE_LANCEUR` est défini (dans `deploy/base/hive.yaml`) ; sans elle (en local),
+  Hive lance `claude` lui-même.
+- **Ce que le conteneur ne voit pas** : la base, le coffre et sa clé (pas de `hive-env`), les processus de Hive.
+  Le token de l'abonnement arrive avec chaque lancement, et le secret du pont avec chaque exécution.
+- **Ce qu'il partage** : le réseau du pod. La NetworkPolicy vaut pour lui aussi (HTTPS, SMTP, SSH vers Internet,
+  Piper, et ce que ta configuration ajoute, comme le budget). Depuis le pod, Hive ne répond qu'au pont
+  (`/mcp/execution`) : le reste de son API refuse les connexions venues de 127.0.0.1. De l'extérieur, le pont
+  n'existe pas (404). Un dépôt piégé pourrait encore envoyer ailleurs le token de l'abonnement (Claude Code en a
+  besoin) : ne connecte que des dépôts dont tu connais le code.
+- **Le déploiement** : `deploy.sh` construit l'image quand son dossier change, vérifie `claude --version` et le lanceur
+  avant de la déployer (un conteneur qui ne démarre pas rendrait tout le pod indisponible, Hive compris), puis
+  l'envoie au registre. Si un déploiement tourne mal : `kubectl -n site rollout undo deploy/hive`.
+- **Une nouvelle version de Claude Code** : change la version dans `deploy/claude-code/Dockerfile`, puis déploie.
+- **Le volume** `hive-espaces` (20 Go demandés ; avec local-path, c'est indicatif : la place libre du disque compte).
+- **SSH** : la NetworkPolicy laisse sortir le port 22 vers Internet (paquet Serveurs). Un serveur du réseau local, ou
+  sur un autre port, s'ajoute dans ta configuration.
 
-**Une fois déployé**, dans la page Développement du serveur : colle le token de l'abonnement (le coffre du serveur
-n'est pas celui de ton Hive local), le jeton GitHub, puis connecte un dépôt et donne-lui un horaire.
+**Après le déploiement**, dans la page Développement du serveur : colle le token de l'abonnement (le coffre du
+serveur n'est pas celui de ton Hive local), le jeton GitHub, puis connecte un dépôt et donne-lui un horaire.
 
 ## Une seule fois
 

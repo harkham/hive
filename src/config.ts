@@ -32,4 +32,7 @@ export const config = {
   sourceEditing: process.env.HIVE_EDITION_CODE === '1',
   // Piper, la voix neuronale de la conversation vocale (deploy/piper) ; sans elle, les voix de l'appareil.
   piperUrl: process.env.PIPER_URL?.replace(/\/$/, '') || null,
+  // Le lanceur de Claude Code (deploy/claude-code), dans son propre conteneur du pod : Hive lui demande de lancer
+  // `claude` au lieu de le lancer lui-même. Sans lui (en local), Hive lance `claude` directement.
+  claudeCodeLanceur: process.env.CLAUDE_CODE_LANCEUR?.replace(/\/$/, '') || null,
 };

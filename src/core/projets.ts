@@ -56,7 +56,16 @@ function freeId(repo: string): string {
   const taken = new Set(listAgents().map((a) => a.id));
   for (let n = 1; ; n++) {
     const id = n === 1 ? base : `${base}-${n}`;
-    if (!taken.has(id) && !fs.existsSync(espaceDe(id))) return id;
+    // lstat : un lien symbolique cassé compte aussi comme pris.
+    const libre = (() => {
+      try {
+        fs.lstatSync(espaceDe(id));
+        return false;
+      } catch {
+        return true;
+      }
+    })();
+    if (!taken.has(id) && libre) return id;
   }
 }
 

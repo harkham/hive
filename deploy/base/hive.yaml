@@ -1,7 +1,7 @@
 # Hive dans un cluster Kubernetes (pensé pour k3s : Traefik, stockage local-path, cert-manager, registre local) :
 # la base générique, sans rien de propre à une installation. Ta configuration (domaine, espace de noms, protections,
 # accès en plus) la complète, hors de ce dépôt : voir deploy/README.md et l'exemple dans deploy/exemple/.
-# deploy/deploy.sh remplace IMAGE_TAG par la version qu'il vient de construire.
+# deploy/deploy.sh remplace IMAGE_TAG et CLAUDE_CODE_TAG par les versions qu'il vient de construire.
 # Secret à créer une fois (deploy/README.md) : hive-env avec HIVE_VAULT_KEY (et, si tu veux, ANTHROPIC_API_KEY).
 apiVersion: v1
 kind: Service
@@ -25,6 +25,19 @@ spec:
   resources:
     requests:
       storage: 2Gi
+---
+# Les clones des projets de la section Développement (data/espaces) : le seul volume que voit le conteneur de Claude
+# Code. Avec local-path, la taille n'est qu'indicative (pas de quota) : c'est la place libre du disque qui compte.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hive-espaces
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 20Gi
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -61,12 +74,16 @@ spec:
             - { name: FUSEAU, value: Europe/Paris }
             # La voix neuronale de la conversation vocale (piper.yaml).
             - { name: PIPER_URL, value: "http://piper:5000" }
+            # Le lanceur de Claude Code, dans le conteneur d'à côté (même pod, donc 127.0.0.1).
+            - { name: CLAUDE_CODE_LANCEUR, value: "http://127.0.0.1:8090" }
           envFrom:
             - secretRef:
                 name: hive-env
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: espaces
+              mountPath: /data/espaces
           readinessProbe:
             httpGet:
               path: /healthz
@@ -93,14 +110,36 @@ spec:
                 seconds: 5
           securityContext:
             allowPrivilegeEscalation: false
+        # Claude Code (section Développement), à part : il ne voit que les clones, ni /data, ni la clé du coffre (pas de
+        # hive-env), ni les processus de Hive. Hive lui demande de lancer `claude` (lanceur.mjs, sur 127.0.0.1:8090) ;
+        # le token de l'abonnement arrive avec chaque lancement. Le réseau, lui, est celui du pod (NetworkPolicy plus bas).
+        - name: claude-code
+          image: localhost:5000/hive-claude-code:CLAUDE_CODE_TAG
+          volumeMounts:
+            - name: espaces
+              mountPath: /data/espaces
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              # Claude Code, plus ce que lancent les tâches (npm install, tests, builds).
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: hive-data
+        - name: espaces
+          persistentVolumeClaim:
+            claimName: hive-espaces
 ---
 # Entrée : seul Traefik (celui de k3s, dans kube-system). Sortie : DNS, HTTPS vers Internet (API Claude, registre MCP,
-# npm, GitHub, Google), SMTP vers Internet (465 et 587 : l'envoi de mails, paquet Mail) et Piper (la voix). D'autres
-# accès (un service du cluster pour un serveur MCP…) s'ajoutent dans ta configuration.
+# npm, GitHub, Google), SMTP vers Internet (465 et 587 : l'envoi de mails, paquet Mail), SSH vers Internet (22 : le
+# paquet Serveurs) et Piper (la voix). D'autres accès (un service du cluster pour un serveur MCP, un serveur SSH du
+# réseau local ou sur un autre port…) s'ajoutent dans ta configuration. Elle vaut pour tout le pod, conteneur de
+# Claude Code compris.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -140,6 +179,7 @@ spec:
         - { port: 443, protocol: TCP }
         - { port: 465, protocol: TCP }
         - { port: 587, protocol: TCP }
+        - { port: 22, protocol: TCP }
     - to:
         - podSelector:
             matchLabels:

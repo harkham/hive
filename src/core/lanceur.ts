@@ -1,0 +1,158 @@
+// Lancer Claude Code : directement (en local), ou en le demandant au lanceur de son conteneur (sur le serveur,
+// config.claudeCodeLanceur, voir deploy/claude-code/lanceur.mjs). Dans les deux cas, le même résultat : les lignes de
+// sa sortie standard une à une, sa sortie d'erreur, sa fin, et de quoi l'arrêter.
+//
+// Chaque lancement a un dossier privé, effacé ensuite : HOME neuf (rien d'une exécution n'atteint la suivante) et les
+// fichiers demandés (la configuration du pont MCP, avec son secret). « {{prive}} » dans les arguments désigne ce
+// dossier. En local, il est dans data/lancements ; avec le lanceur, dans le conteneur de Claude Code, hors du volume
+// partagé.
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+import { config } from '../config.ts';
+
+export interface Lancement {
+  args: string[];
+  cwd: string;
+  /** L'environnement complet (PATH et HOME exceptés : ceux du lanceur, et le HOME neuf). */
+  env: Record<string, string>;
+  /** Ce que Claude Code lit sur son entrée standard (la tâche). */
+  stdin: string;
+  /** Des fichiers à écrire dans le dossier privé du lancement : { nom: contenu }. */
+  fichiers?: Record<string, string>;
+}
+
+export interface Suivi {
+  ligne(ligne: string): void;
+  erreur(texte: string): void;
+  /** La fin du process (code de sortie, null s'il a été tué). */
+  fin(code: number | null): void;
+  /** Le lancement n'a pas pu se faire (Claude Code absent, lanceur injoignable…). */
+  echec(error: Error): void;
+}
+
+export const PAS_INSTALLE = 'Claude Code n’est pas installé ici : commande « claude » introuvable.';
+
+const PRIVE = '{{prive}}';
+
+/** Lance Claude Code ; renvoie de quoi l'arrêter. Suivi.fin ou Suivi.echec est appelé une seule fois. */
+export function lancerClaude(lancement: Lancement, suivi: Suivi): { arreter(): void } {
+  return config.claudeCodeLanceur ? parLanceur(config.claudeCodeLanceur, lancement, suivi) : enLocal(lancement, suivi);
+}
+
+// ---- En local
+
+const enfants = new Set<ChildProcess>();
+let sortieSurveillee = false;
+const tuer = (enfant: ChildProcess) => {
+  try {
+    if (enfant.pid) process.kill(-enfant.pid, 'SIGTERM');
+  } catch {
+    // déjà fini
+  }
+};
+
+function enLocal(lancement: Lancement, suivi: Suivi): { arreter(): void } {
+  // Un dossier absent ferait dire « commande introuvable » à spawn : on le dit tel quel.
+  if (!fs.existsSync(lancement.cwd)) {
+    queueMicrotask(() => suivi.echec(new Error(`Dossier introuvable : ${lancement.cwd}`)));
+    return { arreter: () => undefined };
+  }
+  // Détachés, ils survivraient à Hive : arrêtés avec lui.
+  if (!sortieSurveillee) {
+    sortieSurveillee = true;
+    process.on('exit', () => enfants.forEach(tuer));
+  }
+  const racine = path.join(config.dataDir, 'lancements');
+  fs.mkdirSync(racine, { recursive: true, mode: 0o700 });
+  const prive = fs.mkdtempSync(path.join(racine, 'l-'));
+  const home = path.join(prive, 'home');
+  fs.mkdirSync(home);
+  for (const [nom, contenu] of Object.entries(lancement.fichiers ?? {})) fs.writeFileSync(path.join(prive, path.basename(nom)), contenu, { mode: 0o600 });
+  const effacer = () => fs.rmSync(prive, { recursive: true, force: true });
+
+  let fini = false;
+  const terminer = (fn: () => void) => {
+    if (fini) return;
+    fini = true;
+    effacer();
+    fn();
+  };
+  const enfant = spawn('claude', lancement.args.map((a) => a.replaceAll(PRIVE, prive)), {
+    cwd: lancement.cwd,
+    env: { ...lancement.env, PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin', HOME: home },
+    stdio: ['pipe', 'pipe', 'pipe'],
+    detached: true,
+  });
+  enfants.add(enfant);
+  enfant.on('error', (error: NodeJS.ErrnoException) => {
+    enfants.delete(enfant);
+    terminer(() => suivi.echec(error.code === 'ENOENT' ? new Error(PAS_INSTALLE) : error));
+  });
+  enfant.stderr.on('data', (chunk: Buffer) => suivi.erreur(chunk.toString()));
+  const lignes = readline.createInterface({ input: enfant.stdout });
+  lignes.on('line', (ligne) => suivi.ligne(ligne));
+  enfant.on('close', (code) => {
+    enfants.delete(enfant);
+    terminer(() => suivi.fin(code));
+  });
+  enfant.stdin.on('error', () => undefined);
+  enfant.stdin.end(lancement.stdin);
+  return { arreter: () => tuer(enfant) };
+}
+
+// ---- Par le lanceur de son conteneur (une enveloppe JSON par ligne, un battement toutes les 30 s)
+
+function parLanceur(base: string, lancement: Lancement, suivi: Suivi): { arreter(): void } {
+  const abandon = new AbortController();
+  let fini = false;
+  const terminer = (fn: () => void) => {
+    if (fini) return;
+    fini = true;
+    fn();
+  };
+  void (async () => {
+    try {
+      const response = await fetch(`${base}/lancer`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(lancement),
+        signal: abandon.signal,
+      });
+      if (!response.ok || !response.body) throw new Error(`Le lanceur de Claude Code refuse : ${response.status} ${await response.text().catch(() => '')}`.trim());
+      const decoder = new TextDecoder();
+      let reste = '';
+      for await (const chunk of response.body) {
+        reste += decoder.decode(chunk, { stream: true });
+        let n: number;
+        while ((n = reste.indexOf('\n')) >= 0) {
+          const ligne = reste.slice(0, n);
+          reste = reste.slice(n + 1);
+          if (!ligne) continue;
+          const enveloppe = JSON.parse(ligne) as { t: string; d?: string; code?: number | null; erreur?: string };
+          if (enveloppe.t === 'out') suivi.ligne(enveloppe.d ?? '');
+          else if (enveloppe.t === 'err') suivi.erreur(enveloppe.d ?? '');
+          else if (enveloppe.t === 'echec') return terminer(() => suivi.echec(new Error(enveloppe.erreur === 'ENOENT' ? PAS_INSTALLE : `Lancement impossible : ${enveloppe.erreur}`)));
+          else if (enveloppe.t === 'fin') return terminer(() => suivi.fin(enveloppe.code ?? null));
+        }
+      }
+      terminer(() => suivi.echec(new Error('Le lanceur de Claude Code a coupé la connexion avant la fin (redémarré ?).')));
+    } catch (error) {
+      // Arrêté à la demande : le lanceur tue Claude Code en voyant la connexion fermée.
+      if (abandon.signal.aborted) return terminer(() => suivi.fin(null));
+      terminer(() => suivi.echec(new Error(`Le lanceur de Claude Code ne répond pas (${error instanceof Error ? error.message : String(error)}).`)));
+    }
+  })();
+  return { arreter: () => abandon.abort() };
+}
+
+/** La version de Claude Code (« 2.1.334 (Claude Code) »), ou null s'il n'est pas là (ni le lanceur). */
+export function versionClaude(): Promise<string | null> {
+  if (config.claudeCodeLanceur) {
+    return fetch(`${config.claudeCodeLanceur}/version`, { signal: AbortSignal.timeout(10_000) })
+      .then(async (r) => (r.ok ? ((await r.json()) as { version: string | null }).version : null))
+      .catch(() => null);
+  }
+  return new Promise((resolve) => execFile('claude', ['--version'], { timeout: 15_000 }, (error, stdout) => resolve(error ? null : stdout.trim())));
+}

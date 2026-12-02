@@ -182,3 +182,19 @@ test('le CLAUDE.md du projet : lu par Hive, coupé s’il est trop long, jamais 
   fs.symlinkSync(secret, path.join(dossier, 'CLAUDE.md'));
   assert.equal(instructionsProjet(dossier), null, 'un lien vers un autre fichier n’est pas suivi');
 });
+
+test('un lien symbolique glissé dans .git : l’espace est refusé, rien n’est écrit à travers', async () => {
+  const espace = espaceDe('dev-lien');
+  fs.mkdirSync(espace, { recursive: true });
+  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: espace, env });
+  fs.writeFileSync(path.join(espace, 'a.txt'), 'a');
+  execFileSync('git', ['add', '.'], { cwd: espace, env });
+  execFileSync('git', ['commit', '-qm', 'départ'], { cwd: espace, env });
+  const victime = path.join(os.tmpdir(), `hive-victime-${process.pid}`);
+  fs.writeFileSync(victime, 'données de Hive');
+  fs.rmSync(path.join(espace, '.git', 'config'));
+  fs.symlinkSync(victime, path.join(espace, '.git', 'config'));
+  await assert.rejects(preparer('dev-lien', 1, null), /Lien symbolique dans \.git \(config\)/);
+  assert.equal(fs.readFileSync(victime, 'utf8'), 'données de Hive');
+});

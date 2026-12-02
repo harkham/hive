@@ -1,7 +1,6 @@
 // Routes de la section Développement : l'abonnement Claude Code, GitHub, les projets (agents au harnais « Claude Code »
 // et leur dépôt) et les serveurs SSH. Plus /mcp/execution, le pont par lequel Claude Code appelle les outils de Hive
 // pendant une exécution (sans session : avec le secret de l'exécution, voir src/core/pont-mcp.ts).
-import { execFile } from 'node:child_process';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -18,7 +17,9 @@ import {
   sonderAbonnement,
 } from './core/claude-code.ts';
 import { forgetGithubToken, githubAccount, githubToken, listGithubRepos, saveGithubToken } from './core/github.ts';
+import { deLaBoucleLocale } from './api-auth.ts';
 import { contenuMcp, pontPour } from './core/pont-mcp.ts';
+import { versionClaude } from './core/lanceur.ts';
 import { connecterDepot, listProjets, oublierEspace } from './core/projets.ts';
 import { deleteAgent, getAgent } from './core/registry.ts';
 import { isAgentRunning } from './core/runner.ts';
@@ -37,10 +38,9 @@ const ServeurInput = z.object({
   mode: z.enum(['accord', 'auto']).default('accord'),
 });
 
-/** Claude Code est-il installé sur cette machine ? (vérifié une fois) */
-let installe: Promise<string | null> | undefined;
-const claudeInstalle = () =>
-  (installe ??= new Promise((resolve) => execFile('claude', ['--version'], { timeout: 15_000 }, (error, stdout) => resolve(error ? null : stdout.trim()))));
+/** La version de Claude Code (ici, ou dans le conteneur du lanceur) ; gardée une fois trouvée, redemandée sinon. */
+let installe: string | null = null;
+const claudeInstalle = async () => (installe ??= await versionClaude());
 
 /** Le compte GitHub du jeton, gardé en mémoire (relu après un changement de jeton, ou après un échec). */
 let compte: Promise<string | null> | undefined;
@@ -136,6 +136,8 @@ export async function registerDevApi(app: FastifyInstance): Promise<void> {
 
   // ---- Le pont MCP : un serveur MCP sans état par requête, pour l'exécution que désigne le secret.
   app.post('/mcp/execution', async (req, reply) => {
+    // Claude Code tourne sur la même machine (ou dans le même pod) : d'ailleurs, la route n'existe pas.
+    if (!deLaBoucleLocale(req)) return reply.status(404).send({ error: 'Introuvable.' });
     const pont = pontPour(req.headers.authorization);
     if (!pont) return reply.status(401).send({ error: 'Pont fermé ou secret inconnu.' });
     const server = new Server({ name: 'hive', version: '1.0.0' }, { capabilities: { tools: {}, logging: {} } });

@@ -356,8 +356,9 @@ Claude Code exécute le code des dépôts qu'il travaille (`npm test`, des scrip
   SSH des serveurs, mots de passe SMTP).
 
 Un dépôt piégé, ou une consigne cachée dans une page lue, suffirait alors à tout lire et à l'envoyer ailleurs. Sur le
-serveur, Claude Code aura donc son propre conteneur, dans le même pod que Hive, qui ne voit que les clones, sans la clé
-du coffre ni les processus de Hive : voir [deploy/README.md](deploy/README.md), « Claude Code sur le serveur ».
+serveur, Claude Code a donc son propre conteneur, dans le même pod que Hive : il ne voit que les clones, ni la base, ni
+la clé du coffre, ni les processus de Hive (`src/core/lanceur.ts`, `deploy/claude-code/`). Il partage en revanche le
+réseau du pod : voir [deploy/README.md](deploy/README.md), « Claude Code sur le serveur ».
 
 > [!WARNING]
 > **En local, pas de cloison** : Claude Code tourne sous le même utilisateur que Hive, et pourrait lire `data/` (base,
@@ -713,6 +714,7 @@ src/
     github.ts         le jeton GitHub, les dépôts, les pull requests
     serveurs.ts       les serveurs SSH : clés, clé du serveur retenue, exécution d'une commande
     pont-mcp.ts       le pont MCP par lequel Claude Code appelle les outils de Hive
+    lanceur.ts        lancer Claude Code : directement, ou par le lanceur de son conteneur (serveur)
     run-files.ts      les fichiers d'une exécution : cloisonnés, passés d'une étape à l'autre, effacés à la fin
     shared-files.ts   le dossier partagé (data/fichiers), aux chemins confinés
     pdf.ts            un PDF à partir de Markdown

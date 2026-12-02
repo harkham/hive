@@ -15,22 +15,8 @@ const run = promisify(execFile);
 
 export const espacesDir = () => path.join(config.dataDir, 'espaces');
 export const espaceDe = (agentId: string) => path.join(espacesDir(), agentId);
-/**
- * Un HOME pour Claude Code : vide de toute configuration personnelle, gardé d'une exécution à l'autre. Un par agent
- * (ses sessions ne se mélangent pas à celles des autres) ; « commun » pour les commandes git de Hive et la sonde.
- */
-export const homeClaudeCode = (nom = 'commun') => path.join(espacesDir(), '.home', nom);
-
-/**
- * Un HOME neuf pour un lancement de Claude Code, effacé ensuite : rien de ce qu'une exécution y écrirait (des réglages,
- * un hook) n'atteint la suivante.
- */
-export function homeJetable(prefixe: string): { chemin: string; effacer(): void } {
-  const parent = path.join(espacesDir(), '.home');
-  fs.mkdirSync(parent, { recursive: true });
-  const chemin = fs.mkdtempSync(path.join(parent, `${prefixe}-`));
-  return { chemin, effacer: () => fs.rmSync(chemin, { recursive: true, force: true }) };
-}
+/** Le HOME des commandes git de Hive : hors des espaces de travail (que Claude Code peut modifier). */
+const homeGit = () => path.join(config.dataDir, 'git-home');
 
 export const IDENTITE_GIT = {
   GIT_AUTHOR_NAME: 'Hive (Claude Code)',
@@ -41,7 +27,7 @@ export const IDENTITE_GIT = {
 
 /** L'environnement des commandes git de Hive : construit de zéro, sans .env ni configuration personnelle. */
 export function envGit(extra: Record<string, string> = {}): Record<string, string> {
-  const home = extra.HOME ?? homeClaudeCode();
+  const home = extra.HOME ?? homeGit();
   fs.mkdirSync(home, { recursive: true });
   return {
     PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
@@ -76,7 +62,17 @@ export async function git(espace: string, args: string[], extra: Record<string, 
   }
 }
 
-const exists = (espace: string) => fs.existsSync(path.join(espace, '.git'));
+/** Un vrai dossier (pas un lien symbolique, qui pourrait mener hors des espaces de travail). */
+function vraiDossier(chemin: string): boolean {
+  try {
+    const stat = fs.lstatSync(chemin);
+    return stat.isDirectory() && !stat.isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+const exists = (espace: string) => vraiDossier(espace) && vraiDossier(path.join(espace, '.git'));
 
 /** Le dépôt GitHub (« proprietaire/nom ») d'une adresse de remote, ou null. */
 export function githubRepoOf(url: string | null): string | null {
@@ -155,15 +151,21 @@ const HTTPS_SEUL = ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=al
  */
 async function assainir(espace: string): Promise<void> {
   const dotGit = path.join(espace, '.git');
-  const stat = fs.lstatSync(dotGit);
-  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error(`${dotGit} n’est pas un dossier : espace de travail refusé.`);
+  if (!exists(espace)) throw new Error(`${espace} n’est pas un dépôt (ou passe par un lien symbolique) : espace de travail refusé.`);
+  // Un lien dans .git ferait écrire Hive hors de l'espace de travail (la configuration, les objets, l'index…).
+  const liens = fs.readdirSync(dotGit, { withFileTypes: true }).filter((e) => e.isSymbolicLink());
+  if (liens.length) throw new Error(`Lien symbolique dans .git (${liens.map((e) => e.name).join(', ')}) : espace de travail refusé.`);
+  if (fs.existsSync(path.join(dotGit, 'info')) && !vraiDossier(path.join(dotGit, 'info'))) fs.rmSync(path.join(dotGit, 'info'), { force: true });
   const lire = (key: string) => git(espace, ['config', '--file', path.join(dotGit, 'config'), '--get', key]).catch(() => '');
   const url = await lire('remote.origin.url');
   const sha256 = (await lire('extensions.objectformat')) === 'sha256';
   const lignes = ['[core]', `\trepositoryformatversion = ${sha256 ? 1 : 0}`, '\tfilemode = true', '\tbare = false', '\tlogallrefupdates = true'];
   if (sha256) lignes.push('[extensions]', '\tobjectformat = sha256');
   if (/^https:\/\/[^\s"\\]+$/.test(url)) lignes.push('[remote "origin"]', `\turl = ${url}`, '\tfetch = +refs/heads/*:refs/remotes/origin/*');
-  fs.writeFileSync(path.join(dotGit, 'config'), `${lignes.join('\n')}\n`);
+  // Écrite à côté puis renommée : rien ne suit un lien qu'on aurait glissé entre-temps.
+  const temporaire = path.join(dotGit, `config.hive-${process.pid}`);
+  fs.writeFileSync(temporaire, `${lignes.join('\n')}\n`, { flag: 'wx' });
+  fs.renameSync(temporaire, path.join(dotGit, 'config'));
   fs.rmSync(path.join(dotGit, 'info', 'attributes'), { force: true });
 }
 

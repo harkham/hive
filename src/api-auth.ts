@@ -65,6 +65,10 @@ function authenticated(req: FastifyRequest, reply: FastifyReply): boolean {
 }
 
 /** Trop d'erreurs depuis cette adresse : la réponse à renvoyer, ou null. */
+/** Une connexion venue de la machine elle-même (ou d'un autre conteneur du pod). L'adresse de la connexion, pas celle
+ * annoncée par un en-tête X-Forwarded-For, qui se forge. */
+export const deLaBoucleLocale = (req: FastifyRequest) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+
 function throttled(req: FastifyRequest, reply: FastifyReply) {
   const wait = waitBeforeAttempt(req.ip);
   return wait > 0 ? reply.status(429).header('retry-after', String(wait)).send({ error: `Trop d’essais : réessaie dans ${wait} s.` }) : null;
@@ -73,6 +77,11 @@ function throttled(req: FastifyRequest, reply: FastifyReply) {
 export async function registerAuth(app: FastifyInstance): Promise<void> {
   app.addHook('onRequest', async (req, reply) => {
     const route = req.routeOptions.url;
+    // Sur le serveur, Claude Code tourne dans un autre conteneur du pod, qui partage son réseau : de là, Hive ne répond
+    // qu'au pont (sinon, il pourrait par exemple essayer des mots de passe en forgeant son adresse).
+    if (config.claudeCodeLanceur && deLaBoucleLocale(req) && route !== '/mcp/execution') {
+      return reply.status(403).send({ error: 'Depuis le pod, seul le pont de Claude Code répond.' });
+    }
     // Une requête qui modifie quelque chose depuis la page d'un autre site : refusée (en plus de SameSite=Lax).
     const origin = req.headers.origin;
     if (origin && origin !== allowedOrigin && route !== '/hooks/:agentId' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
