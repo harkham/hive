@@ -66,89 +66,105 @@ export function ChatPage({ id, aboutRunId, overview }: { id?: number; aboutRunId
   }
 
   const busy = detail?.busy ?? false;
-  // Sur téléphone, la liste des conversations est un panneau qu'on ouvre depuis la barre du chat.
+  // Les conversations passées : un panneau qui s'ouvre depuis la barre du chat, par-dessus la conversation (qui reste
+  // centrée). Il se ferme en choisissant une conversation, avec Échap ou en cliquant à côté.
   const [listOpen, setListOpen] = useState(false);
   useEffect(() => setListOpen(false), [id]);
+  const history = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!listOpen) return;
+    const outside = (e: PointerEvent) => {
+      if (!history.current?.contains(e.target as Node)) setListOpen(false);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setListOpen(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [listOpen]);
 
   return (
-    <div className="chat-page">
-      <header className="page-head hex-field chat-page-head">
-        <div>
-          <h1>Chat</h1>
-          <p className="lead">Pose une question ou confie une tâche. Hive répond avec le carnet et le web, et passe la main à tes agents quand il le faut.</p>
-        </div>
-        {id !== undefined && (
-          <a className="button primary" href="#/chat">
-            <Icon name="plus" size={16} />
-            Nouvelle conversation
-          </a>
-        )}
-      </header>
-
-      {/* Téléphone : une barre fine à la place de l'en-tête. */}
+    <div className={`chat-page${id === undefined ? ' empty' : ''}`}>
+      {/* La barre : les conversations à gauche, le titre au centre, une nouvelle conversation à droite. */}
       <div className="chat-bar">
-        <button className="ghost" aria-expanded={listOpen} aria-controls="chat-list" aria-label="Conversations" onClick={() => setListOpen(!listOpen)}>
-          <Icon name="history" size={20} />
-        </button>
-        <span className="chat-bar-title">{id === undefined ? 'Nouvelle conversation' : (detail?.conversation.title ?? '')}</span>
+        <div className="chat-history" ref={history}>
+          <button className="ghost chat-bar-button" aria-expanded={listOpen} aria-controls="chat-list" onClick={() => setListOpen(!listOpen)}>
+            <Icon name="history" size={18} />
+            <span className="chat-bar-label">Conversations</span>
+          </button>
+          {listOpen && (
+            <nav className="chat-list" id="chat-list" aria-label="Conversations">
+              <div className="chat-list-items">
+                {(conversations ?? []).map((c) => (
+                  <a
+                    key={c.id}
+                    href={`#/chat/${c.id}`}
+                    className={c.id === id ? 'active' : ''}
+                    aria-current={c.id === id ? 'page' : undefined}
+                    onClick={() => setListOpen(false)}
+                  >
+                    <span className="chat-list-title">{c.title}</span>
+                    <span className="chat-list-when">{ago(c.updated_at)}</span>
+                  </a>
+                ))}
+                {conversations?.length === 0 && <p className="muted small">Tes conversations apparaîtront ici.</p>}
+              </div>
+              {id !== undefined && (
+                <div className="chat-list-foot">
+                  <DeleteButton onDelete={remove} />
+                </div>
+              )}
+            </nav>
+          )}
+        </div>
+        <h1 className="chat-bar-title">{id === undefined ? <span className="sr-only">Chat</span> : (detail?.conversation.title ?? '')}</h1>
         {id !== undefined && (
-          <a className="button ghost" href="#/chat" aria-label="Nouvelle conversation">
-            <Icon name="plus" size={20} />
+          <a className="button ghost chat-bar-button chat-bar-new" href="#/chat">
+            <Icon name="plus" size={18} />
+            <span className="chat-bar-label">Nouvelle conversation</span>
           </a>
         )}
       </div>
 
-      <div className={`chat${listOpen ? ' list-open' : ''}`}>
-        <nav className="chat-list" id="chat-list" aria-label="Conversations">
-          {(conversations ?? []).map((c) => (
-            <a key={c.id} href={`#/chat/${c.id}`} className={c.id === id ? 'active' : ''} aria-current={c.id === id ? 'page' : undefined}>
-              <span className="chat-list-title">{c.title}</span>
-              <span className="chat-list-when">{ago(c.updated_at)}</span>
-            </a>
-          ))}
-          {conversations?.length === 0 && <p className="muted small">Tes conversations apparaîtront ici.</p>}
-          {id !== undefined && (
-            <div className="chat-list-foot">
-              <DeleteButton onDelete={remove} />
-            </div>
-          )}
-        </nav>
-
-        <section className="chat-thread" aria-live="polite">
-          {id === undefined ? (
-            aboutRunId !== undefined ? (
-              <ReportIntro runId={aboutRunId} />
-            ) : (
-              <Welcome />
-            )
-          ) : detail ? (
-            <Thread detail={detail} onDelete={remove} />
-          ) : null}
-          <ErrorBox message={error} />
-          {overview?.apiKey === 'aucune' && (
-            <a className="attention" href="#/reglages">
-              <Icon name="key" />
-              <span>Ajoute ta clé API Claude pour que Hive puisse répondre</span>
-              <span className="attention-cta">Réglages</span>
-            </a>
-          )}
-          {voice.state ? (
-            <VoicePanel voice={voice} activity={detail?.messages.find((m) => m.runId === voice.pending)?.activity ?? []} />
+      <section className="chat-thread" aria-live="polite">
+        {id === undefined ? (
+          aboutRunId !== undefined ? (
+            <ReportIntro runId={aboutRunId} />
           ) : (
-            <>
-              <ErrorBox message={voice.error} />
-              <Composer
-                busy={busy}
-                onSend={(message, files) => send(message, files).then(() => {})}
-                onVoice={voiceSupported ? voice.start : undefined}
-                autoFocus
-                key={id ?? `nouvelle-${aboutRunId ?? ''}`}
-                placeholder={id === undefined && aboutRunId !== undefined ? 'Pose ta question sur ce rapport' : undefined}
-              />
-            </>
-          )}
-        </section>
-      </div>
+            <Welcome />
+          )
+        ) : detail ? (
+          <Thread detail={detail} />
+        ) : null}
+        <ErrorBox message={error} />
+        {overview?.apiKey === 'aucune' && (
+          <a className="attention" href="#/reglages">
+            <Icon name="key" />
+            <span>Ajoute ta clé API Claude pour que Hive puisse répondre</span>
+            <span className="attention-cta">Réglages</span>
+          </a>
+        )}
+        {voice.state ? (
+          <VoicePanel voice={voice} activity={detail?.messages.find((m) => m.runId === voice.pending)?.activity ?? []} />
+        ) : (
+          <>
+            <ErrorBox message={voice.error} />
+            <Composer
+              busy={busy}
+              onSend={(message, files) => send(message, files).then(() => {})}
+              onVoice={voiceSupported ? voice.start : undefined}
+              autoFocus
+              key={id ?? `nouvelle-${aboutRunId ?? ''}`}
+              placeholder={id === undefined && aboutRunId !== undefined ? 'Pose ta question sur ce rapport' : undefined}
+            />
+          </>
+        )}
+        {id === undefined && aboutRunId === undefined && !voice.state && <Relay />}
+      </section>
     </div>
   );
 }
@@ -164,32 +180,37 @@ function DeleteButton({ onDelete }: { onDelete: () => void }) {
 }
 
 /**
- * Une nouvelle conversation, et l'écran d'ouverture de l'app sur téléphone : une invitation courte, et les agents
- * repliés (ceux à qui Hive peut passer la main). Les conversations passées sont derrière le bouton de la barre.
+ * Une nouvelle conversation, et l'écran d'ouverture de l'app sur téléphone : une invitation courte, centrée avec la
+ * zone de saisie. Les conversations passées sont derrière le bouton de la barre.
  */
 function Welcome() {
-  const { data: agents } = useData(api.agents, []);
-  const others = (agents ?? []).filter((a) => a.id !== 'hive' && !a.error);
   return (
     <div className="chat-welcome">
-      <Logo size={40} />
+      <Logo size={48} />
       <h2>Une question, une tâche ?</h2>
       <p>Hive répond avec le carnet et le web, et passe la main à tes agents quand il le faut.</p>
-      {others.length > 0 && (
-        <details className="chat-agents">
-          <summary>
-            {others.length} agent{others.length > 1 ? 's peuvent' : ' peut'} prendre le relais
-          </summary>
-          <ul>
-            {others.map((a) => (
-              <li key={a.id}>
-                <strong>{a.name}</strong> {a.description}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
     </div>
+  );
+}
+
+/** Sous la zone de saisie d'une nouvelle conversation : les agents repliés, ceux à qui Hive peut passer la main. */
+function Relay() {
+  const { data: agents } = useData(api.agents, []);
+  const others = (agents ?? []).filter((a) => a.id !== 'hive' && !a.error);
+  if (others.length === 0) return null;
+  return (
+    <details className="chat-agents">
+      <summary>
+        {others.length} agent{others.length > 1 ? 's peuvent' : ' peut'} prendre le relais
+      </summary>
+      <ul>
+        {others.map((a) => (
+          <li key={a.id}>
+            <strong>{a.name}</strong> {a.description}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -225,7 +246,7 @@ function ReportIntro({ runId }: { runId: number }) {
   );
 }
 
-function Thread({ detail, onDelete }: { detail: ConversationDetail; onDelete: () => void }) {
+function Thread({ detail }: { detail: ConversationDetail }) {
   const end = useRef<HTMLDivElement>(null);
   const last = detail.messages.at(-1);
   // Descend en bas à chaque nouveau message, nouvelle étape ou réponse.
@@ -235,17 +256,13 @@ function Thread({ detail, onDelete }: { detail: ConversationDetail; onDelete: ()
 
   return (
     <>
-      <div className="chat-thread-head">
-        <h2>{detail.conversation.title}</h2>
-        <DeleteButton onDelete={onDelete} />
-      </div>
       {detail.about && <AboutReport about={detail.about} />}
       <ol className="chat-messages">
         {detail.messages.map((m) => (
           <Exchange key={m.runId} message={m} agentName={detail.agent.name} />
         ))}
       </ol>
-      <div ref={end} />
+      <div ref={end} className="chat-end" />
     </>
   );
 }
