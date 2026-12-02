@@ -459,6 +459,30 @@ textarea:focus {
 .row.between {
   justify-content: space-between;
 }
+/* L'écran de connexion : une carte au milieu, sur le fond alvéolé. */
+.login-screen {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 24px 16px;
+  overflow: hidden;
+}
+.login-card {
+  width: min(380px, 100%);
+  gap: 14px;
+  margin: 0;
+  padding: 26px 24px;
+}
+.login-card h1 {
+  margin: 0;
+  font-size: 1.45rem;
+}
+.login-card .error-box {
+  margin: 0;
+}
+.login-brand {
+  padding: 0;
+}
 /* Une question d'un agent : sa réponse libre prend la place qui reste à côté du bouton. */
 .question-card {
   border-left: 3px solid var(--honey);
@@ -473,6 +497,10 @@ textarea:focus {
 }
 .form-pair > .field {
   flex: 1 1 260px;
+}
+/* Le bouton au bout des champs, aligné sur leur bas. */
+.form-pair.with-action {
+  align-items: flex-end;
 }
 .compact-form {
   gap: 12px;

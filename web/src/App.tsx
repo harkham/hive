@@ -1,9 +1,11 @@
-import { api } from './api';
-import { Icon, Logo, useData, useRoute, useTheme } from './lib';
+import { useCallback, useEffect, useState } from 'react';
+import { api, type AuthState } from './api';
+import { ErrorBox, Icon, Logo, useData, useRoute, useTheme } from './lib';
 import { AgentPage } from './pages/Agent';
 import { AgentsPage } from './pages/Agents';
 import { NewAgentPage } from './pages/NewAgent';
 import { ApprovalsPage } from './pages/Approvals';
+import { LoginPage } from './pages/Login';
 import { ChatPage } from './pages/Chat';
 import { HistoryPage } from './pages/History';
 import { NotesPage } from './pages/Notes';
@@ -11,7 +13,38 @@ import { RunPage } from './pages/Run';
 import { SettingsPage } from './pages/Settings';
 import { ToolsPage } from './pages/Tools';
 
+/** L'écran de connexion tant qu'il n'y a pas de session ; il revient dès qu'une requête la trouve fermée. */
 export function App() {
+  const [auth, setAuth] = useState<AuthState>();
+  const [error, setError] = useState<string>();
+  const check = useCallback(() => {
+    api.authState().then(
+      (state) => {
+        setAuth(state);
+        setError(undefined);
+      },
+      (e: Error) => setError(e.message),
+    );
+  }, []);
+  useEffect(() => {
+    check();
+    const closed = () => setAuth((state) => (state ? { ...state, connecte: false } : state));
+    window.addEventListener('hive:deconnecte', closed);
+    return () => window.removeEventListener('hive:deconnecte', closed);
+  }, [check]);
+
+  if (!auth) {
+    return error ? (
+      <main className="login-screen">
+        <ErrorBox message={`Hive ne répond pas : ${error}`} />
+      </main>
+    ) : null;
+  }
+  if (!auth.connecte) return <LoginPage state={auth} onConnected={check} />;
+  return <Shell />;
+}
+
+function Shell() {
   const route = useRoute();
   const [theme, toggleTheme] = useTheme();
   const { data: overview, reload } = useData(api.overview, [route.join('/')], 5000);

@@ -7,20 +7,28 @@ serveur, la pousse dans son registre local (`localhost:5000`), puis applique deu
   Ingress avec un domaine d'exemple) et **Piper**, la voix neuronale de la conversation vocale (`piper.yaml` ; image
   `deploy/piper/`, construite une seule fois, environ 730 Mo, puis réutilisée tant que son Dockerfile ne change pas ;
   il n'accepte que Hive et n'a aucune sortie réseau). Rien de propre à une installation.
-- **Ta configuration**, sur le serveur et hors de ce dépôt public : ton domaine, ton espace de noms, l'authentification
-  devant Hive, et les accès en plus (un service du cluster pour un serveur MCP…). Au déploiement, elle est copiée dans
+- **Ta configuration**, sur le serveur et hors de ce dépôt public : ton domaine, ton espace de noms, une éventuelle
+  authentification devant Hive, et les accès en plus (un service du cluster pour un serveur MCP…). Au déploiement, elle est copiée dans
   `deploy/local`, à côté de la base, qu'elle reprend par `../base`. `deploy/exemple/` montre à quoi elle ressemble.
 
 > [!IMPORTANT]
-> Hive n'a pas de connexion à lui : mets toujours une authentification devant (un middleware Traefik, un proxy…). Il
-> garde des secrets et peut lancer des programmes (serveurs MCP).
+> Hive a sa propre connexion (README, « La connexion »). Juste après le premier déploiement, choisis son mot de passe
+> avec le code de première connexion, écrit dans ses journaux ; il garde des secrets et peut lancer des programmes
+> (serveurs MCP). Ici pour l'espace de noms `site` :
+>
+> ```bash
+> ssh nipoji "KUBECONFIG=~/.kube/config kubectl -n site logs deploy/hive | grep 'Code de première connexion' | tail -1"
+> ```
+>
+> Mot de passe oublié : `kubectl -n site exec deploy/hive -- node src/mot-de-passe-oublie.ts`, puis le nouveau code.
 
 ### Lancer un agent de l'extérieur
 
-L'appel externe d'un agent (`POST /hooks/<agent>`, avec sa clé d'API dans l'en-tête `Authorization: Bearer`) est fait
-pour passer sans connexion : un raccourci ou un formulaire ne passent pas ton authentification. Si tu t'en sers, ajoute à
-ta configuration un second Ingress, limité au chemin `/hooks/` (avec la barre finale) et sans le middleware
-d'authentification. Hive n'y accepte que la clé d'un agent qui en a une ; tout le reste sous ce chemin donne une 404.
+L'appel externe d'un agent (`POST /hooks/<agent>`, avec sa clé d'API dans l'en-tête `Authorization: Bearer`) passe sans
+la connexion de Hive. Si tu ajoutes une authentification devant Hive (un middleware Traefik, un proxy…), un raccourci ou
+un formulaire ne la passeront pas : ajoute alors à ta configuration un second Ingress, limité au chemin `/hooks/` (avec
+la barre finale) et sans ce middleware. Hive n'y accepte que la clé d'un agent qui en a une ; tout le reste sous ce
+chemin donne une 404.
 
 ## Une seule fois
 

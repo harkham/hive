@@ -76,7 +76,9 @@ npm install
 npm run dev
 ```
 
-L'interface s'ouvre sur http://localhost:5173 (l'API tourne sur le port 3000). Colle ta clé API Claude dans
+L'interface s'ouvre sur http://localhost:5173 (l'API tourne sur le port 3000). La première fois, elle demande de
+choisir un mot de passe, avec le code de première connexion écrit dans le terminal (voir « La connexion »). Colle
+ensuite ta clé API Claude dans
 **Réglages** : elle est vérifiée par un appel gratuit, puis chiffrée dans le coffre. Tu peux aussi la mettre dans
 `.env` (`ANTHROPIC_API_KEY`, voir `.env.example`) ; celle des Réglages passe avant.
 
@@ -149,8 +151,8 @@ flowchart RL
   service). Il reçoit sa tâche habituelle, et ce qui a été envoyé (texte ou JSON, 64 Ko au plus) comme des données,
   jamais comme sa tâche ; la réponse ne donne que le numéro de l'exécution. Une clé par agent, montrée seulement à sa
   création (Hive n'en garde que l'empreinte) ; une nouvelle clé remplace l'ancienne ; agent inconnu, clé absente ou
-  mauvaise donnent la même 401 (`src/api-hooks.ts`). Pour que ça marche depuis l'extérieur, `/hooks/` doit passer sans
-  l'authentification placée devant Hive (deploy/README.md).
+  mauvaise donnent la même 401 (`src/api-hooks.ts`). Si une authentification est placée devant Hive, `/hooks/` doit
+  passer sans elle (deploy/README.md).
 - **Au premier démarrage** (`data/agents` absent), les agents livrés avec Hive (`agents/` du dépôt : Hive et Carnet)
   y sont copiés. Ensuite, ce sont des agents comme les autres (un agent supprimé ne revient pas).
 
@@ -378,6 +380,26 @@ aurait besoin de ton accord (pour un agent planifié, par exemple) échoue avec 
 >   jeton « fine-grained » sans aucun droit suffit). Elle mesure le paquet ou le dépôt, pas forcément le serveur MCP ;
 > - **un badge signale les entrées qui installent exactement le même paquet** qu'un autre éditeur.
 
+## La connexion
+
+Hive a son propre mot de passe (12 caractères au moins ; Hive n'en garde que l'empreinte scrypt). La première fois, il
+se choisit avec le **code de première connexion**, écrit dans les journaux du serveur et renouvelé à chaque démarrage :
+personne d'autre que celui qui a la main sur le serveur ne peut le choisir. Une session dure 30 jours et se prolonge à
+chaque visite ; Réglages → Connexion pour changer le mot de passe (les autres appareils sont déconnectés), déconnecter
+les autres appareils ou se déconnecter.
+
+- **Tout est protégé par défaut** : chaque route demande une session, sauf la page de connexion, les fichiers de
+  l'interface, `/healthz` et `POST /hooks/<agent>` (qui a sa clé d'API). Une route ajoutée plus tard l'est d'office, et
+  un test le vérifie route par route (`src/api-auth.ts`, `test/connexion.test.ts`).
+- **Le cookie** est `HttpOnly`, `SameSite=Lax`, et `Secure` quand `HIVE_URL` est en https. Les requêtes qui modifient
+  quelque chose doivent venir de `HIVE_URL` (refusées depuis la page d'un autre site).
+- **Les essais sont limités par adresse** : après 5 erreurs en 15 minutes, 5 s d'attente, puis le double à chaque
+  erreur (15 minutes au plus). Jamais de blocage pour tout le monde. Hive prend l'adresse ajoutée par le relais placé
+  devant lui (Traefik).
+- **Mot de passe oublié** : `npm run mot-de-passe-oublie`, là où sont les données (sur Kubernetes :
+  `kubectl exec deploy/hive -- node src/mot-de-passe-oublie.ts`), efface le mot de passe et ferme toutes les sessions ;
+  Hive demande alors un nouveau mot de passe, avec un nouveau code dans ses journaux.
+
 ## Le coffre
 
 Les secrets (clé API Claude, jetons des serveurs MCP, identifiants Google) sont chiffrés en AES-256-GCM dans la base.
@@ -493,6 +515,7 @@ interdit de rediffuser les offres à des tiers.
 | `npm run typecheck` | vérifier les types (serveur et interface) |
 | `npm run build` | construire l'interface (`web/dist`), servie par l'API en production |
 | `npm start` | lancer le serveur de production |
+| `npm run mot-de-passe-oublie` | effacer le mot de passe de Hive et fermer les sessions (voir « La connexion ») |
 
 ## Configuration
 
@@ -500,7 +523,7 @@ interdit de rediffuser les offres à des tiers.
 |---|---|---|
 | `ANTHROPIC_API_KEY` | clé de l'API Claude, si elle n'est pas saisie dans Réglages | (aucune) |
 | `HIVE_VAULT_KEY` | clé du coffre, 32 octets en base64 (`openssl rand -base64 32`) | `data/vault.key` |
-| `HIVE_URL` | adresse publique de l'interface, pour les redirections OAuth | `http://localhost:5173` |
+| `HIVE_URL` | adresse publique de l'interface : redirections OAuth, cookie `Secure` en https, seule origine acceptée pour les modifications | `http://localhost:5173` |
 | `PORT`, `HOST` | écoute de l'API | `3000`, `127.0.0.1` |
 | `DATA_DIR` | dossier des données | `./data` |
 | `FUSEAU` | fuseau horaire de la planification | `Europe/Paris` |
@@ -528,13 +551,15 @@ src/
     conversations.ts  les conversations du chat
     push.ts, notifications.ts  l'envoi des notifications et quand les envoyer
     vault.ts          le coffre
+    auth.ts           la connexion : mot de passe, sessions, essais limités
     mcp.ts            le client MCP
     catalog.ts        la sélection vérifiée
     mcp-registry.ts   l'index local du registre et la popularité
     registry.ts       les harnais et les agents : chargement, création, modification, suppression
     toolsources.ts    les outils effectifs d'un agent
     db.ts             la base SQLite et ses migrations
-  api.ts, api-tools.ts, api-chat.ts, api-push.ts, server.ts, cli.ts
+  app.ts              le serveur web (la connexion devant tout, src/api-auth.ts), écouté par server.ts
+  api.ts, api-tools.ts, api-chat.ts, api-push.ts, api-hooks.ts, server.ts, cli.ts
 web/                  l'interface (React, Vite) ; public/ : manifeste, service worker et icônes de l'app
 test/                 les tests (faux Claude, vrai serveur MCP local, Google et registre simulés)
 docs/                 les captures de ce README

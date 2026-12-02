@@ -1,7 +1,7 @@
 // Réglages : la clé de l'API Claude (rangée dans le coffre, jamais réaffichée), l'app et les notifications sur ce téléphone,
 // et la voix de la conversation vocale. Une ligne par réglage, qu'on déplie pour le changer.
 import { useEffect, useState } from 'react';
-import { backupApi, costsApi, pushApi, settingsApi, type PushTopic } from '../api';
+import { api, backupApi, costsApi, pushApi, settingsApi, type PushTopic } from '../api';
 import { ago, dateTime, ErrorBox, SettingRow, useData, usd, type RowState } from '../lib';
 import { currentSubscription, deviceIdOf, deviceLabel, pushSupported, subscribe, useInstall } from '../push';
 import { useFrenchVoices, usePiperVoices, useVoicePrefs, VoiceFields, voiceSummary } from '../voice';
@@ -39,7 +39,7 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
       <header className="page-head hex-field">
         <div>
           <h1>Réglages</h1>
-          <p className="lead">La clé de l’API Claude, l’app sur ton téléphone, ses notifications et la voix.</p>
+          <p className="lead">La clé de l’API Claude, l’app sur ton téléphone, ses notifications, la voix et ta connexion.</p>
         </div>
       </header>
 
@@ -88,9 +88,78 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
           <BackupRow />
           <PhoneRows />
           <VoiceRow />
+          <ConnexionRow />
         </div>
       )}
     </>
+  );
+}
+
+/** La connexion à Hive : changer le mot de passe, déconnecter les autres appareils, se déconnecter. */
+function ConnexionRow() {
+  const { data: state, reload } = useData(api.authState, []);
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>();
+  const sessions = state?.sessions ?? 1;
+
+  async function act(action: () => Promise<unknown>, success: string) {
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      await action();
+      setMessage({ ok: true, text: success });
+      setCurrent('');
+      setNext('');
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
+    setBusy(false);
+    reload();
+  }
+
+  async function logout() {
+    await api.logout().catch(() => undefined);
+    window.dispatchEvent(new Event('hive:deconnecte'));
+  }
+
+  return (
+    <SettingRow id="reglage-connexion" state="ok" name="Connexion" info={`Connecté, ${sessions} appareil${sessions > 1 ? 's' : ''}`}>
+      <form
+        className="row form-pair with-action"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void act(() => api.changePassword(current, next), 'Mot de passe changé : les autres appareils sont déconnectés.');
+        }}
+      >
+        <input type="text" name="username" autoComplete="username" value="hive" readOnly hidden />
+        <label className="field">
+          <span>Mot de passe actuel</span>
+          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+        </label>
+        <label className="field">
+          <span>Nouveau (12 caractères au moins)</span>
+          <input type="password" autoComplete="new-password" minLength={12} value={next} onChange={(e) => setNext(e.target.value)} required />
+        </label>
+        <button type="submit" disabled={busy}>
+          Changer le mot de passe
+        </button>
+      </form>
+      <p className="muted small">
+        Une session dure 30 jours et se prolonge à chaque visite. Mot de passe oublié : la commande <code>npm run mot-de-passe-oublie</code>, sur
+        le serveur, l’efface ; Hive demande alors le code de première connexion, écrit dans ses journaux.
+      </p>
+      {message && (message.ok ? <p className="success-box">{message.text}</p> : <ErrorBox message={message.text} />)}
+      <div className="row">
+        <button disabled={busy || sessions <= 1} onClick={() => act(api.logoutOthers, 'Les autres appareils sont déconnectés.')}>
+          Déconnecter les autres appareils
+        </button>
+        <button className="ghost" onClick={logout}>
+          Se déconnecter
+        </button>
+      </div>
+    </SettingRow>
   );
 }
 

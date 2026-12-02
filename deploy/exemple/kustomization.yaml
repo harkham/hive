@@ -17,7 +17,8 @@ patches:
       - op: replace
         path: /spec/rules/0/host
         value: hive.mon-domaine.fr
-      # Hive n'a pas de connexion à lui : mets-le derrière une authentification (ici un middleware Traefik à toi).
+      # Hive a sa propre connexion. Une authentification en plus devant lui (ici un middleware Traefik à toi) est possible :
+      # laisse alors passer /hooks/ (deploy/README.md).
       # - op: add
       #   path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.middlewares
       #   value: hive-auth@kubernetescrd

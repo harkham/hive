@@ -116,6 +116,13 @@ export interface Note {
 
 export type NoteInput = Pick<Note, 'title' | 'content' | 'scope' | 'agents' | 'pinned'>;
 
+/** La connexion à Hive : connecté ou non, mot de passe déjà choisi, et le nombre d'appareils connectés. */
+export interface AuthState {
+  connecte: boolean;
+  motDePasseDefini: boolean;
+  sessions?: number;
+}
+
 /** La clé d'API d'un agent (webhook) : elle n'est jamais renvoyée après sa création. */
 export interface HookInfo {
   createdAt: string;
@@ -167,11 +174,19 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
+  // Session fermée ou échue : l'application revient à l'écran de connexion (App.tsx).
+  if (response.status === 401 && (data as { error?: string }).error === 'Connexion requise') window.dispatchEvent(new Event('hive:deconnecte'));
   if (!response.ok) throw new Error((data as { error?: string }).error ?? `Erreur ${response.status}`);
   return data as T;
 }
 
 export const api = {
+  authState: () => request<AuthState>('GET', '/api/auth/etat'),
+  login: (motDePasse: string) => request<{ connecte: boolean }>('POST', '/api/auth/connexion', { motDePasse }),
+  firstLogin: (code: string, motDePasse: string) => request<{ connecte: boolean }>('POST', '/api/auth/premiere-connexion', { code, motDePasse }),
+  logout: () => request<{ connecte: boolean }>('POST', '/api/auth/deconnexion'),
+  changePassword: (actuel: string, nouveau: string) => request<{ sessions: number }>('POST', '/api/auth/mot-de-passe', { actuel, nouveau }),
+  logoutOthers: () => request<{ sessions: number }>('POST', '/api/auth/deconnecter-autres'),
   overview: () => request<Overview>('GET', '/api/overview'),
   agents: () => request<AgentSummary[]>('GET', '/api/agents'),
   agent: (id: string) => request<AgentDetail>('GET', `/api/agents/${id}`),

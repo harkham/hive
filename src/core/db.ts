@@ -230,6 +230,20 @@ const migrations: string[] = [
     last_used_at TEXT
   );
   `,
+  `
+  -- La connexion à Hive : l'empreinte du mot de passe (scrypt) et les sessions ouvertes (l'empreinte de leur cookie).
+  CREATE TABLE auth_password (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    hash       TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE sessions (
+    token_hash TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    user_agent TEXT
+  );
+  `,
 ];
 
 let database: DatabaseSync | undefined;
