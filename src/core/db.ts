@@ -359,6 +359,26 @@ const migrations: string[] = [
   `
   ALTER TABLE mail_accounts ADD COLUMN provider TEXT NOT NULL DEFAULT 'smtp'; -- smtp | google (ne change jamais)
   `,
+  // 20 : la section Développement. Ses réglages (seuil de l'abonnement Claude Code, dernier niveau connu), et les
+  // serveurs joignables en SSH : la clé privée est dans le coffre (secret « serveur.<id>.cle »), jamais ici.
+  `
+  CREATE TABLE dev_settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,                  -- JSON
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE dev_servers (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,           -- le nom que l'agent donne pour choisir le serveur
+    host       TEXT NOT NULL,
+    port       INTEGER NOT NULL DEFAULT 22,
+    username   TEXT NOT NULL,
+    mode       TEXT NOT NULL DEFAULT 'accord', -- accord (chaque commande attend ta réponse) | auto
+    public_key TEXT NOT NULL,                  -- à ajouter dans ~/.ssh/authorized_keys du serveur
+    host_key   TEXT,                           -- empreinte SHA256 de la clé du serveur, retenue à la première connexion
+    created_at TEXT NOT NULL
+  );
+  `,
 ];
 
 let database: DatabaseSync | undefined;
