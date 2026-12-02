@@ -293,7 +293,9 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
 - **Un projet, c'est un agent** au harnais « Claude Code » (`harnais/claude-code/harnais.ts`) et le clone de son dépôt
   dans `data/espaces/<agent>/`. « Connecter un dépôt » clone le dépôt GitHub et crée l'agent : il se lance, se
   planifie (son horaire, dans ses réglages) et entre dans les scénarios comme les autres. Ses instructions vont dans le
-  `CLAUDE.md` du dépôt, que Claude Code lit tout seul ; son rôle (instructions.md) s'ajoute à son prompt.
+  `CLAUDE.md` à la racine du dépôt, que Hive lit et joint à son prompt avec son rôle (instructions.md). Claude Code ne
+  charge pas lui-même les réglages du dépôt (`.claude/`, `CLAUDE.md` des sous-dossiers) : un dépôt ne peut ni lui
+  ajouter des hooks ou des permissions, ni envoyer le token ailleurs.
 - **Une branche par tâche** : chaque exécution part de la branche principale à jour, travaille sur
   `hive/execution-<n>` et commite. À la fin, Hive commite ce qui ne l'a pas été, pousse la branche et ouvre une pull
   request : c'est là que tu relis et décides. Rien n'est jamais fait sur la branche principale, et Hive pousse vers
