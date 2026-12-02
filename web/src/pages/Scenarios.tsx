@@ -3,7 +3,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { END, api, type Scenario, type ScenarioInput, type ScenarioLink, type ScenarioRun, type ScenarioStep } from '../api';
 import { describeCron } from '../cron-text';
-import { ago, dateTime, duration, ErrorBox, go, Icon, StatusBadge, TRIGGER_LABEL, useData } from '../lib';
+import { ago, dateTime, duration, EmptyState, ErrorBox, go, Icon, StatusBadge, TRIGGER_LABEL, useData } from '../lib';
 import { ScheduleField } from '../schedule';
 import { LinkFields, StepMarker, backLinks, chainOf, entrySteps, isChain, isQuestion, newStepId, stepName } from '../scenario';
 
@@ -32,16 +32,18 @@ export function ScenariosPage() {
       </header>
       <ErrorBox message={error} />
       {scenarios?.length === 0 && (
-        <div className="empty-state">
-          <strong>Aucun scénario pour l’instant</strong>
-          <p className="muted">
-            Par exemple « Candidatures du jour » : Offres cherche les annonces publiées depuis hier, un agent rédige une lettre pour les meilleures,
-            puis un autre prépare l’envoi. Tous les matins à 8 h, ou quand tu le lances.
-          </p>
-          <a className="button primary" href="#/scenarios/nouveau">
-            Composer un scénario
-          </a>
-        </div>
+        <EmptyState
+          icon="flow"
+          title="Aucun scénario pour l’instant"
+          action={
+            <a className="button primary" href="#/scenarios/nouveau">
+              Composer un scénario
+            </a>
+          }
+        >
+          Par exemple « Candidatures du jour » : Offres cherche les annonces publiées depuis hier, un agent rédige une lettre pour chacune,
+          puis tu valides l’envoi. Tous les matins à 8 h, ou quand tu le lances.
+        </EmptyState>
       )}
       {scenarios && scenarios.length > 0 && (
         <div className="scenario-list">
@@ -49,9 +51,12 @@ export function ScenariosPage() {
             <a key={s.id} className="scenario-row" href={`#/scenarios/${s.id}`}>
               <span className="scenario-name">
                 <strong>{s.name}</strong>
-                {s.runningRunId !== null && <span className="badge info">En cours</span>}
               </span>
-              <span className="scenario-chain">{s.steps.map((step) => stepName(step, agents)).join(isChain(s.steps, s.links) ? ' → ' : ' · ')}</span>
+              <span className="scenario-chain">
+                {isChain(s.steps, s.links)
+                  ? s.steps.map((step) => stepName(step, agents)).join(' → ')
+                  : `${s.steps.length} étapes : ${s.steps.map((step) => stepName(step, agents)).join(', ')}`}
+              </span>
               <span className="scenario-meta">{launchInfo(s)}</span>
               <span className="scenario-meta">
                 {s.lastRun ? (
@@ -458,18 +463,23 @@ export function ScenarioPage({ id }: { id?: number }) {
 }
 
 function ScenarioRunsTable({ runs }: { runs: ScenarioRun[] }) {
-  if (runs.length === 0) return <p className="muted empty-line">Pas encore lancé. « Simuler » le fait tourner sans rien modifier.</p>;
+  if (runs.length === 0)
+    return (
+      <EmptyState compact icon="play" title="Pas encore lancé">
+        « Simuler » le fait tourner sans rien modifier.
+      </EmptyState>
+    );
   return (
     <div className="table-wrap">
       <table className="table">
         <thead>
           <tr>
-            <th>N°</th>
+            <th className="col-opt">N°</th>
             <th>Statut</th>
             <th>Ce qui s’est passé</th>
-            <th>Lancé depuis</th>
+            <th className="col-opt">Lancé depuis</th>
             <th>Début</th>
-            <th>Durée</th>
+            <th className="col-opt">Durée</th>
           </tr>
         </thead>
         <tbody>
@@ -481,7 +491,7 @@ function ScenarioRunsTable({ runs }: { runs: ScenarioRun[] }) {
               tabIndex={0}
               className="clickable"
             >
-              <td className="mono muted">{run.id}</td>
+              <td className="mono muted col-opt">{run.id}</td>
               <td>
                 <StatusBadge status={run.status} />
                 {run.dry_run ? <span className="badge muted">Simulation</span> : null}
@@ -489,9 +499,9 @@ function ScenarioRunsTable({ runs }: { runs: ScenarioRun[] }) {
               <td className="ellipsis" title={run.error ?? undefined}>
                 {run.error ?? (run.status === 'termine' ? `${run.steps.length} étape${run.steps.length > 1 ? 's' : ''}` : '')}
               </td>
-              <td>{TRIGGER_LABEL[run.trigger] ?? run.trigger}</td>
+              <td className="col-opt">{TRIGGER_LABEL[run.trigger] ?? run.trigger}</td>
               <td title={dateTime(run.started_at)}>{ago(run.started_at)}</td>
-              <td>{duration(run.started_at, run.ended_at)}</td>
+              <td className="col-opt">{duration(run.started_at, run.ended_at)}</td>
             </tr>
           ))}
         </tbody>

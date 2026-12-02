@@ -12,7 +12,7 @@ import {
   type RegistrySync,
   type ToolSource,
 } from '../api';
-import { AccessBadge, ago, dateTime, ErrorBox, Fold, go, Icon, useData } from '../lib';
+import { AccessBadge, ago, dateTime, EmptyState, ErrorBox, Fold, go, Icon, useData } from '../lib';
 import { MailSetup } from './MailSetup';
 
 const TABS = [
@@ -91,9 +91,18 @@ function InstalledTab() {
       </div>
       <h2 className="section-title">Serveurs MCP</h2>
       {sources && mcp.length === 0 ? (
-        <p className="muted empty-line">
-          Aucun serveur installé. <a href="#/outils/catalogue">Parcours le catalogue</a> pour en ajouter un.
-        </p>
+        <EmptyState
+          compact
+          icon="tools"
+          title="Aucun serveur installé"
+          action={
+            <a className="button" href="#/outils/catalogue">
+              Parcourir le catalogue
+            </a>
+          }
+        >
+          Un serveur MCP donne de nouveaux outils à tes agents : un agenda, un budget, un dépôt de code…
+        </EmptyState>
       ) : (
         <div className="source-list">
           {mcp.map((source) => (

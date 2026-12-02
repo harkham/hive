@@ -2,7 +2,7 @@
 // Les agents lisent en entier les notes épinglées, et seulement le titre des autres.
 import { useMemo, useState } from 'react';
 import { api, type Note, type NoteInput } from '../api';
-import { ago, dateTime, ErrorBox, Icon, useData } from '../lib';
+import { ago, dateTime, EmptyState, ErrorBox, Icon, useData } from '../lib';
 
 // author : 'moi' ou l'agent qui l'a écrite (absent pour une nouvelle note).
 type Draft = NoteInput & { id?: number; author?: string };
@@ -191,9 +191,16 @@ export function NotesPage() {
                 </div>
               </section>
             ))}
-          {notes && visible.length === 0 && (
-            <p className="muted empty-line">{notes.length === 0 ? 'Le carnet est vide. Commence par ce que tout agent devrait savoir sur toi.' : 'Aucune note ne correspond.'}</p>
-          )}
+          {notes && visible.length === 0 &&
+            (notes.length === 0 ? (
+              <EmptyState icon="notes" title="Le carnet est vide">
+                Commence par ce que tout agent devrait savoir sur toi : ta ville, tes préférences, tes règles.
+              </EmptyState>
+            ) : (
+              <EmptyState compact icon="search" title="Aucune note ne correspond">
+                Essaie un autre mot, ou un autre filtre.
+              </EmptyState>
+            ))}
         </div>
 
         {draft ? (

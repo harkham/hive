@@ -131,6 +131,32 @@ export function Fold({ summary, children, open }: { summary: ReactNode; children
   );
 }
 
+/** Un écran vide : ce qui manque, en une phrase, et quoi faire. compact : dans une section, sous un titre. */
+export function EmptyState({
+  icon,
+  title,
+  children,
+  action,
+  compact,
+}: {
+  icon: keyof typeof ICONS;
+  title: string;
+  children?: ReactNode;
+  action?: ReactNode;
+  compact?: boolean;
+}) {
+  return (
+    <div className={compact ? 'empty-state compact' : 'empty-state'}>
+      <span className="empty-icon" aria-hidden>
+        <Icon name={icon} size={compact ? 18 : 22} />
+      </span>
+      <strong className="empty-title">{title}</strong>
+      {children && <p className="empty-text">{children}</p>}
+      {action && <div className="empty-action">{action}</div>}
+    </div>
+  );
+}
+
 export function ErrorBox({ message }: { message?: string }) {
   return message ? <div className="error-box">{message}</div> : null;
 }
@@ -168,6 +194,7 @@ const ICONS = {
   flow: 'M6 2.8 9 4.5v3.4L6 9.6 3 7.9V4.5z M18 8.3 21 10v3.4l-3 1.7-3-1.7V10z M6 14.4 9 16.1v3.4L6 21.2l-3-1.7v-3.4z M9 6.6l6 4.6 M15 13.2l-6 4.4',
   up: 'M6 14.5 12 8.5l6 6',
   close: 'M6.5 6.5l11 11 M17.5 6.5l-11 11',
+  menu: 'M4.5 7h15 M4.5 12h15 M4.5 17h15',
   down: 'M6 9.5 12 15.5l6-6',
 } as const;
 

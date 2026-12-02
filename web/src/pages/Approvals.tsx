@@ -1,7 +1,7 @@
 // « À valider » : les actions que les agents ont demandées et qui attendent ta décision.
 import { useState } from 'react';
 import { api, type Approval, type Question } from '../api';
-import { ago, dateTime, ErrorBox, Fold, Json, useData } from '../lib';
+import { ago, dateTime, EmptyState, ErrorBox, Fold, Json, useData } from '../lib';
 
 /**
  * Le résultat d'une action en quelques mots : le JSON brut d'un outil (« [{"items":[{"id":… ») devient « 10 éléments »,
@@ -209,7 +209,11 @@ export function ApprovalsPage({ onChange }: { onChange: () => void }) {
           }}
         />
       ))}
-      {approvals && pending.length === 0 && !questions?.length && <p className="muted empty-line">Rien n’attend ta décision.</p>}
+      {approvals && pending.length === 0 && !questions?.length && (
+        <EmptyState icon="approve" title="Rien n’attend ta décision">
+          Les questions des agents et les actions qui demandent ton accord arrivent ici, avec une notification.
+        </EmptyState>
+      )}
       {pending.map((a) => (
         <article key={a.id} className="approval">
           <header className="approval-head">
@@ -250,24 +254,24 @@ export function ApprovalsPage({ onChange }: { onChange: () => void }) {
             <table className="table">
               <thead>
                 <tr>
-                  <th>N°</th>
-                  <th>Agent</th>
+                  <th className="col-opt">N°</th>
+                  <th className="col-opt">Agent</th>
                   <th>Action</th>
                   <th>Décision</th>
-                  <th>Résultat</th>
+                  <th className="col-opt">Résultat</th>
                   <th>Quand</th>
                 </tr>
               </thead>
               <tbody>
                 {done.map((a) => (
                   <tr key={a.id}>
-                    <td className="mono">{a.id}</td>
-                    <td>{agentName(a.agent_id)}</td>
+                    <td className="mono col-opt">{a.id}</td>
+                    <td className="col-opt">{agentName(a.agent_id)}</td>
                     <td title={a.tool}>{a.summary ?? <code>{a.tool}</code>}</td>
                     <td>
                       <span className={`badge ${STATUS_LABEL[a.status][1]}`}>{STATUS_LABEL[a.status][0]}</span>
                     </td>
-                    <td className="ellipsis" title={a.result ?? ''}>
+                    <td className="ellipsis col-opt" title={a.result ?? ''}>
                       {a.run_id ? <a href={`#/runs/${a.run_id}`}>{readableResult(a.result)}</a> : readableResult(a.result)}
                     </td>
                     <td title={dateTime(a.decided_at)}>{ago(a.decided_at)}</td>

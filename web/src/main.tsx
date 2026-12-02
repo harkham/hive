@@ -6,6 +6,14 @@ import '@fontsource-variable/archivo/wdth.css';
 import '@fontsource-variable/jetbrains-mono';
 import './styles.css';
 
+// Le thème choisi s'applique dès le départ, écran de connexion compris (pas seulement une fois connecté).
+try {
+  const theme = localStorage.getItem('hive-theme');
+  if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+} catch {
+  // stockage indisponible : le thème du système
+}
+
 // L'app installable et ses notifications (service worker).
 startPwa();
 

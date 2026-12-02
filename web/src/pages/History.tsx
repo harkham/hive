@@ -56,7 +56,14 @@ export function HistoryPage() {
           </span>
         </div>
       )}
-      <RunsTable runs={shown} showAgent agentName={agentName} empty={all.length > 0 ? 'Aucune exécution ne correspond à ces filtres.' : undefined} />
+      <RunsTable
+        runs={shown}
+        showAgent
+        agentName={agentName}
+        {...(all.length > 0
+          ? { emptyTitle: 'Aucune exécution ne correspond', empty: 'Change ou retire un filtre.' }
+          : { empty: 'Les exécutions de tous tes agents arriveront ici.' })}
+      />
     </>
   );
 }

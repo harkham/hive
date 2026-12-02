@@ -1,6 +1,6 @@
 // Accueil : la liste des agents, ce qu'ils ont fait et ce qu'ils feront.
 import { api, type AgentSummary, type Overview } from '../api';
-import { ago, dateTime, ErrorBox, HexGlyph, Icon, StatusBadge, useData, type AgentState } from '../lib';
+import { ago, dateTime, EmptyState, ErrorBox, HexGlyph, Icon, StatusBadge, useData, type AgentState } from '../lib';
 
 const stateOf = (agent: AgentSummary): AgentState =>
   agent.error ? 'error' : agent.running ? 'running' : agent.settings?.enabled && agent.settings.schedule ? 'scheduled' : 'manual';
@@ -105,14 +105,17 @@ export function AgentsPage({ overview }: { overview?: Overview }) {
       )}
 
       {agents?.length === 0 && (
-        <div className="empty-state hex-field">
-          <h2>Aucun agent pour l’instant</h2>
-          <p>
+        <EmptyState
+          icon="agents"
+          title="Aucun agent pour l’instant"
+          action={
             <a className="button primary" href="#/nouvel-agent">
               Créer le premier
             </a>
-          </p>
-        </div>
+          }
+        >
+          Un agent a un rôle, des outils, et ce que tu lui apprends dans le carnet.
+        </EmptyState>
       )}
     </>
   );

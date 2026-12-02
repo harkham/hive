@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { api, type AuthState } from './api';
 import { ErrorBox, Icon, Logo, useData, useRoute, useTheme } from './lib';
 import { AgentPage } from './pages/Agent';
@@ -52,6 +52,7 @@ function Shell() {
   const { data: overview, reload } = useData(api.overview, [route.join('/')], 5000);
   const [section, param, sub] = route;
 
+  // Trois groupes : le travail (ce que tu lances et ce qui t'attend), ce que tes agents utilisent, le suivi et les réglages.
   const nav = [
     { href: '#/chat', label: 'Chat', icon: 'chat', active: section === 'chat' },
     { href: '#/', label: 'Agents', icon: 'agents', active: !section || section === 'agents' || section === 'nouvel-agent' },
@@ -62,6 +63,19 @@ function Shell() {
     { href: '#/historique', label: 'Historique', icon: 'history', active: section === 'historique' || section === 'runs' },
     { href: '#/reglages', label: 'Réglages', icon: 'settings', active: section === 'reglages', alert: overview?.apiKey === 'aucune' },
   ] as const;
+  const groups = [nav.slice(0, 4), nav.slice(4, 6), nav.slice(6)];
+  // Téléphone : les quatre premières en bas de l'écran, le reste derrière « Plus ».
+  const primary = nav.slice(0, 4);
+  const more = nav.slice(4);
+  const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => setMoreOpen(false), [route.join('/')]);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const close = (e: KeyboardEvent) => e.key === 'Escape' && setMoreOpen(false);
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [moreOpen]);
+  const moreAlert = more.some((item) => 'alert' in item && item.alert);
 
   let page;
   if (section === 'agents' && param) page = <AgentPage id={param} tab={sub} overview={overview} />;
@@ -89,17 +103,22 @@ function Shell() {
           <span>Hive</span>
         </a>
         <nav aria-label="Navigation principale">
-          {nav.map((item) => (
-            <a key={item.href} href={item.href} className={item.active ? 'active' : ''} aria-current={item.active ? 'page' : undefined}>
-              <Icon name={item.icon} />
-              <span className="nav-label">{item.label}</span>
-              {'alert' in item && item.alert ? <span className="dot" aria-label="À compléter" /> : null}
-              {'count' in item && item.count ? (
-                <span className="count" aria-label={`${item.count} en attente`}>
-                  {item.count}
-                </span>
-              ) : null}
-            </a>
+          {groups.map((group, g) => (
+            <Fragment key={g}>
+              {g > 0 && <span className="nav-sep" aria-hidden />}
+              {group.map((item) => (
+                <a key={item.href} href={item.href} className={item.active ? 'active' : ''} aria-current={item.active ? 'page' : undefined}>
+                  <Icon name={item.icon} />
+                  <span className="nav-label">{item.label}</span>
+                  {'alert' in item && item.alert ? <span className="dot" aria-label="À compléter" /> : null}
+                  {'count' in item && item.count ? (
+                    <span className="count" aria-label={`${item.count} en attente`}>
+                      {item.count}
+                    </span>
+                  ) : null}
+                </a>
+              ))}
+            </Fragment>
           ))}
         </nav>
         <div className="sidebar-foot">
@@ -125,6 +144,69 @@ function Shell() {
         </div>
       </aside>
       <main className="main">{page}</main>
+
+      {/* Téléphone : la navigation sous le pouce. */}
+      <nav className="tabbar" aria-label="Navigation principale">
+        {primary.map((item) => (
+          <a key={item.href} href={item.href} className={item.active ? 'tab active' : 'tab'} aria-current={item.active ? 'page' : undefined}>
+            <span className="tab-icon">
+              <Icon name={item.icon} size={22} />
+              {'count' in item && item.count ? (
+                <span className="tab-count" aria-label={`${item.count} en attente`}>
+                  {item.count}
+                </span>
+              ) : null}
+            </span>
+            <span className="tab-label">{item.label}</span>
+          </a>
+        ))}
+        <button
+          type="button"
+          className={more.some((item) => item.active) || moreOpen ? 'tab active' : 'tab'}
+          aria-expanded={moreOpen}
+          aria-controls="menu-plus"
+          onClick={() => setMoreOpen(!moreOpen)}
+        >
+          <span className="tab-icon">
+            <Icon name="menu" size={22} />
+            {moreAlert && <span className="tab-dot" aria-label="Un réglage à compléter" />}
+          </span>
+          <span className="tab-label">Plus</span>
+        </button>
+      </nav>
+      {moreOpen && (
+        <>
+          <div className="sheet-backdrop" onClick={() => setMoreOpen(false)} aria-hidden />
+          <div className="sheet" id="menu-plus" role="dialog" aria-label="Plus">
+            {more.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className={item.active ? 'sheet-link active' : 'sheet-link'}
+                aria-current={item.active ? 'page' : undefined}
+                onClick={() => setMoreOpen(false)}
+              >
+                <Icon name={item.icon} />
+                <span>{item.label}</span>
+                {'alert' in item && item.alert ? <span className="dot" aria-label="À compléter" /> : null}
+              </a>
+            ))}
+            <div className="sheet-foot">
+              {overview && (
+                <span className="muted small">
+                  Aujourd’hui {overview.runsToday} exécution{overview.runsToday > 1 ? 's' : ''}
+                  {overview.errorsToday ? <span className="bad-text">, {overview.errorsToday} en erreur</span> : null}, ce mois-ci{' '}
+                  {overview.costMonth.toFixed(2)} $
+                </span>
+              )}
+              <button className="ghost" onClick={toggleTheme}>
+                <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
+                {theme === 'dark' ? 'Thème clair' : 'Thème sombre'}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

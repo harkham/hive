@@ -2,13 +2,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type Run, type RunEvent } from '../api';
 import { Markdown } from '../markdown';
-import { dateTime, duration, ErrorBox, Fold, go, Icon, Json, StatusBadge, tokens, usd } from '../lib';
+import { dateTime, duration, ErrorBox, Fold, go, Icon, Json, StatusBadge, tokens, usd, useData } from '../lib';
 
 export function RunPage({ id }: { id: number }) {
   const [run, setRun] = useState<Run>();
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [error, setError] = useState<string>();
   const lastId = useRef(0);
+  const { data: agents } = useData(api.agents, []);
 
   useEffect(() => {
     lastId.current = 0;
@@ -53,7 +54,7 @@ export function RunPage({ id }: { id: number }) {
         <div>
           <a className="crumb" href={`#/agents/${run.agent_id}`}>
             <Icon name="back" size={16} />
-            {run.agent_id}
+            {agents?.find((a) => a.id === run.agent_id)?.name ?? run.agent_id}
           </a>
           <h1>
             Exécution {run.id}

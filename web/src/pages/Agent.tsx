@@ -17,6 +17,7 @@ import {
   Code,
   dateTime,
   duration,
+  EmptyState,
   ErrorBox,
   Fold,
   go,
@@ -167,28 +168,35 @@ export function RunsTable({
   runs,
   showAgent,
   agentName = (id) => id,
-  empty = 'Aucune exécution pour l’instant. Lance l’agent pour voir son journal ici.',
+  emptyTitle = 'Aucune exécution pour l’instant',
+  empty = 'Lance l’agent pour voir son journal ici.',
 }: {
   runs: import('../api').Run[];
   showAgent?: boolean;
   /** Le nom d'un agent d'après son identifiant (colonne Agent). */
   agentName?: (id: string) => string;
+  emptyTitle?: string;
   empty?: string;
 }) {
-  if (runs.length === 0) return <p className="muted empty-line">{empty}</p>;
+  if (runs.length === 0)
+    return (
+      <EmptyState compact icon="history" title={emptyTitle}>
+        {empty}
+      </EmptyState>
+    );
   return (
     <div className="table-wrap">
-      <table className="table">
+      <table className="table runs-table">
         <thead>
           <tr>
-            <th>N°</th>
+            <th className="col-opt">N°</th>
             {showAgent && <th>Agent</th>}
             <th>Statut</th>
             <th>Tâche</th>
-            <th>Lancée depuis</th>
+            <th className="col-opt">Lancée depuis</th>
             <th>Début</th>
-            <th>Durée</th>
-            <th className="num">Coût</th>
+            <th className="col-opt">Durée</th>
+            <th className="num col-opt">Coût</th>
           </tr>
         </thead>
         <tbody>
@@ -200,19 +208,21 @@ export function RunsTable({
               tabIndex={0}
               className="clickable"
             >
-              <td className="mono muted">{run.id}</td>
-              {showAgent && <td>{agentName(run.agent_id)}</td>}
-              <td>
+              <td className="mono muted col-opt">{run.id}</td>
+              {showAgent && <td className="c-agent">{agentName(run.agent_id)}</td>}
+              <td className="c-status">
                 <StatusBadge status={run.status} />
                 {run.dry_run ? <span className="badge muted">Simulation</span> : null}
               </td>
-              <td className="ellipsis" title={run.task}>
+              <td className="ellipsis c-task" title={run.task}>
                 {run.task}
               </td>
-              <td>{TRIGGER_LABEL[run.trigger] ?? run.trigger}</td>
-              <td title={dateTime(run.started_at)}>{ago(run.started_at)}</td>
-              <td>{duration(run.started_at, run.ended_at)}</td>
-              <td className="num">{usd(run.cost_usd)}</td>
+              <td className="col-opt">{TRIGGER_LABEL[run.trigger] ?? run.trigger}</td>
+              <td className="c-when" title={dateTime(run.started_at)}>
+                {ago(run.started_at)}
+              </td>
+              <td className="col-opt">{duration(run.started_at, run.ended_at)}</td>
+              <td className="num col-opt">{usd(run.cost_usd)}</td>
             </tr>
           ))}
         </tbody>
