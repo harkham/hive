@@ -49,6 +49,8 @@ export interface StartOptions {
   parentRunId?: number;
   /** Nombre de délégations en chaîne jusqu'ici (0 pour une exécution lancée par toi). */
   depth?: number;
+  /** Étape d'un scénario : l'exécution du scénario et l'id de l'étape. */
+  scenario?: { runId: number; step: string };
 }
 
 /** Au-delà, un agent ne peut plus confier de tâche : évite qu'ils se renvoient la balle sans fin. */
@@ -71,6 +73,7 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
     dryRun,
     conversationId: options.conversationId,
     parentRunId: options.parentRunId,
+    scenario: options.scenario,
   });
   const attachments = options.attachments ?? [];
   saveAttachments(runId, attachments);
@@ -241,7 +244,7 @@ const TRIGGER_LABEL: Record<Trigger, string> = {
   manuel: 'lancé depuis l’interface',
   planifie: 'lancé par la planification',
   nouveaute: 'lancé parce qu’il y a du nouveau',
-  enchainement: 'lancé après un autre agent',
+  scenario: 'étape d’un scénario',
   webhook: 'lancé de l’extérieur (clé d’API)',
   cli: 'lancé en ligne de commande',
   test: 'test',

@@ -244,6 +244,42 @@ const migrations: string[] = [
     user_agent TEXT
   );
   `,
+  `
+  -- Les scénarios : un but (la consigne principale) et des étapes, chacune un agent et sa consigne, lancées d'une traite.
+  -- definition est du JSON : { steps: [{ id, agent, task }] }, l'ordre du tableau étant celui de l'exécution. Les liens
+  -- entre étapes (branches, parallèle, boucles) s'y ajouteront, en désignant les étapes par leur id.
+  -- Remplace « lancé aussi après un autre agent » : agent_settings.after_runs n'est plus lue.
+  CREATE TABLE scenarios (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    goal       TEXT NOT NULL,
+    definition TEXT NOT NULL,
+    enabled    INTEGER NOT NULL DEFAULT 0,
+    schedule   TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  -- Une exécution de scénario, avec le scénario tel qu'il était au lancement (le modifier ensuite ne la change pas).
+  CREATE TABLE scenario_runs (
+    id          INTEGER PRIMARY KEY,
+    scenario_id INTEGER REFERENCES scenarios(id) ON DELETE SET NULL,
+    name        TEXT NOT NULL,
+    goal        TEXT NOT NULL,
+    definition  TEXT NOT NULL,
+    trigger     TEXT NOT NULL,                 -- manuel | planifie
+    dry_run     INTEGER NOT NULL DEFAULT 0,
+    status      TEXT NOT NULL,                 -- en_cours | termine | erreur | annule | interrompu
+    error       TEXT,
+    started_at  TEXT NOT NULL,
+    ended_at    TEXT
+  );
+  CREATE INDEX scenario_runs_scenario ON scenario_runs(scenario_id);
+  -- Chaque étape est une exécution normale de son agent : celle du scénario, et l'id de l'étape (une étape pourra en
+  -- avoir plusieurs, dans une boucle).
+  ALTER TABLE runs ADD COLUMN scenario_run_id INTEGER REFERENCES scenario_runs(id) ON DELETE SET NULL;
+  ALTER TABLE runs ADD COLUMN scenario_step TEXT;
+  CREATE INDEX runs_scenario ON runs(scenario_run_id);
+  `,
 ];
 
 let database: DatabaseSync | undefined;

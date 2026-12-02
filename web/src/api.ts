@@ -13,12 +13,6 @@ export interface Settings {
   watch: { tool: string; input: Record<string, unknown> } | null;
   /** Plafond de dépenses en dollars par mois (null : sans plafond). */
   monthlyBudget: number | null;
-  /** Lancé aussi quand un autre agent termine. */
-  after: AfterRule[];
-}
-export interface AfterRule {
-  agent: string;
-  when: 'termine' | 'erreur' | 'toujours';
 }
 
 /** La dernière vérification de l'outil surveillé (voir src/core/watch.ts). */
@@ -53,7 +47,49 @@ export interface Run {
   ended_at: string | null;
   conversation_id: number | null;
   parent_run_id: number | null;
+  /** L'exécution de scénario dont elle est une étape, et l'id de l'étape. */
+  scenario_run_id: number | null;
+  scenario_step: string | null;
 }
+
+// ---- Scénarios (src/core/scenarios.ts)
+export interface ScenarioStep {
+  /** Absent pour une étape pas encore enregistrée : le serveur lui en donne un. */
+  id?: string;
+  agent: string;
+  /** Vide : la tâche habituelle de l'agent. */
+  task: string;
+}
+export interface ScenarioInput {
+  name: string;
+  goal: string;
+  steps: ScenarioStep[];
+  enabled: boolean;
+  schedule: string | null;
+}
+export interface ScenarioRun {
+  id: number;
+  scenario_id: number | null;
+  name: string;
+  goal: string;
+  steps: Array<Required<ScenarioStep>>;
+  trigger: 'manuel' | 'planifie';
+  dry_run: number;
+  status: RunStatus;
+  error: string | null;
+  started_at: string;
+  ended_at: string | null;
+}
+export interface Scenario extends ScenarioInput {
+  id: number;
+  steps: Array<Required<ScenarioStep>>;
+  created_at: string;
+  updated_at: string;
+  runningRunId: number | null;
+  lastRun: ScenarioRun | null;
+  nextRun: string | null;
+}
+export type StepRun = Run & { waiting: { approvals: number; questions: number } };
 
 export interface AgentSummary {
   id: string;
@@ -221,6 +257,14 @@ export const api = {
   deleteHook: (id: string) => request<{ hook: null }>('DELETE', `/api/agents/${id}/adresse`),
   questions: (status?: Question['status']) => request<Question[]>('GET', `/api/questions${status ? `?status=${status}` : ''}`),
   answer: (id: number, reponse: string) => request<Question>('POST', `/api/questions/${id}/reponse`, { reponse }),
+  scenarios: () => request<Scenario[]>('GET', '/api/scenarios'),
+  scenario: (id: number) => request<Scenario & { runs: ScenarioRun[] }>('GET', `/api/scenarios/${id}`),
+  createScenario: (scenario: ScenarioInput) => request<Scenario>('POST', '/api/scenarios', scenario),
+  updateScenario: (id: number, scenario: ScenarioInput) => request<Scenario>('PUT', `/api/scenarios/${id}`, scenario),
+  deleteScenario: (id: number) => request<{ ok: boolean }>('DELETE', `/api/scenarios/${id}`),
+  startScenario: (id: number, dryRun: boolean) => request<{ scenarioRunId: number }>('POST', `/api/scenarios/${id}/runs`, { dryRun }),
+  scenarioRun: (id: number) => request<{ run: ScenarioRun; stepRuns: StepRun[] }>('GET', `/api/scenario-runs/${id}`),
+  cancelScenarioRun: (id: number) => request<{ cancelled: boolean }>('POST', `/api/scenario-runs/${id}/cancel`),
 };
 
 // ---- Outils : sources, catalogue, MCP, coffre, Google

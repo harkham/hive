@@ -9,6 +9,7 @@ import { registerAuth } from './api-auth.ts';
 import { registerChatApi } from './api-chat.ts';
 import { registerHooksApi } from './api-hooks.ts';
 import { registerPushApi } from './api-push.ts';
+import { registerScenariosApi } from './api-scenarios.ts';
 import { registerToolsApi } from './api-tools.ts';
 import { registerVoiceApi } from './api-voice.ts';
 import { config } from './config.ts';
@@ -28,6 +29,7 @@ export async function buildApp(options: { webDist?: string } = {}): Promise<Fast
   // En premier : la connexion protège toutes les routes déclarées ensuite, sauf celles qu'elle laisse passer.
   await registerAuth(app);
   await registerApi(app);
+  await registerScenariosApi(app);
   await registerToolsApi(app);
   await registerChatApi(app);
   await registerPushApi(app);

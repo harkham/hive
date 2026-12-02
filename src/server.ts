@@ -8,21 +8,20 @@ import { Cron } from 'croner';
 import { listAgents, loadAgents } from './core/registry.ts';
 import { startNotifications } from './core/notifications.ts';
 import { markInterruptedRuns } from './core/runs.ts';
+import { markInterruptedScenarioRuns } from './core/scenarios.ts';
 import { expireOrphanQuestions } from './core/questions.ts';
 import { refreshSchedules } from './core/scheduler.ts';
 import { startBackups } from './core/backup.ts';
-import { startChains } from './core/chain.ts';
 import { ensureSetupCode } from './core/auth.ts';
 
 db();
 markInterruptedRuns();
+markInterruptedScenarioRuns();
 // Les questions restées sans réponse : le redémarrage a coupé l'exécution qui les attendait.
 expireOrphanQuestions();
 await loadAgents();
 // Prévenir ton téléphone : actions à valider, réponses du chat, erreurs des agents planifiés.
 startNotifications();
-// Les agents qui s'enchaînent : à la fin d'une exécution, ceux qui sont réglés pour la suivre.
-startChains();
 refreshSchedules();
 // Index du registre MCP : au démarrage s'il a plus d'un jour, puis chaque nuit à 4 h.
 syncIfStale();

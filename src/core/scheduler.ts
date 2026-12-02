@@ -1,18 +1,29 @@
-// Planification : un job cron par agent activé qui a une expression de planification.
-// Recalculé au démarrage et à chaque changement de réglages.
+// Planification : un job cron par agent activé qui a une expression de planification, et par scénario planifié.
+// Recalculé au démarrage et à chaque changement de réglages ou de scénario.
 import { Cron } from 'croner';
 import { config } from '../config.ts';
 import { budgetReached, budgetStatus } from './budget.ts';
 import { getReadyAgent, listAgents, type ReadyAgent } from './registry.ts';
 import { isAgentRunning, startRun } from './runner.ts';
+import { isScenarioRunning, listScenarios, startScenario } from './scenarios.ts';
 import { getSettings } from './settings.ts';
 import { checkWatch } from './watch.ts';
 
 const jobs = new Map<string, Cron>();
+const scenarioJobs = new Map<number, Cron>();
 
 export function refreshSchedules(): void {
-  for (const job of jobs.values()) job.stop();
+  for (const job of [...jobs.values(), ...scenarioJobs.values()]) job.stop();
   jobs.clear();
+  scenarioJobs.clear();
+  for (const scenario of listScenarios()) {
+    if (!scenario.enabled || !scenario.schedule) continue;
+    try {
+      scenarioJobs.set(scenario.id, new Cron(scenario.schedule, { timezone: config.timezone, protect: true }, () => onScenarioSchedule(scenario.id)));
+    } catch (error) {
+      console.error(`[planification] scénario n°${scenario.id} : ${error instanceof Error ? error.message : error}`);
+    }
+  }
   for (const agent of listAgents()) {
     if (!agent.def) continue;
     const settings = getSettings(agent as ReadyAgent);
@@ -50,6 +61,23 @@ export function onSchedule(agentId: string): void {
 
 export function nextRunOf(agentId: string): string | null {
   return jobs.get(agentId)?.nextRun()?.toISOString() ?? null;
+}
+
+/**
+ * Une échéance d'un scénario : rien s'il tourne encore (pas deux à la fois). Ce qui l'empêche ensuite d'avancer (agent
+ * occupé, plafond, agent supprimé) finit dans son exécution, avec une notification.
+ */
+export function onScenarioSchedule(scenarioId: number): void {
+  if (isScenarioRunning(scenarioId)) return;
+  try {
+    startScenario(scenarioId, { trigger: 'planifie' });
+  } catch (error) {
+    console.error(`[planification] scénario n°${scenarioId} : ${error instanceof Error ? error.message : error}`);
+  }
+}
+
+export function nextScenarioRunOf(scenarioId: number): string | null {
+  return scenarioJobs.get(scenarioId)?.nextRun()?.toISOString() ?? null;
 }
 
 /** Les prochaines dates d'une expression cron, ou l'erreur si elle est invalide. */

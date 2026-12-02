@@ -62,8 +62,9 @@ function onEvent(event: RunEvent): void {
     return;
   }
 
-  // Un agent lancé tout seul (planification, nouveauté, enchaînement, appel externe) a échoué : personne ne l'a vu.
-  if (['planifie', 'nouveaute', 'enchainement', 'webhook'].includes(run.trigger) && run.status === 'erreur') {
+  // Un agent lancé tout seul (planification, nouveauté, appel externe) a échoué : personne ne l'a vu. (L'échec d'une étape
+  // de scénario est signalé une fois, pour le scénario : src/core/scenarios.ts.)
+  if (['planifie', 'nouveaute', 'webhook'].includes(run.trigger) && run.status === 'erreur') {
     notify('erreur', {
       title: `${agentName(run.agent_id)} : erreur`,
       body: excerpt(run.error ?? 'Erreur inconnue'),

@@ -3065,3 +3065,232 @@ a.button.primary:hover {
   display: grid;
   gap: 2px;
 }
+
+/* ---- Scénarios : la liste, et la piste des étapes (une alvéole numérotée par étape, reliées dans l'ordre). */
+.scenario-list {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.scenario-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 15rem) minmax(0, 9.5rem);
+  grid-template-areas:
+    'name launch last'
+    'chain launch last';
+  align-items: center;
+  column-gap: 18px;
+  row-gap: 2px;
+  padding: 11px 16px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.scenario-row + .scenario-row {
+  border-top: 1px solid var(--line);
+}
+.scenario-row:hover {
+  background: var(--raised);
+}
+.scenario-name {
+  grid-area: name;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.scenario-name strong {
+  font-size: 1rem;
+  font-stretch: 112%;
+  font-weight: 640;
+  letter-spacing: -0.015em;
+}
+.scenario-chain {
+  grid-area: chain;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.scenario-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 13.5px;
+}
+.scenario-meta:nth-of-type(3) {
+  grid-area: launch;
+}
+.scenario-meta:nth-of-type(4) {
+  grid-area: last;
+}
+
+.step-track {
+  display: grid;
+  margin: 0 0 26px;
+  padding: 0;
+  list-style: none;
+}
+.scenario-form .step-track {
+  margin-bottom: 0;
+}
+.step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  column-gap: 14px;
+  padding-bottom: 20px;
+}
+/* Le fil vers l'étape suivante : plein entre deux étapes, en pointillé vers « Ajouter une étape ». */
+.step::before {
+  content: '';
+  position: absolute;
+  left: 15px;
+  top: 34px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.step:last-child {
+  padding-bottom: 0;
+}
+.step:last-child::before {
+  display: none;
+}
+.step-track.editing .step:nth-last-child(2)::before {
+  background: repeating-linear-gradient(to bottom, var(--line-strong) 0 4px, transparent 4px 8px);
+}
+.step.done::before {
+  background: color-mix(in srgb, var(--ok) 50%, var(--line));
+}
+.step-marker {
+  flex: none;
+  overflow: visible;
+}
+.step-marker path {
+  fill: var(--surface);
+  stroke: var(--line-strong);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.step-marker text {
+  fill: var(--faint);
+  font: 650 13px var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.step.add .step-marker path {
+  stroke-dasharray: 3 3;
+}
+.step-marker.ready path {
+  stroke: var(--honey);
+}
+.step-marker.ready text {
+  fill: var(--ink);
+}
+.step-marker.running path {
+  fill: var(--honey-fill);
+  stroke: var(--honey);
+}
+.step-marker.running text {
+  fill: var(--honey-ink);
+}
+.step-marker.running {
+  animation: glow 1.8s ease-in-out infinite;
+}
+.step-marker.done path {
+  fill: color-mix(in srgb, var(--ok) 14%, var(--surface));
+  stroke: var(--ok);
+}
+.step-marker.done text {
+  fill: var(--ok);
+}
+.step-marker.failed path {
+  fill: color-mix(in srgb, var(--bad) 14%, var(--surface));
+  stroke: var(--bad);
+}
+.step-marker.failed text {
+  fill: var(--bad);
+}
+.step-body {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 2px;
+}
+.step.skipped .step-body {
+  opacity: 0.6;
+}
+.step-head {
+  gap: 8px 10px;
+}
+.row.step-head > select {
+  flex: 1 1 200px;
+  max-width: 360px;
+}
+.step-tools {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+}
+button.icon-only {
+  width: 36px;
+  padding: 0;
+}
+.step-agent {
+  color: var(--ink);
+  font-stretch: 112%;
+  font-weight: 640;
+  text-decoration: none;
+}
+.step-agent:hover {
+  text-decoration: underline;
+}
+.step-task {
+  margin: 0;
+  white-space: pre-wrap;
+}
+/* Ce qu'une étape a rendu : lisible sur place, sans pousser les étapes suivantes hors de l'écran. */
+.step-result {
+  max-height: 15rem;
+  overflow: auto;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  font-size: 14px;
+}
+.step-link {
+  justify-self: start;
+  color: var(--muted);
+}
+.attention.compact {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 13.5px;
+}
+.push-right {
+  margin-left: auto;
+}
+
+@media (max-width: 860px) {
+  .scenario-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px 14px;
+  }
+  .scenario-name,
+  .scenario-chain {
+    flex-basis: 100%;
+  }
+  .scenario-meta {
+    font-size: 12.5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .step-marker.running {
+    animation: none;
+  }
+}

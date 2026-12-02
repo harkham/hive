@@ -10,6 +10,8 @@ import { ChatPage } from './pages/Chat';
 import { HistoryPage } from './pages/History';
 import { NotesPage } from './pages/Notes';
 import { RunPage } from './pages/Run';
+import { ScenarioPage, ScenariosPage } from './pages/Scenarios';
+import { ScenarioRunPage } from './pages/ScenarioRun';
 import { SettingsPage } from './pages/Settings';
 import { ToolsPage } from './pages/Tools';
 
@@ -53,6 +55,7 @@ function Shell() {
   const nav = [
     { href: '#/chat', label: 'Chat', icon: 'chat', active: section === 'chat' },
     { href: '#/', label: 'Agents', icon: 'agents', active: !section || section === 'agents' || section === 'nouvel-agent' },
+    { href: '#/scenarios', label: 'Scénarios', icon: 'flow', active: section === 'scenarios' || section === 'scenario-runs' },
     { href: '#/validations', label: 'À valider', icon: 'approve', active: section === 'validations', count: (overview?.pendingApprovals ?? 0) + (overview?.pendingQuestions ?? 0) },
     { href: '#/carnet', label: 'Carnet', icon: 'notes', active: section === 'carnet' },
     { href: '#/outils', label: 'Outils', icon: 'tools', active: section === 'outils' },
@@ -64,6 +67,10 @@ function Shell() {
   if (section === 'agents' && param) page = <AgentPage id={param} tab={sub} overview={overview} />;
   else if (section === 'nouvel-agent') page = <NewAgentPage />;
   else if (section === 'runs' && param) page = <RunPage id={Number(param)} />;
+  else if (section === 'scenarios' && param === 'nouveau') page = <ScenarioPage />;
+  else if (section === 'scenarios' && param) page = <ScenarioPage id={Number(param)} />;
+  else if (section === 'scenarios') page = <ScenariosPage />;
+  else if (section === 'scenario-runs' && param) page = <ScenarioRunPage id={Number(param)} />;
   else if (section === 'validations') page = <ApprovalsPage onChange={reload} />;
   else if (section === 'carnet') page = <NotesPage />;
   // #/chat/rapport/<n°> : une nouvelle conversation à propos du rapport d'une exécution (« Discuter »).

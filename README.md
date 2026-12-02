@@ -136,12 +136,16 @@ flowchart RL
   plus une requête de dépassement) et à chaque échéance (aucune exécution n'est alors créée), avec une notification par
   agent et par mois (`src/core/budget.ts`). Réglages → « Dépenses Claude » montre ce que chaque agent a coûté depuis le
   1er, face à son plafond.
-- **Les agents s'enchaînent** : dans sa ligne « Lancement », un agent peut être lancé aussi après un autre (quand il a
-  terminé, échoué, ou les deux). Il reçoit sa tâche habituelle et le résultat de l'autre, présenté comme des données :
-  ses consignes disent quoi en faire. Une tâche confiée ne déclenche rien, une simulation enchaîne en simulation, trois
-  enchaînements à la suite au plus (contre les boucles), et un agent occupé ou au plafond n'est pas lancé ; chaque
-  décision est écrite dans le journal de l'exécution qui termine (`src/core/chain.ts`). Hive confie aussi des tâches à
-  plusieurs agents en même temps (deux au même agent restent l'une après l'autre).
+- **Les scénarios** (menu Scénarios) : un programme complet que tu composes. Un but (la consigne principale), puis des
+  étapes dans l'ordre, chacune un agent et sa consigne pour l'étape (vide : sa tâche habituelle). Il se lance d'une
+  traite, à la main, en simulation ou selon un horaire. Chaque étape reçoit le but, sa consigne et le résultat de
+  l'étape précédente, présenté comme des données. C'est une exécution normale de son agent : elle peut te poser une
+  question ; ses actions « avec ton accord » arrivent dans « À valider », sans que le scénario les attende. Une étape
+  en échec ou arrêtée, un agent occupé, à son plafond ou supprimé arrêtent la suite, et le scénario dit pourquoi ;
+  lancé par l'horaire, il te prévient. Un scénario ne tourne pas deux fois à la fois, et ses étapes sont figées au
+  lancement (`src/core/scenarios.ts`). Les étapes ont un id stable et le moteur est prévu pour en suivre plusieurs à
+  la fois : les branches, les étapes en parallèle et les boucles viendront s'y ajouter.
+- **Hive confie des tâches à plusieurs agents en même temps** (deux au même agent restent l'une après l'autre).
 - **Un agent peut te poser une question** (outil `demander`, paquet Notifications) : tu la reçois en notification et
   dans « À valider », avec les réponses qu'il propose ; il attend (4 heures au plus), puis reprend avec ta réponse, ou
   continue prudemment sans. Seulement quand il ne bloque personne : dans le chat ou pour une tâche confiée, il pose sa
@@ -548,6 +552,7 @@ src/
     tools.ts          niveaux d'accès, simulation, mise en attente
     journal.ts        le journal des exécutions
     notes.ts, state.ts, approvals.ts, settings.ts, scheduler.ts
+    scenarios.ts      les scénarios : leurs étapes, et le moteur qui les lance l'une après l'autre
     conversations.ts  les conversations du chat
     push.ts, notifications.ts  l'envoi des notifications et quand les envoyer
     vault.ts          le coffre
@@ -559,7 +564,7 @@ src/
     toolsources.ts    les outils effectifs d'un agent
     db.ts             la base SQLite et ses migrations
   app.ts              le serveur web (la connexion devant tout, src/api-auth.ts), écouté par server.ts
-  api.ts, api-tools.ts, api-chat.ts, api-push.ts, api-hooks.ts, server.ts, cli.ts
+  api.ts, api-tools.ts, api-chat.ts, api-push.ts, api-hooks.ts, api-scenarios.ts, server.ts, cli.ts
 web/                  l'interface (React, Vite) ; public/ : manifeste, service worker et icônes de l'app
 test/                 les tests (faux Claude, vrai serveur MCP local, Google et registre simulés)
 docs/                 les captures de ce README

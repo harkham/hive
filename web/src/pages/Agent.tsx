@@ -4,7 +4,6 @@ import {
   api,
   toolsApi,
   type Access,
-  type AfterRule,
   type AgentDetail,
   type Overview,
   type Settings,
@@ -31,6 +30,7 @@ import {
   useData,
 } from '../lib';
 import { describeCron } from '../cron-text';
+import { ScheduleField } from '../schedule';
 
 const TABS = [
   ['lancer', 'Lancer'],
@@ -291,15 +291,6 @@ npm run agent:debug -- ${agent.id} "une tâche"         # attend le débogueur (
   );
 }
 
-const PRESETS: Array<[string, string]> = [
-  ['Tous les jours à 8 h', '0 8 * * *'],
-  ['En semaine à 8 h', '0 8 * * 1-5'],
-  ['Toutes les heures', '0 * * * *'],
-  ['Toutes les 15 minutes', '*/15 * * * *'],
-  ['Le lundi à 9 h', '0 9 * * 1'],
-  ['Le 1er du mois à 9 h', '0 9 1 * *'],
-];
-
 // « Réflexion faible », « réflexion moyenne »… (l'effort, dit au féminin de « réflexion »).
 const EFFORT_LABEL: Record<Settings['effort'], string> = { low: 'faible', medium: 'moyenne', high: 'élevée', xhigh: 'très élevée', max: 'maximale' };
 
@@ -348,30 +339,16 @@ function TriggerRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => voi
   const [enabled, setEnabled] = useState(settings.enabled);
   const [schedule, setSchedule] = useState(settings.schedule ?? '');
   const [watch, setWatch] = useState(settings.watch);
-  const [after, setAfter] = useState<AfterRule[]>(settings.after);
-  const { data: agents } = useData(api.agents, []);
-  const others = (agents ?? []).filter((a) => a.id !== agent.id && !a.error);
-  const nameOf = (id: string) => agents?.find((a) => a.id === id)?.name ?? id;
   // Les réglages enregistrés : « Vérifier maintenant » utilise ceux-là, pas ce qui est en cours de saisie.
   const [saved, setSaved] = useState<Settings>(settings);
   // Les paramètres de l'outil surveillé, tels que tu les tapes (du JSON, pas toujours valide pendant la saisie).
   const [watchInput, setWatchInput] = useState(JSON.stringify(settings.watch?.input ?? {}));
-  const [preview, setPreview] = useState<{ next: string[] } | { error: string }>();
   const { busy, run, feedback } = useSaver(onSaved);
 
-  useEffect(() => {
-    if (!schedule.trim()) return setPreview(undefined);
-    const timer = setTimeout(() => api.previewSchedule(schedule.trim()).then(setPreview), 300);
-    return () => clearTimeout(timer);
-  }, [schedule]);
-
   const auto = settings.enabled && !!settings.schedule;
-  const chained = settings.after.length > 0 ? `après ${[...new Set(settings.after.map((r) => nameOf(r.agent)))].join(', ')}` : '';
-  const scheduled = auto
+  const info = auto
     ? `${describeCron(settings.schedule!)}${settings.watch ? ', seulement s’il y a du nouveau' : ''}${agent.nextRun ? `, prochain ${ago(agent.nextRun)}` : ''}`
-    : '';
-  const info =
-    [scheduled, chained].filter(Boolean).join(' ; ').replace(/^après/, 'Après') || 'À la demande : onglet Lancer, ou tâche confiée par Hive';
+    : 'À la demande : onglet Lancer, tâche confiée par Hive, ou étape d’un scénario';
 
   const save = () =>
     run(async () => {
@@ -383,47 +360,19 @@ function TriggerRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => voi
           throw new Error('Les paramètres de l’outil surveillé ne sont pas du JSON valide.');
         }
       }
-      const result = await api.saveSettings(agent.id, { enabled, schedule: schedule.trim() || null, watch: next, after });
+      const result = await api.saveSettings(agent.id, { enabled, schedule: schedule.trim() || null, watch: next });
       setSaved(result);
       setWatchInput(JSON.stringify(result.watch?.input ?? {}));
     });
 
   return (
-    <SettingRow id="agent-lancement" state={auto || chained ? 'ok' : 'neutre'} name="Lancement" info={info}>
+    <SettingRow id="agent-lancement" state={auto ? 'ok' : 'neutre'} name="Lancement" info={info}>
       <label className="switch">
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
         <span className="switch-track" aria-hidden />
         <span>Lancer automatiquement, selon l’horaire</span>
       </label>
-      <div className="row">
-        <input
-          className="mono wide-input"
-          value={schedule}
-          placeholder="Horaire cron, ex. 0 8 * * *"
-          aria-label="Horaire (expression cron, heure de Paris)"
-          onChange={(e) => setSchedule(e.target.value)}
-        />
-        <select className="presets-select" value="" onChange={(e) => e.target.value && setSchedule(e.target.value)} aria-label="Exemples d’horaires">
-          <option value="">Exemples…</option>
-          {PRESETS.map(([label, value]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </div>
-      {schedule.trim() && (
-        <p className="muted small">
-          {preview && 'error' in preview ? (
-            <span className="bad-text">{preview.error}</span>
-          ) : (
-            <>
-              {describeCron(schedule)}
-              {preview && 'next' in preview && preview.next.length > 0 && ` : ${preview.next.map((d) => dateTime(d)).join(', ')}`}
-            </>
-          )}
-        </p>
-      )}
+      <ScheduleField value={schedule} onChange={setSchedule} />
       <WatchSettings
         agentId={agent.id}
         watch={watch}
@@ -432,43 +381,6 @@ function TriggerRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => voi
         onChange={setWatch}
         onInput={setWatchInput}
       />
-      <div className="field after-rules">
-        <span>Lancé aussi après un autre agent</span>
-        {after.map((rule, i) => (
-          <div className="row" key={i}>
-            <select
-              value={rule.agent}
-              onChange={(e) => setAfter(after.map((r, j) => (j === i ? { ...r, agent: e.target.value } : r)))}
-              aria-label="Après l’agent"
-            >
-              {!others.some((a) => a.id === rule.agent) && <option value={rule.agent}>{rule.agent} (introuvable)</option>}
-              {others.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-            <select
-              value={rule.when}
-              onChange={(e) => setAfter(after.map((r, j) => (j === i ? { ...r, when: e.target.value as AfterRule['when'] } : r)))}
-              aria-label="Quand"
-            >
-              <option value="termine">quand il a terminé</option>
-              <option value="erreur">quand il a échoué</option>
-              <option value="toujours">dans les deux cas</option>
-            </select>
-            <button className="ghost" onClick={() => setAfter(after.filter((_, j) => j !== i))}>
-              Retirer
-            </button>
-          </div>
-        ))}
-        <div className="row">
-          <button onClick={() => setAfter([...after, { agent: others[0]!.id, when: 'termine' }])} disabled={others.length === 0}>
-            Ajouter
-          </button>
-          <small className="muted">Il reçoit sa tâche habituelle et le résultat de l’autre ; ses consignes disent quoi en faire.</small>
-        </div>
-      </div>
       <div className="row">
         <button className="primary" onClick={save} disabled={busy}>
           Enregistrer

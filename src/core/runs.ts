@@ -25,6 +25,9 @@ export interface Run {
   conversation_id: number | null;
   /** L'exécution qui a confié cette tâche (délégation d'un agent à un autre). */
   parent_run_id: number | null;
+  /** L'exécution de scénario dont elle est une étape, et l'id de cette étape. */
+  scenario_run_id: number | null;
+  scenario_step: string | null;
 }
 
 export function insertRun(input: {
@@ -34,12 +37,24 @@ export function insertRun(input: {
   dryRun: boolean;
   conversationId?: number;
   parentRunId?: number;
+  scenario?: { runId: number; step: string };
 }): number {
   const { lastInsertRowid } = db()
     .prepare(
-      "INSERT INTO runs (agent_id, trigger, task, dry_run, status, started_at, conversation_id, parent_run_id) VALUES (?, ?, ?, ?, 'en_cours', ?, ?, ?)",
+      `INSERT INTO runs (agent_id, trigger, task, dry_run, status, started_at, conversation_id, parent_run_id, scenario_run_id, scenario_step)
+       VALUES (?, ?, ?, ?, 'en_cours', ?, ?, ?, ?, ?)`,
     )
-    .run(input.agentId, input.trigger, input.task, input.dryRun ? 1 : 0, now(), input.conversationId ?? null, input.parentRunId ?? null);
+    .run(
+      input.agentId,
+      input.trigger,
+      input.task,
+      input.dryRun ? 1 : 0,
+      now(),
+      input.conversationId ?? null,
+      input.parentRunId ?? null,
+      input.scenario?.runId ?? null,
+      input.scenario?.step ?? null,
+    );
   return Number(lastInsertRowid);
 }
 

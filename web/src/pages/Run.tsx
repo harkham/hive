@@ -61,10 +61,12 @@ export function RunPage({ id }: { id: number }) {
             {run.dry_run ? <span className="badge muted">Simulation</span> : null}
           </h1>
           <p className="lead task">{run.task}</p>
-          {(run.parent_run_id || run.conversation_id) && (
+          {(run.parent_run_id || run.conversation_id || run.scenario_run_id) && (
             <p className="run-origin">
               {run.parent_run_id ? (
                 <a href={`#/runs/${run.parent_run_id}`}>Tâche confiée par l’exécution {run.parent_run_id}</a>
+              ) : run.scenario_run_id ? (
+                <a href={`#/scenario-runs/${run.scenario_run_id}`}>Étape d’un scénario : voir toutes ses étapes</a>
               ) : (
                 <a href={`#/chat/${run.conversation_id}`}>Message de la conversation</a>
               )}
@@ -141,7 +143,7 @@ const TRIGGER: Record<string, string> = {
   manuel: 'Depuis l’interface',
   planifie: 'Par la planification',
   nouveaute: 'Parce qu’il y avait du nouveau',
-  enchainement: 'Après un autre agent',
+  scenario: 'Étape d’un scénario',
   webhook: 'De l’extérieur, avec sa clé d’API',
   cli: 'En ligne de commande',
   test: 'Test',
@@ -218,7 +220,6 @@ const TYPE_LABEL: Record<string, string> = {
   resultat_outil: 'Résultat',
   validation: 'Validation',
   sous_execution: 'Tâche confiée',
-  enchainement: 'Enchaînement',
   question: 'Question',
   erreur: 'Erreur',
   fin: 'Terminé',
@@ -317,12 +318,6 @@ function EventBody({ type, data }: { type: string; data: Record<string, any> }) 
         <p>
           {data.choices.length > 0 && <>Réponses proposées : {data.choices.join(', ')}. </>}
           <a href="#/validations">Répondre dans « À valider »</a>
-        </p>
-      ) : null;
-    case 'enchainement':
-      return data.runId ? (
-        <p>
-          <a href={`#/runs/${data.runId}`}>Voir son exécution et son journal</a>
         </p>
       ) : null;
     case 'sous_execution':

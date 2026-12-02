@@ -16,7 +16,7 @@ export type BetaToolUnion = Anthropic.Beta.Messages.BetaToolUnion;
 export type ClaudeParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-export type Trigger = 'manuel' | 'planifie' | 'nouveaute' | 'enchainement' | 'webhook' | 'cli' | 'test' | 'chat' | 'agent';
+export type Trigger = 'manuel' | 'planifie' | 'nouveaute' | 'scenario' | 'webhook' | 'cli' | 'test' | 'chat' | 'agent';
 
 /**
  * Niveau d'accès d'un outil, appliqué par ctx.runTools :
@@ -82,13 +82,6 @@ export interface AgentSettings {
   watch: WatchConfig | null;
   /** Plafond de dépenses en dollars par mois (null : sans plafond). */
   monthlyBudget: number | null;
-  /** Lancé aussi quand un autre agent termine (avec succès, en erreur, ou les deux). */
-  after: AfterRule[];
-}
-
-export interface AfterRule {
-  agent: string;
-  when: 'termine' | 'erreur' | 'toujours';
 }
 
 /** Un outil en lecture de l'agent et ses paramètres : Hive l'appelle lui-même, et lance l'agent si le résultat change. */

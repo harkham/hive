@@ -72,7 +72,7 @@ export const TRIGGER_LABEL: Record<string, string> = {
   manuel: 'Interface',
   planifie: 'Planification',
   nouveaute: 'Nouveauté',
-  enchainement: 'Après un agent',
+  scenario: 'Scénario',
   webhook: 'Appel externe',
   cli: 'Terminal',
   test: 'Test',
@@ -164,6 +164,10 @@ const ICONS = {
   mic: 'M12 3.5a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-5 0V6A2.5 2.5 0 0 1 12 3.5z M6.5 11a5.5 5.5 0 0 0 11 0 M12 16.5v4 M9 20.5h6',
   clip: 'M19.5 11.5l-7.4 7.4a4.6 4.6 0 0 1-6.5-6.5l7.7-7.7a3.1 3.1 0 0 1 4.4 4.4l-7.7 7.7a1.5 1.5 0 0 1-2.2-2.2l7-7',
   web: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z M3.5 12h17 M12 3.5c2.4 2.3 3.5 5.2 3.5 8.5s-1.1 6.2-3.5 8.5c-2.4-2.3-3.5-5.2-3.5-8.5s1.1-6.2 3.5-8.5z',
+  // Un scénario : trois alvéoles reliées, l'une après l'autre.
+  flow: 'M6 2.8 9 4.5v3.4L6 9.6 3 7.9V4.5z M18 8.3 21 10v3.4l-3 1.7-3-1.7V10z M6 14.4 9 16.1v3.4L6 21.2l-3-1.7v-3.4z M9 6.6l6 4.6 M15 13.2l-6 4.4',
+  up: 'M6 14.5 12 8.5l6 6',
+  down: 'M6 9.5 12 15.5l6-6',
 } as const;
 
 export function Icon({ name, size = 18 }: { name: keyof typeof ICONS; size?: number }) {
