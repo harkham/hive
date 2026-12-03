@@ -24,7 +24,20 @@ import { contenuMcp, pontPour } from './core/pont-mcp.ts';
 import { versionClaude } from './core/lanceur.ts';
 import { connecterDepot, depotDe, listProjets, oublierEspace } from './core/projets.ts';
 import { deleteAgent, getAgent } from './core/registry.ts';
-import { isAgentRunning } from './core/runner.ts';
+import { isAgentRunning, isRunning } from './core/runner.ts';
+import {
+  compterTickets,
+  creerTicket,
+  deplacerTicket,
+  getTicket,
+  listTickets,
+  modifierTicket,
+  ordonnerTicket,
+  recupererTickets,
+  repondreTicket,
+  STATUTS,
+  supprimerTicket,
+} from './core/tickets.ts';
 import { lastRun } from './core/runs.ts';
 import { nextRunOf } from './core/scheduler.ts';
 import { createServeur, deleteServeur, listServeurs, testerServeur, updateServeur } from './core/serveurs.ts';
@@ -72,7 +85,13 @@ async function vue() {
       depasse: overLimit(usage),
     },
     github: { connecte: Boolean(githubToken()), compte: githubToken() ? await compteGithub() : null },
-    projets: projets.map((p) => ({ ...p, running: isAgentRunning(p.agentId), lastRun: lastRun(p.agentId) ?? null, nextRun: nextRunOf(p.agentId) })),
+    projets: projets.map((p) => ({
+      ...p,
+      running: isAgentRunning(p.agentId),
+      lastRun: lastRun(p.agentId) ?? null,
+      nextRun: nextRunOf(p.agentId),
+      tickets: compterTickets(p.agentId),
+    })),
     serveurs: listServeurs(),
   };
 }
@@ -123,6 +142,7 @@ export async function registerDevApi(app: FastifyInstance): Promise<void> {
   app.get('/api/dev/projets/:id', async (req) => {
     const projet = projetOu404(AgentId.parse(req.params).id);
     const running = isAgentRunning(projet.id);
+    recupererTickets(projet.id, isRunning);
     return {
       id: projet.id,
       name: projet.def!.name,
@@ -131,15 +151,43 @@ export async function registerDevApi(app: FastifyInstance): Promise<void> {
       lastRun: lastRun(projet.id) ?? null,
       nextRun: nextRunOf(projet.id),
       vue: await vueDepot(projet.id, running),
+      tickets: listTickets(projet.id),
     };
+  });
+
+  // ---- Les tickets d'un projet
+  const TicketId = z.object({ id: z.coerce.number().int() });
+  const TicketInput = z.object({ titre: z.string().trim().min(1).max(200), description: z.string().max(20_000).optional() });
+  app.post('/api/dev/projets/:id/tickets', async (req) => {
+    const projet = projetOu404(AgentId.parse(req.params).id);
+    return creerTicket(projet.id, TicketInput.parse(req.body));
+  });
+  app.put('/api/dev/tickets/:id', async (req) => modifierTicket(TicketId.parse(req.params).id, TicketInput.partial().parse(req.body)));
+  app.post('/api/dev/tickets/:id/deplacer', async (req) => {
+    const { statut, ou } = z.object({ statut: z.enum(STATUTS), ou: z.enum(['debut', 'fin']).default('fin') }).parse(req.body);
+    return deplacerTicket(TicketId.parse(req.params).id, statut, ou);
+  });
+  app.post('/api/dev/tickets/:id/ordre', async (req) => {
+    const { sens } = z.object({ sens: z.enum(['haut', 'bas']) }).parse(req.body);
+    return ordonnerTicket(TicketId.parse(req.params).id, sens);
+  });
+  app.post('/api/dev/tickets/:id/repondre', async (req) => {
+    const { reponse } = z.object({ reponse: z.string().trim().min(1).max(10_000) }).parse(req.body);
+    return repondreTicket(TicketId.parse(req.params).id, reponse);
+  });
+  app.delete('/api/dev/tickets/:id', async (req) => {
+    const { id } = TicketId.parse(req.params);
+    if (!getTicket(id)) throw Object.assign(new Error(`Ticket n°${id} introuvable`), { statusCode: 404 });
+    supprimerTicket(id);
+    return { ok: true };
   });
   // Ce que GitHub sait des branches de Hive : publiées ou non, et leurs pull requests. Sur demande.
   app.get('/api/dev/projets/:id/github', async (req) => {
     const projet = projetOu404(AgentId.parse(req.params).id);
     const depot = depotDe(projet.id);
-    if (!depot) return { branches: [], prs: [] };
+    if (!depot || !githubToken()) return { branches: [], prs: [], disponible: false };
     const [branches, prs] = await Promise.all([branchesHiveSurGithub(depot.repo), pullRequestsHive(depot.repo)]);
-    return { branches, prs };
+    return { branches, prs, disponible: true };
   });
   // Publier une branche restée dans l'espace de travail (une publication ratée, un jeton corrigé depuis).
   app.post('/api/dev/projets/:id/publier', async (req) => {

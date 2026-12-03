@@ -1,0 +1,143 @@
+// Les tickets d'un projet (section Développement) : ce que Claude Code doit faire, dans un tableau à cinq colonnes.
+// Toi, tu crées, ordonnes, déplaces et réponds ; Hive passe un ticket « En cours » quand Claude Code le prend, puis le
+// range d'après ce qu'il observe (src/harnais/claude-code). « En cours » n'appartient qu'à Hive : tu ne peux ni y mettre
+// un ticket, ni en sortir un qu'une exécution travaille.
+import { db, now } from './db.ts';
+
+export const STATUTS = ['a_faire', 'en_cours', 'bloque', 'a_valider', 'fini'] as const;
+export type Statut = (typeof STATUTS)[number];
+
+export interface Ticket {
+  id: number;
+  agent_id: string;
+  titre: string;
+  description: string;
+  statut: Statut;
+  position: number;
+  question: string | null;
+  bilan: string | null;
+  branche: string | null;
+  pr_url: string | null;
+  pr_numero: number | null;
+  run_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const erreur = (message: string, statusCode = 400) => Object.assign(new Error(message), { statusCode });
+
+export function getTicket(id: number): Ticket | undefined {
+  return db().prepare('SELECT * FROM dev_tickets WHERE id = ?').get(id) as unknown as Ticket | undefined;
+}
+
+function ticketOu404(id: number): Ticket {
+  const ticket = getTicket(id);
+  if (!ticket) throw erreur(`Ticket n°${id} introuvable`, 404);
+  return ticket;
+}
+
+export function listTickets(agentId: string): Ticket[] {
+  return db().prepare('SELECT * FROM dev_tickets WHERE agent_id = ? ORDER BY position, id').all(agentId) as unknown as Ticket[];
+}
+
+export function compterTickets(agentId: string): Record<Statut, number> {
+  const compte = Object.fromEntries(STATUTS.map((s) => [s, 0])) as Record<Statut, number>;
+  for (const row of db().prepare('SELECT statut, COUNT(*) AS n FROM dev_tickets WHERE agent_id = ? GROUP BY statut').all(agentId) as Array<{ statut: Statut; n: number }>) {
+    compte[row.statut] = row.n;
+  }
+  return compte;
+}
+
+/** La position pour mettre un ticket au début ou à la fin d'une colonne. */
+function positionDans(agentId: string, statut: Statut, ou: 'debut' | 'fin'): number {
+  const row = db()
+    .prepare(`SELECT ${ou === 'debut' ? 'MIN' : 'MAX'}(position) AS p FROM dev_tickets WHERE agent_id = ? AND statut = ?`)
+    .get(agentId, statut) as { p: number | null };
+  return row.p === null ? 1 : ou === 'debut' ? row.p - 1 : row.p + 1;
+}
+
+export function creerTicket(agentId: string, input: { titre: string; description?: string }): Ticket {
+  const at = now();
+  const { lastInsertRowid } = db()
+    .prepare('INSERT INTO dev_tickets (agent_id, titre, description, statut, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(agentId, input.titre.trim(), (input.description ?? '').trim(), 'a_faire', positionDans(agentId, 'a_faire', 'fin'), at, at);
+  return getTicket(Number(lastInsertRowid))!;
+}
+
+export function modifierTicket(id: number, patch: { titre?: string; description?: string }): Ticket {
+  const ticket = ticketOu404(id);
+  db()
+    .prepare('UPDATE dev_tickets SET titre = ?, description = ?, updated_at = ? WHERE id = ?')
+    .run((patch.titre ?? ticket.titre).trim(), (patch.description ?? ticket.description).trim(), now(), id);
+  return getTicket(id)!;
+}
+
+/** Déplacer un ticket dans une autre colonne (au début ou à la fin). « En cours » est réservé à Hive. */
+export function deplacerTicket(id: number, statut: Statut, ou: 'debut' | 'fin' = 'fin'): Ticket {
+  const ticket = ticketOu404(id);
+  if (statut === 'en_cours') throw erreur('« En cours », c’est Hive qui y met un ticket, quand Claude Code le prend.');
+  if (ticket.statut === 'en_cours') throw erreur('Claude Code travaille sur ce ticket : attends la fin, ou arrête l’exécution.', 409);
+  db()
+    .prepare('UPDATE dev_tickets SET statut = ?, position = ?, question = CASE WHEN ? = \'bloque\' THEN question ELSE NULL END, updated_at = ? WHERE id = ?')
+    .run(statut, positionDans(ticket.agent_id, statut, ou), statut, now(), id);
+  return getTicket(id)!;
+}
+
+/** Monter ou descendre un ticket dans sa colonne (l'ordre de traitement, pour « À faire »). */
+export function ordonnerTicket(id: number, sens: 'haut' | 'bas'): Ticket {
+  const ticket = ticketOu404(id);
+  const voisin = db()
+    .prepare(
+      `SELECT id, position FROM dev_tickets WHERE agent_id = ? AND statut = ? AND position ${sens === 'haut' ? '<' : '>'} ? ORDER BY position ${sens === 'haut' ? 'DESC' : 'ASC'} LIMIT 1`,
+    )
+    .get(ticket.agent_id, ticket.statut, ticket.position) as { id: number; position: number } | undefined;
+  if (!voisin) return ticket;
+  const d = db();
+  d.exec('BEGIN');
+  try {
+    d.prepare('UPDATE dev_tickets SET position = ?, updated_at = ? WHERE id = ?').run(voisin.position, now(), ticket.id);
+    d.prepare('UPDATE dev_tickets SET position = ?, updated_at = ? WHERE id = ?').run(ticket.position, now(), voisin.id);
+    d.exec('COMMIT');
+  } catch (error) {
+    d.exec('ROLLBACK');
+    throw error;
+  }
+  return getTicket(id)!;
+}
+
+export function supprimerTicket(id: number): void {
+  const ticket = ticketOu404(id);
+  if (ticket.statut === 'en_cours') throw erreur('Claude Code travaille sur ce ticket : attends la fin, ou arrête l’exécution.', 409);
+  db().prepare('DELETE FROM dev_tickets WHERE id = ?').run(id);
+}
+
+/**
+ * Ta réponse à la question d'un ticket bloqué : elle s'ajoute à sa description (Claude Code la lira au prochain
+ * passage), et le ticket revient en tête de « À faire ».
+ */
+export function repondreTicket(id: number, reponse: string): Ticket {
+  const ticket = ticketOu404(id);
+  if (ticket.statut !== 'bloque') throw erreur('Ce ticket n’attend pas de réponse.');
+  const echange = `**Question de Claude Code** : ${ticket.question ?? '(sans question)'}\n**Réponse** : ${reponse.trim()}`;
+  const description = ticket.description ? `${ticket.description}\n\n${echange}` : echange;
+  db()
+    .prepare("UPDATE dev_tickets SET description = ?, question = NULL, statut = 'a_faire', position = ?, updated_at = ? WHERE id = ?")
+    .run(description, positionDans(ticket.agent_id, 'a_faire', 'debut'), now(), id);
+  return getTicket(id)!;
+}
+
+/**
+ * Les tickets restés « En cours » sans exécution qui les travaille (Hive a redémarré, l'exécution a été coupée) :
+ * remis en tête de « À faire », avec un mot.
+ */
+export function recupererTickets(agentId: string, enCours: (runId: number) => boolean): void {
+  const orphelins = db()
+    .prepare("SELECT id, run_id FROM dev_tickets WHERE agent_id = ? AND statut = 'en_cours'")
+    .all(agentId) as Array<{ id: number; run_id: number | null }>;
+  for (const t of orphelins) {
+    if (t.run_id !== null && enCours(t.run_id)) continue;
+    db()
+      .prepare("UPDATE dev_tickets SET statut = 'a_faire', position = ?, bilan = ?, updated_at = ? WHERE id = ? AND statut = 'en_cours'")
+      .run(positionDans(agentId, 'a_faire', 'debut'), 'Interrompu avant la fin (Hive a redémarré, ou l’exécution a été coupée) : remis à faire.', now(), t.id);
+  }
+}

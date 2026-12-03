@@ -1,7 +1,8 @@
 // La page d'un projet de la section Développement : son tableau de tickets (ce que Claude Code doit faire) et la vue
 // de son dépôt (branches de Hive, pull requests, derniers commits, modifications non commitées).
-import { useState } from 'react';
-import { projetApi, type DevProjetDetail, type EtatPullRequest } from '../api';
+import { useEffect, useRef, useState } from 'react';
+import { projetApi, ticketApi, type DevProjetDetail, type EtatPullRequest, type StatutTicket, type Ticket } from '../api';
+import { Markdown } from '../markdown';
 import { ago, dateTime, ErrorBox, Icon, useData } from '../lib';
 
 export function DevProjetPage({ id }: { id: string }) {
@@ -49,8 +50,279 @@ export function DevProjetPage({ id }: { id: string }) {
         </div>
       </header>
       <ErrorBox message={error} />
+      {projet && <Tickets projet={projet} onChange={reload} />}
       {projet && <Depot projet={projet} onChange={reload} />}
     </>
+  );
+}
+
+// ---- Les tickets
+
+const COLONNES: Array<{ statut: StatutTicket; titre: string; ton: string; vide: string }> = [
+  { statut: 'a_faire', titre: 'À faire', ton: 'neutre', vide: 'Ajoute un ticket : un titre, et ce que Claude Code doit savoir.' },
+  { statut: 'en_cours', titre: 'En cours', ton: 'info', vide: 'Personne n’y travaille en ce moment.' },
+  { statut: 'bloque', titre: 'Bloqué', ton: 'honey', vide: 'Aucune question en attente.' },
+  { statut: 'a_valider', titre: 'À valider', ton: 'write', vide: 'Rien à relire.' },
+  { statut: 'fini', titre: 'Fini', ton: 'ok', vide: 'Rien de fini pour l’instant.' },
+];
+const TITRE = Object.fromEntries(COLONNES.map((c) => [c.statut, c.titre])) as Record<StatutTicket, string>;
+
+function Tickets({ projet, onChange }: { projet: DevProjetDetail; onChange: () => void }) {
+  const [choisi, setChoisi] = useState<number | null>(null);
+  const [creation, setCreation] = useState(false);
+  // Sur téléphone, une colonne à la fois.
+  const [colonne, setColonne] = useState<StatutTicket>('a_faire');
+  const ticket = projet.tickets.find((t) => t.id === choisi) ?? null;
+  const parStatut = (statut: StatutTicket) => projet.tickets.filter((t) => t.statut === statut);
+
+  return (
+    <section aria-labelledby="tickets-titre">
+      <div className="row between dev-section-head">
+        <h2 id="tickets-titre">Tickets</h2>
+        {!creation && (
+          <button className="primary" onClick={() => setCreation(true)}>
+            <Icon name="plus" /> Ticket
+          </button>
+        )}
+      </div>
+      {creation && (
+        <NouveauTicket
+          projet={projet.id}
+          onDone={(cree) => {
+            setCreation(false);
+            if (cree) {
+              setChoisi(null);
+              onChange();
+            }
+          }}
+        />
+      )}
+      <div className="tableau-onglets" role="tablist" aria-label="Colonnes">
+        {COLONNES.map((c) => (
+          <button key={c.statut} role="tab" aria-selected={colonne === c.statut} className={`tableau-onglet ${c.ton}`} onClick={() => setColonne(c.statut)}>
+            {c.titre} <span className="tableau-compte">{parStatut(c.statut).length}</span>
+          </button>
+        ))}
+      </div>
+      <div className="tableau">
+        {COLONNES.map((c) => {
+          const liste = parStatut(c.statut);
+          return (
+            <div key={c.statut} className={`tableau-colonne ${c.ton}${colonne === c.statut ? ' active' : ''}`}>
+              <h3 className="tableau-titre">
+                <span className="tableau-pastille" aria-hidden />
+                {c.titre}
+                <span className="tableau-compte">{liste.length}</span>
+              </h3>
+              {liste.length ? (
+                <ol className="tableau-cartes">
+                  {liste.map((t) => (
+                    <li key={t.id}>
+                      <button className={`carte${choisi === t.id ? ' choisie' : ''}`} aria-pressed={choisi === t.id} onClick={() => setChoisi(choisi === t.id ? null : t.id)}>
+                        <span className="carte-numero">n°{t.id}</span>
+                        <strong className="carte-titre">{t.titre}</strong>
+                        {t.statut === 'bloque' && t.question && <span className="carte-question">{t.question}</span>}
+                        {t.statut !== 'bloque' && t.description && <span className="carte-extrait">{t.description}</span>}
+                        {t.statut === 'en_cours' && <span className="carte-pied info">Claude Code y travaille</span>}
+                        {t.pr_numero && <span className="carte-pied">PR n°{t.pr_numero}</span>}
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="tableau-vide">{c.vide}</p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {ticket && <DetailTicket key={ticket.id} ticket={ticket} running={projet.running} onChange={onChange} onClose={() => setChoisi(null)} />}
+    </section>
+  );
+}
+
+function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [erreur, setErreur] = useState<string>();
+  async function run(action: () => Promise<unknown>): Promise<boolean> {
+    setBusy(true);
+    setErreur(undefined);
+    try {
+      await action();
+      return true;
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, run, erreur };
+}
+
+function NouveauTicket({ projet, onDone }: { projet: string; onDone: (cree: boolean) => void }) {
+  const [titre, setTitre] = useState('');
+  const [description, setDescription] = useState('');
+  const { busy, run, erreur } = useAction();
+  return (
+    <form
+      className="panel form ticket-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run(() => ticketApi.creer(projet, { titre, description })).then((ok) => ok && onDone(true));
+      }}
+    >
+      <label className="field">
+        <span>Titre</span>
+        <input autoFocus value={titre} onChange={(e) => setTitre(e.target.value)} placeholder="Harmoniser les frais de port en Belgique" maxLength={200} required />
+      </label>
+      <label className="field">
+        <span>Ce que Claude Code doit savoir (facultatif)</span>
+        <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Le contexte, ce qui est attendu, ce qu’il ne faut pas toucher, comment vérifier." />
+      </label>
+      <ErrorBox message={erreur} />
+      <div className="row">
+        <button className="primary" disabled={busy || !titre.trim()}>
+          Ajouter à « À faire »
+        </button>
+        <button type="button" className="ghost" onClick={() => onDone(false)}>
+          Annuler
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function DetailTicket({ ticket, running, onChange, onClose }: { ticket: Ticket; running: boolean; onChange: () => void; onClose: () => void }) {
+  const [titre, setTitre] = useState(ticket.titre);
+  const [description, setDescription] = useState(ticket.description);
+  const [reponse, setReponse] = useState('');
+  const [confirmer, setConfirmer] = useState(false);
+  const { busy, run, erreur } = useAction();
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    ref.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, []);
+  const enCours = ticket.statut === 'en_cours';
+  const modifie = titre !== ticket.titre || description !== ticket.description;
+  const agir = (action: () => Promise<unknown>, fermer = false) =>
+    run(action).then((ok) => {
+      if (ok) {
+        onChange();
+        if (fermer) onClose();
+      }
+    });
+
+  return (
+    <section ref={ref} className="panel ticket-detail" aria-label={`Ticket n°${ticket.id}`}>
+      <div className="row between">
+        <h3>
+          Ticket n°{ticket.id} <span className="badge muted">{TITRE[ticket.statut]}</span>
+        </h3>
+        <button className="ghost" onClick={onClose} aria-label="Fermer">
+          <Icon name="close" />
+        </button>
+      </div>
+
+      {ticket.statut === 'bloque' && (
+        <div className="ticket-question">
+          <strong>{ticket.question?.startsWith('Erreur') ? 'Ce qui a bloqué' : 'La question de Claude Code'}</strong>
+          <Markdown text={ticket.question ?? '(sans question)'} />
+          <form
+            className="row form-pair with-action"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void agir(() => ticketApi.repondre(ticket.id, reponse), true);
+            }}
+          >
+            <label className="field">
+              <span>Ta réponse (elle s’ajoute au ticket, qui repart en tête de « À faire »)</span>
+              <textarea rows={2} value={reponse} onChange={(e) => setReponse(e.target.value)} />
+            </label>
+            <button className="primary" disabled={busy || !reponse.trim()}>
+              Répondre
+            </button>
+          </form>
+        </div>
+      )}
+
+      {ticket.bilan && (
+        <div className="ticket-bilan">
+          <strong>Ce que Claude Code a fait{ticket.run_id ? ' ' : ''}</strong>
+          {ticket.run_id && (
+            <a href={`#/runs/${ticket.run_id}`} className="small">
+              exécution n°{ticket.run_id}
+            </a>
+          )}
+          <Markdown text={ticket.bilan} />
+        </div>
+      )}
+      {(ticket.pr_url || ticket.branche) && (
+        <p className="small">
+          {ticket.pr_url && (
+            <a href={ticket.pr_url} target="_blank" rel="noreferrer">
+              Pull request n°{ticket.pr_numero} <Icon name="external" size={13} />
+            </a>
+          )}
+          {ticket.pr_url && ticket.branche ? ', branche ' : ticket.branche ? 'Branche ' : ''}
+          {ticket.branche && <code>{ticket.branche}</code>}
+        </p>
+      )}
+
+      <label className="field">
+        <span>Titre</span>
+        <input value={titre} onChange={(e) => setTitre(e.target.value)} disabled={enCours} maxLength={200} />
+      </label>
+      <label className="field">
+        <span>Description</span>
+        <textarea rows={6} value={description} onChange={(e) => setDescription(e.target.value)} disabled={enCours} />
+      </label>
+      <ErrorBox message={erreur} />
+      {enCours ? (
+        <p className="muted small">Claude Code travaille sur ce ticket : il se modifie à la fin du passage (ou en arrêtant l’exécution).</p>
+      ) : (
+        <div className="row ticket-actions">
+          {modifie && (
+            <button className="primary" disabled={busy || !titre.trim()} onClick={() => agir(() => ticketApi.modifier(ticket.id, { titre, description }))}>
+              Enregistrer
+            </button>
+          )}
+          <label className="ticket-deplacer">
+            <span className="sr-only">Déplacer vers</span>
+            <select
+              value=""
+              onChange={(e) => {
+                const statut = e.target.value as StatutTicket;
+                if (statut) void agir(() => ticketApi.deplacer(ticket.id, statut));
+              }}
+            >
+              <option value="">Déplacer vers…</option>
+              {COLONNES.filter((c) => c.statut !== 'en_cours' && c.statut !== ticket.statut).map((c) => (
+                <option key={c.statut} value={c.statut}>
+                  {c.titre}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="ghost" disabled={busy} onClick={() => agir(() => ticketApi.ordonner(ticket.id, 'haut'))} title="Monter dans la colonne">
+            <Icon name="up" /> Monter
+          </button>
+          <button className="ghost" disabled={busy} onClick={() => agir(() => ticketApi.ordonner(ticket.id, 'bas'))} title="Descendre dans la colonne">
+            <Icon name="down" /> Descendre
+          </button>
+          {confirmer ? (
+            <button className="danger" disabled={busy} onClick={() => agir(() => ticketApi.supprimer(ticket.id), true)}>
+              Supprimer le ticket
+            </button>
+          ) : (
+            <button className="ghost" onClick={() => setConfirmer(true)}>
+              Supprimer
+            </button>
+          )}
+        </div>
+      )}
+      {running && !enCours && <p className="muted small">Claude Code travaille sur un autre ticket de ce projet.</p>}
+    </section>
   );
 }
 
@@ -58,7 +330,7 @@ export function DevProjetPage({ id }: { id: string }) {
 
 function Depot({ projet, onChange }: { projet: DevProjetDetail; onChange: () => void }) {
   const { vue } = projet;
-  const github = useData(() => (projet.depot ? projetApi.github(projet.id) : Promise.resolve({ branches: [], prs: [] })), [projet.id]);
+  const github = useData(() => (projet.depot ? projetApi.github(projet.id) : Promise.resolve({ branches: [], prs: [], disponible: false })), [projet.id]);
   const prDe = (branche: string): EtatPullRequest | undefined => github.data?.prs.find((pr) => pr.branche === branche);
 
   if (!vue.pret) {
@@ -88,6 +360,9 @@ function Depot({ projet, onChange }: { projet: DevProjetDetail; onChange: () => 
         </pre>
       )}
       <ErrorBox message={github.error} />
+      {projet.depot && github.data && !github.data.disponible && (
+        <p className="muted small">Sans jeton GitHub (page Développement, Comptes), l’état des branches et des pull requests n’est pas connu.</p>
+      )}
 
       <h3 className="depot-sous-titre">Branches de Hive</h3>
       {vue.branches.length ? (
@@ -97,7 +372,7 @@ function Depot({ projet, onChange }: { projet: DevProjetDetail; onChange: () => 
               key={b.nom}
               projet={projet}
               branche={b}
-              publiee={github.data ? github.data.branches.includes(b.nom) : null}
+              publiee={github.data?.disponible ? github.data.branches.includes(b.nom) : null}
               pr={prDe(b.nom)}
               onPublished={() => {
                 github.reload();

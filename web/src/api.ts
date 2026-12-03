@@ -681,6 +681,8 @@ export interface DevProjet {
   running: boolean;
   lastRun: Run | null;
   nextRun: string | null;
+  /** Le nombre de tickets par colonne. */
+  tickets: Record<StatutTicket, number>;
 }
 export interface DevServeur {
   id: number;
@@ -738,6 +740,7 @@ export interface DevProjetDetail {
   lastRun: Run | null;
   nextRun: string | null;
   vue: VueDepot;
+  tickets: Ticket[];
 }
 export interface EtatPullRequest {
   numero: number;
@@ -749,6 +752,35 @@ export interface EtatPullRequest {
 
 export const projetApi = {
   projet: (id: string) => request<DevProjetDetail>('GET', `/api/dev/projets/${encodeURIComponent(id)}`),
-  github: (id: string) => request<{ branches: string[]; prs: EtatPullRequest[] }>('GET', `/api/dev/projets/${encodeURIComponent(id)}/github`),
+  /** disponible : false sans dépôt GitHub ou sans jeton (l'état des branches sur GitHub n'est alors pas connu). */
+  github: (id: string) => request<{ branches: string[]; prs: EtatPullRequest[]; disponible: boolean }>('GET', `/api/dev/projets/${encodeURIComponent(id)}/github`),
   publier: (id: string, branche: string) => request<{ number: number; url: string }>('POST', `/api/dev/projets/${encodeURIComponent(id)}/publier`, { branche }),
+};
+
+// ---- Les tickets d'un projet
+export type StatutTicket = 'a_faire' | 'en_cours' | 'bloque' | 'a_valider' | 'fini';
+export interface Ticket {
+  id: number;
+  agent_id: string;
+  titre: string;
+  description: string;
+  statut: StatutTicket;
+  position: number;
+  question: string | null;
+  bilan: string | null;
+  branche: string | null;
+  pr_url: string | null;
+  pr_numero: number | null;
+  run_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export const ticketApi = {
+  creer: (projet: string, ticket: { titre: string; description: string }) => request<Ticket>('POST', `/api/dev/projets/${encodeURIComponent(projet)}/tickets`, ticket),
+  modifier: (id: number, patch: { titre?: string; description?: string }) => request<Ticket>('PUT', `/api/dev/tickets/${id}`, patch),
+  deplacer: (id: number, statut: StatutTicket, ou: 'debut' | 'fin' = 'fin') => request<Ticket>('POST', `/api/dev/tickets/${id}/deplacer`, { statut, ou }),
+  ordonner: (id: number, sens: 'haut' | 'bas') => request<Ticket>('POST', `/api/dev/tickets/${id}/ordre`, { sens }),
+  repondre: (id: number, reponse: string) => request<Ticket>('POST', `/api/dev/tickets/${id}/repondre`, { reponse }),
+  supprimer: (id: number) => request<{ ok: boolean }>('DELETE', `/api/dev/tickets/${id}`),
 };

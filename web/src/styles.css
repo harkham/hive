@@ -4521,3 +4521,188 @@ label.file-button.primary:hover {
     gap: 2px;
   }
 }
+
+/* ---- La page d'un projet : le tableau des tickets (cinq colonnes ; une à la fois, par onglets, sur téléphone) */
+.tableau {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: start;
+  gap: 10px;
+}
+.tableau-colonne {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+.tableau-titre {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 4px 10px;
+  font-size: 13.5px;
+}
+.tableau-pastille {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.tableau-colonne.info .tableau-pastille {
+  background: var(--claude);
+}
+.tableau-colonne.honey .tableau-pastille {
+  background: var(--honey-fill);
+}
+.tableau-colonne.write .tableau-pastille {
+  background: var(--write);
+}
+.tableau-colonne.ok .tableau-pastille {
+  background: var(--ok);
+}
+.tableau-compte {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+}
+.tableau-cartes {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.carte {
+  display: grid;
+  justify-content: stretch;
+  align-items: start;
+  gap: 4px;
+  width: 100%;
+  height: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+}
+.carte:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+.carte.choisie {
+  border-color: var(--honey);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--honey) 18%, transparent);
+}
+.carte-numero {
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.carte-titre {
+  font-size: 13.5px;
+  font-weight: 620;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.carte-extrait,
+.carte-question {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12.5px;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.carte-question {
+  color: var(--honey);
+}
+.carte-pied {
+  color: var(--write);
+  font-size: 12px;
+  font-weight: 560;
+}
+.carte-pied.info {
+  color: var(--claude);
+}
+.tableau-vide {
+  margin: 4px;
+  color: var(--faint);
+  font-size: 12.5px;
+}
+.tableau-onglets {
+  display: none;
+}
+.tableau-onglet {
+  flex: none;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.tableau-onglet[aria-selected='true'] {
+  border-color: var(--honey);
+  background: color-mix(in srgb, var(--honey-fill) 12%, transparent);
+}
+.tableau-onglet .tableau-compte {
+  margin-left: 4px;
+}
+.ticket-form,
+.ticket-detail {
+  margin-top: 12px;
+}
+.ticket-detail h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.ticket-question {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--honey) 45%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--honey) 8%, transparent);
+}
+.ticket-bilan {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--raised);
+}
+.ticket-bilan > a {
+  justify-self: start;
+}
+.ticket-actions {
+  align-items: center;
+}
+.ticket-deplacer select {
+  width: auto;
+}
+@media (max-width: 860px) {
+  .tableau-onglets {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+    overflow-x: auto;
+  }
+  .tableau {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tableau-colonne {
+    display: none;
+  }
+  .tableau-colonne.active {
+    display: block;
+  }
+  .tableau-colonne .tableau-titre {
+    display: none;
+  }
+}

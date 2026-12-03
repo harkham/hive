@@ -379,6 +379,26 @@ const migrations: string[] = [
     created_at TEXT NOT NULL
   );
   `,
+  // 21 : les tickets des projets (section Développement) : ce que Claude Code doit faire, dans un tableau.
+  `
+  CREATE TABLE dev_tickets (
+    id          INTEGER PRIMARY KEY,
+    agent_id    TEXT NOT NULL,                   -- le projet (agent au harnais Claude Code)
+    titre       TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    statut      TEXT NOT NULL DEFAULT 'a_faire', -- a_faire | en_cours | bloque | a_valider | fini
+    position    REAL NOT NULL,                   -- l'ordre dans sa colonne
+    question    TEXT,                            -- bloqué : la question de Claude Code (ou ce qui a échoué)
+    bilan       TEXT,                            -- ce que Claude Code a fait, au dernier passage
+    branche     TEXT,                            -- la branche du dernier passage
+    pr_url      TEXT,
+    pr_numero   INTEGER,
+    run_id      INTEGER REFERENCES runs(id) ON DELETE SET NULL, -- la dernière exécution qui l'a traité
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+  );
+  CREATE INDEX dev_tickets_projet ON dev_tickets(agent_id, statut, position);
+  `,
 ];
 
 let database: DatabaseSync | undefined;

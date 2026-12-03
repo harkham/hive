@@ -224,3 +224,34 @@ test('la vue du dépôt : branches de Hive et leurs commits, modifications non c
 
   assert.match(explicationPublication(new Error("git push : remote: Permission to h/p.git denied to h. The requested URL returned error: 403")), /Contents et Pull requests en lecture et écriture/);
 });
+
+test('les tickets : création, ordre, déplacement (« En cours » réservé à Hive), réponse, récupération après un arrêt', async () => {
+  const t = await import('../src/core/tickets.ts');
+  const a = t.creerTicket('proj', { titre: ' Premier ', description: 'détails' });
+  const b = t.creerTicket('proj', { titre: 'Deuxième' });
+  assert.equal(a.titre, 'Premier');
+  assert.deepEqual(t.listTickets('proj').map((x) => x.id), [a.id, b.id]);
+  t.ordonnerTicket(b.id, 'haut');
+  assert.deepEqual(t.listTickets('proj').map((x) => x.id), [b.id, a.id]);
+  assert.throws(() => t.deplacerTicket(a.id, 'en_cours'), /Hive/);
+
+  // Une question : la réponse s'ajoute au ticket, qui repart en tête de « À faire ».
+  const { db } = await import('../src/core/db.ts');
+  db().prepare("UPDATE dev_tickets SET statut = 'bloque', question = 'Bleu ou vert ?' WHERE id = ?").run(a.id);
+  const repondu = t.repondreTicket(a.id, 'Vert');
+  assert.equal(repondu.statut, 'a_faire');
+  assert.equal(repondu.question, null);
+  assert.match(repondu.description, /détails\n\n\*\*Question de Claude Code\*\* : Bleu ou vert \?\n\*\*Réponse\*\* : Vert/);
+  assert.equal(t.listTickets('proj').filter((x) => x.statut === 'a_faire')[0]!.id, a.id);
+  assert.throws(() => t.repondreTicket(a.id, 'encore'), /n’attend pas/);
+
+  // Un ticket « En cours » : ni déplacé ni supprimé ; resté là après un arrêt de Hive, il revient « À faire ».
+  db().prepare("UPDATE dev_tickets SET statut = 'en_cours', run_id = NULL WHERE id = ?").run(b.id);
+  assert.throws(() => t.supprimerTicket(b.id), /travaille/);
+  t.recupererTickets('proj', () => true);
+  assert.equal(t.getTicket(b.id)!.statut, 'a_faire', 'sans exécution attachée, il est récupéré');
+  assert.deepEqual(t.compterTickets('proj'), { a_faire: 2, en_cours: 0, bloque: 0, a_valider: 0, fini: 0 });
+  t.deplacerTicket(b.id, 'fini');
+  t.supprimerTicket(a.id);
+  assert.deepEqual(t.compterTickets('proj'), { a_faire: 0, en_cours: 0, bloque: 0, a_valider: 0, fini: 1 });
+});
