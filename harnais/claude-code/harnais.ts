@@ -20,7 +20,7 @@ import path from 'node:path';
 import { claudeCodeToken, overLimit, saveUsage, getUsage, sonderAbonnement, usageFromRateLimit } from '../../src/core/claude-code.ts';
 import { envGit, espaceDe, espacePret, preparer, terminer, type AccesGithub, type Bilan, type Preparation } from '../../src/core/espaces.ts';
 import { githubToken } from '../../src/core/github.ts';
-import { explicationPublication, publierBranche } from '../../src/core/publication.ts';
+import { explicationPublication, publierTravail, type ModePublication, type Publication } from '../../src/core/publication.ts';
 import { lancerClaude } from '../../src/core/lanceur.ts';
 import { ouvrirPont, outilsPont } from '../../src/core/pont-mcp.ts';
 import { depotDe } from '../../src/core/projets.ts';
@@ -256,8 +256,10 @@ export default defineHarness({
       const jeton = githubToken();
       const github: AccesGithub | null = depot && jeton ? { repo: depot.repo, defaultBranch: depot.defaultBranch, token: jeton } : null;
       if (depot && !jeton) ctx.log('Pas de jeton GitHub : les branches resteront dans l’espace de travail, sans pull request.');
+      // Après le travail : une pull request (par défaut), fusionnée par Hive, ou poussé sur la branche principale.
+      const mode: ModePublication = depot?.publication ?? 'pr';
       const tickets = lireConsigne(ctx.task);
-      return tickets ? await traiterTickets(ctx, token, github, tickets.consigne, tickets.contexte) : await travailLibre(ctx, token, github);
+      return tickets ? await traiterTickets(ctx, token, github, mode, tickets.consigne, tickets.contexte) : await travailLibre(ctx, token, github, mode);
     } finally {
       occupes.delete(ctx.agent.id);
     }
@@ -265,7 +267,7 @@ export default defineHarness({
 });
 
 /** Une tâche libre : une branche, un passage de Claude Code, une pull request. */
-async function travailLibre(ctx: AgentContext, token: string, github: AccesGithub | null): Promise<string> {
+async function travailLibre(ctx: AgentContext, token: string, github: AccesGithub | null, mode: ModePublication): Promise<string> {
   const preparation = ctx.run.dryRun ? null : await preparer(ctx.agent.id, `hive/execution-${ctx.run.id}`, github);
   if (preparation?.recupere) ctx.log(`Travail d’une exécution interrompue rangé sur ${preparation.recupere}`);
   if (preparation?.avertissement) ctx.log(preparation.avertissement);
@@ -285,7 +287,7 @@ async function travailLibre(ctx: AgentContext, token: string, github: AccesGithu
   if (bilan?.recupere) lignes.push(`Du travail laissé hors de la branche a été rangé sur ${bilan.recupere} (dans l’espace de travail).`);
   if (bilan?.branche) {
     lignes.push(`Branche ${bilan.branche} : ${bilan.commits} commit${bilan.commits > 1 ? 's' : ''}${bilan.enCours ? ' (dont le travail en cours, commité par Hive)' : ''}.`);
-    if (github) lignes.push(await publier(ctx, github, bilan.branche, bilan, texte));
+    if (github) lignes.push(await publier(ctx, github, mode, bilan.branche, bilan, texte));
   }
   return lignes.join('\n\n');
 }
@@ -297,7 +299,14 @@ const LIBELLE: Record<Exclude<Statut, 'en_cours'>, string> = { a_faire: 'remis �
  * de Claude Code, puis Hive le range. On s'arrête quand il n'y en a plus, au nombre demandé, au seuil de l'abonnement,
  * sur « Arrêter », après une erreur, ou au bout de DUREE_TOTALE_MAX_H.
  */
-async function traiterTickets(ctx: AgentContext, token: string, github: AccesGithub | null, consigne: Consigne, contexte: string): Promise<string> {
+async function traiterTickets(
+  ctx: AgentContext,
+  token: string,
+  github: AccesGithub | null,
+  mode: ModePublication,
+  consigne: Consigne,
+  contexte: string,
+): Promise<string> {
   recupererTickets(ctx.agent.id, isRunning);
   if (ctx.run.dryRun) {
     const premier = prochainTicket(ctx.agent.id);
@@ -339,7 +348,7 @@ async function traiterTickets(ctx: AgentContext, token: string, github: AccesGit
     }
     if (!prendreTicket(ticket.id, ctx.run.id)) continue;
     traites++;
-    const issue = await traiterUnTicket(ctx, token, github, ticket, contexte);
+    const issue = await traiterUnTicket(ctx, token, github, mode, ticket, contexte);
     compte[issue.statut] = (compte[issue.statut] ?? 0) + 1;
     faits.push(`- n°${ticket.id} « ${ticket.titre} » : ${LIBELLE[issue.statut]}${issue.detail ? ` (${issue.detail})` : ''}`);
     if (issue.panne) panne = issue.panne;
@@ -368,6 +377,7 @@ async function traiterUnTicket(
   ctx: AgentContext,
   token: string,
   github: AccesGithub | null,
+  mode: ModePublication,
   ticket: Ticket,
   contexte: string,
 ): Promise<{ statut: Exclude<Statut, 'en_cours'>; detail: string | null; stop?: string; panne?: string }> {
@@ -412,14 +422,18 @@ async function traiterUnTicket(
     bilan: passage.bilan,
     question: passage.question,
   });
-  let pr: { number: number; url: string } | null = null;
+  let publication: Publication | null = null;
   if (issue.statut === 'a_valider' && github && bilanGit?.branche) {
     try {
-      pr = await publierBranche(ctx.agent.id, github, bilanGit.branche, {
+      publication = await publierTravail(ctx.agent.id, github, bilanGit.branche, {
         titre: ticket.titre,
         corps: `${issue.bilan ?? ''}\n\n---\nTicket n°${ticket.id} « ${ticket.titre} », traité par Claude Code depuis Hive (exécution n°${ctx.run.id} de ${ctx.agent.name}).\n\n\`\`\`\n${bilanGit.stat}\n\`\`\``,
+        mode,
       });
-      ctx.log(`Ticket n°${ticket.id} : pull request n°${pr.number}`, pr);
+      // Le travail est dans la branche principale (pull request fusionnée, ou poussé directement) : le ticket est fini.
+      if (publication.etat !== 'pr') issue = { ...issue, statut: 'fini' };
+      if (publication.note) issue = { ...issue, bilan: `${issue.bilan ?? ''}\n\n${publication.note}`.trim() };
+      ctx.log(`Ticket n°${ticket.id} : ${decrirePublication(publication, github)}`, publication);
     } catch (error) {
       issue = { statut: 'bloque', question: `Publication impossible : ${explicationPublication(error)} La branche ${bilanGit.branche} reste dans l’espace de travail.`, bilan: issue.bilan };
     }
@@ -429,24 +443,32 @@ async function traiterUnTicket(
     question: issue.question ?? null,
     bilan: issue.bilan ?? null,
     branche: bilanGit?.branche ?? null,
-    pr_url: pr?.url ?? null,
-    pr_numero: pr?.number ?? null,
+    pr_url: publication?.pr?.url ?? null,
+    pr_numero: publication?.pr?.number ?? null,
   });
   if (!range) ctx.log(`Ticket n°${ticket.id} déplacé ou supprimé pendant le travail : laissé tel quel.`);
   ctx.log(`Ticket n°${ticket.id} : ${LIBELLE[issue.statut]}`, issue);
-  const detail = pr ? `PR n°${pr.number}` : issue.statut === 'bloque' ? extrait(issue.question ?? '', 120) : null;
+  const detail = publication && github ? decrirePublication(publication, github) : issue.statut === 'bloque' ? extrait(issue.question ?? '', 120) : null;
   return { statut: issue.statut, detail, ...(issue.stop ? { stop: issue.stop } : {}), ...(issue.panne ? { panne: issue.panne } : {}) };
 }
 
-/** Pousse la branche et ouvre sa pull request : c'est là que tu relis et décides. Renvoie la ligne du résultat. */
-async function publier(ctx: AgentContext, github: AccesGithub, branche: string, bilan: Bilan, texte: string): Promise<string> {
+/** « PR n°4 », « PR n°4 fusionnée », « poussé sur main » : ce que la publication a donné. */
+function decrirePublication(p: Publication, github: AccesGithub): string {
+  if (p.etat === 'principale') return `poussé directement sur ${github.defaultBranch}`;
+  return `PR n°${p.pr?.number}${p.etat === 'fusionnee' ? ' fusionnée' : ''}`;
+}
+
+/** Publie le travail selon le mode du projet (pull request, fusion, branche principale). Renvoie la ligne du résultat. */
+async function publier(ctx: AgentContext, github: AccesGithub, mode: ModePublication, branche: string, bilan: Bilan, texte: string): Promise<string> {
   try {
-    const pr = await publierBranche(ctx.agent.id, github, branche, {
+    const publication = await publierTravail(ctx.agent.id, github, branche, {
       titre: extrait(ctx.task, 100),
       corps: `${texte}\n\n---\n${bilan.commits} commit${bilan.commits > 1 ? 's' : ''}, fait${bilan.commits > 1 ? 's' : ''} par Claude Code depuis Hive (exécution n°${ctx.run.id} de ${ctx.agent.name}).\n\n\`\`\`\n${bilan.stat}\n\`\`\``,
+      mode,
     });
-    ctx.log(`Branche poussée sur ${github.repo}, pull request n°${pr.number}`, pr);
-    return `Pull request : ${pr.url}`;
+    ctx.log(`Publication : ${decrirePublication(publication, github)}`, publication);
+    const ligne = publication.etat === 'principale' ? `Poussé directement sur ${github.defaultBranch}.` : `Pull request${publication.etat === 'fusionnee' ? ' fusionnée' : ''} : ${publication.pr?.url}`;
+    return publication.note ? `${ligne}\n${publication.note}` : ligne;
   } catch (error) {
     // Le travail n'est pas perdu : la branche reste dans l'espace de travail (« Publier » sur la page du projet).
     const message = explicationPublication(error);

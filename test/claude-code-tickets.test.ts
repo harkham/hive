@@ -146,3 +146,15 @@ test('« Publier » après coup : le ticket bloqué sur la publication reçoit s
   assert.equal(t.getTicket(ticket.id)!.statut, 'fini');
   viderTickets();
 });
+
+test('le mode de fusion : réglé par projet relié à GitHub, refusé pour un projet local', async () => {
+  const refus = await app.inject({ method: 'PUT', url: '/api/dev/projets/projet/publication', payload: { mode: 'fusion' } });
+  assert.ok(refus.statusCode >= 400, 'projet local : pas de mode');
+  db().prepare("INSERT INTO dev_settings (key, value, updated_at) VALUES ('projets', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+    .run(JSON.stringify({ projet: { repo: 'h/projet', defaultBranch: 'main', connectedAt: '2026-12-03' } }), '2026-12-03');
+  const ok = await app.inject({ method: 'PUT', url: '/api/dev/projets/projet/publication', payload: { mode: 'main' } });
+  assert.equal(ok.statusCode, 200, ok.body);
+  const page = (await app.inject({ method: 'GET', url: '/api/dev/projets/projet' })).json();
+  assert.equal(page.depot.publication, 'main');
+  db().prepare("DELETE FROM dev_settings WHERE key = 'projets'").run();
+});

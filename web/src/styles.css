@@ -4750,3 +4750,49 @@ label.file-button.primary:hover {
 .tableau-cartes li.avec-case > input {
   margin-top: 12px;
 }
+.mode-fusion fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.mode-fusion legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 620;
+}
+.mode-fusion-choix {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.mode-fusion-choix label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.mode-fusion-choix label.choisi {
+  border-color: var(--honey);
+  background: color-mix(in srgb, var(--honey-fill) 10%, var(--surface));
+}
+.mode-fusion-choix input {
+  margin-top: 3px;
+}
+.mode-fusion-choix small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.mode-fusion > p {
+  margin-top: 8px;
+}
+@media (max-width: 860px) {
+  .mode-fusion-choix {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

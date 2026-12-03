@@ -136,3 +136,18 @@ export async function branchesHiveSurGithub(repo: string): Promise<string[]> {
   }
   return noms;
 }
+
+/** Fusionne la pull request (en un seul commit, « squash »). Lève une erreur si GitHub refuse (conflit, vérifications…). */
+export async function fusionnerPullRequest(repo: string, numero: number, titre: string): Promise<void> {
+  const token = githubToken();
+  if (!token) throw new Error('Pas de jeton GitHub.');
+  const essayer = () => call('PUT', `/repos/${repo}/pulls/${numero}/merge`, token, { merge_method: 'squash', commit_title: `${titre} (#${numero})` });
+  try {
+    await essayer();
+  } catch (error) {
+    // Juste après l'ouverture, GitHub peut ne pas avoir fini de vérifier qu'elle est fusionnable : un second essai.
+    if ((error as { status?: number }).status !== 405) throw error;
+    await new Promise((r) => setTimeout(r, 3000));
+    await essayer();
+  }
+}

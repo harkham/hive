@@ -312,6 +312,13 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
   - une erreur : **Bloqué**, avec ce qui s'est passé, et le traitement s'arrête (un échec ne revient jamais seul à
     faire : un horaire le retenterait chaque soir) ; « Arrêter » ou le seuil de l'abonnement : remis **À faire**.
 
+  **Le mode de fusion**, choisi par projet sur sa page : **pull request** (par défaut : tu relis et fusionnes),
+  **fusion automatique** (Hive ouvre la pull request et la fusionne lui-même, en un commit ; si GitHub refuse, elle
+  attend ta décision) ou **directement sur main** (Hive pousse sur la branche principale, sans pull request ; jamais
+  en forçant : si elle a bougé, une pull request à la place). Avec les deux derniers, le ticket passe tout de suite
+  **Fini** ; sans relecture, une erreur arrive dans la branche principale : à réserver aux projets qui ont des tests.
+  « Publier » une branche restée dans l'espace de travail ouvre toujours une pull request.
+
   Une notification à la fin (« 2 à valider, 1 bloqué »). Chaque ticket part de la branche principale : traités ensemble,
   ils donnent des pull requests indépendantes, qui peuvent se contredire. La page du projet montre aussi son dépôt :
   les branches de Hive (publiées ou non, avec « Publier » pour une publication ratée, et l'état de leur pull

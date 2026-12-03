@@ -280,6 +280,16 @@ export async function terminer(agentId: string, preparation: Preparation): Promi
   return { branche, commits, stat: await git(espace, ['diff', '--stat', `${base}...${branche}`]), enCours, recupere };
 }
 
+/**
+ * Pousse le travail de la branche directement sur la branche principale de GitHub, sans jamais forcer : si elle a bougé
+ * depuis le début du travail, GitHub refuse (et rien n'est perdu).
+ */
+export async function pousserSurPrincipale(agentId: string, branche: string, github: AccesGithub): Promise<void> {
+  const espace = espaceDe(agentId);
+  await assainir(espace);
+  await git(espace, [...HTTPS_SEUL, 'push', urlGithub(github.repo), `${branche}:refs/heads/${github.defaultBranch}`], authGithub(github.token));
+}
+
 /** Pousse la branche sur GitHub, à l'adresse retenue à la connexion du projet. */
 export async function pousser(agentId: string, branche: string, github: AccesGithub): Promise<void> {
   const espace = espaceDe(agentId);

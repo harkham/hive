@@ -22,7 +22,7 @@ import { explicationPublication, publierBranche } from './core/publication.ts';
 import { deLaBoucleLocale } from './api-auth.ts';
 import { contenuMcp, pontPour } from './core/pont-mcp.ts';
 import { versionClaude } from './core/lanceur.ts';
-import { connecterDepot, depotDe, listProjets, oublierEspace } from './core/projets.ts';
+import { choisirPublication, connecterDepot, depotDe, listProjets, oublierEspace } from './core/projets.ts';
 import { deleteAgent, getAgent } from './core/registry.ts';
 import { isAgentRunning, isRunning, startRun } from './core/runner.ts';
 import {
@@ -204,6 +204,12 @@ export async function registerDevApi(app: FastifyInstance): Promise<void> {
     if (!getTicket(id)) throw Object.assign(new Error(`Ticket n°${id} introuvable`), { statusCode: 404 });
     supprimerTicket(id);
     return { ok: true };
+  });
+  // Après le travail : pull request (tu relis), fusion automatique (Hive fusionne la PR), ou directement sur main.
+  app.put('/api/dev/projets/:id/publication', async (req) => {
+    const projet = projetOu404(AgentId.parse(req.params).id);
+    const { mode } = z.object({ mode: z.enum(['pr', 'fusion', 'main']) }).parse(req.body);
+    return choisirPublication(projet.id, mode);
   });
   // Ce que GitHub sait des branches de Hive : publiées ou non, et leurs pull requests. Sur demande.
   app.get('/api/dev/projets/:id/github', async (req) => {

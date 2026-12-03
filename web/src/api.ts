@@ -732,10 +732,11 @@ export interface VueDepot {
   branches: Array<{ nom: string; date: string; sujet: string; commits: number }>;
   commits: Array<{ sha: string; date: string; auteur: string; sujet: string }>;
 }
+export type ModePublication = 'pr' | 'fusion' | 'main';
 export interface DevProjetDetail {
   id: string;
   name: string;
-  depot: { repo: string; defaultBranch: string; connectedAt: string } | null;
+  depot: { repo: string; defaultBranch: string; connectedAt: string; publication?: ModePublication } | null;
   running: boolean;
   lastRun: Run | null;
   nextRun: string | null;
@@ -755,6 +756,7 @@ export const projetApi = {
   /** disponible : false sans dépôt GitHub ou sans jeton (l'état des branches sur GitHub n'est alors pas connu). */
   github: (id: string) => request<{ branches: string[]; prs: EtatPullRequest[]; disponible: boolean }>('GET', `/api/dev/projets/${encodeURIComponent(id)}/github`),
   publier: (id: string, branche: string) => request<{ number: number; url: string }>('POST', `/api/dev/projets/${encodeURIComponent(id)}/publier`, { branche }),
+  publication: (id: string, mode: ModePublication) => request<unknown>('PUT', `/api/dev/projets/${encodeURIComponent(id)}/publication`, { mode }),
   traiter: (id: string, choix: { mode: 'tous' } | { mode: 'nombre'; nombre: number } | { mode: 'liste'; ids: number[] }) =>
     request<{ runId: number }>('POST', `/api/dev/projets/${encodeURIComponent(id)}/traiter`, choix),
 };

@@ -1,7 +1,7 @@
 // La page d'un projet de la section Développement : son tableau de tickets (ce que Claude Code doit faire) et la vue
 // de son dépôt (branches de Hive, pull requests, derniers commits, modifications non commitées).
 import { useEffect, useRef, useState } from 'react';
-import { projetApi, ticketApi, type DevProjetDetail, type EtatPullRequest, type StatutTicket, type Ticket } from '../api';
+import { projetApi, ticketApi, type DevProjetDetail, type EtatPullRequest, type ModePublication, type StatutTicket, type Ticket } from '../api';
 import { Markdown } from '../markdown';
 import { ago, dateTime, ErrorBox, Icon, useData } from '../lib';
 
@@ -50,9 +50,55 @@ export function DevProjetPage({ id }: { id: string }) {
         </div>
       </header>
       <ErrorBox message={error} />
+      {projet?.depot && <ModeFusion projet={projet} onChange={reload} />}
       {projet && <Tickets projet={projet} onChange={reload} />}
       {projet && <Depot projet={projet} onChange={reload} />}
     </>
+  );
+}
+
+// ---- Après le travail : le mode de fusion
+
+const MODES: Array<{ mode: ModePublication; titre: string; detail: (principale: string) => string }> = [
+  { mode: 'pr', titre: 'Pull request', detail: () => 'Hive ouvre une pull request ; tu relis et tu fusionnes. Le ticket attend dans « À valider ».' },
+  {
+    mode: 'fusion',
+    titre: 'Fusion automatique',
+    detail: () => 'Hive ouvre la pull request et la fusionne lui-même (un seul commit). Si GitHub refuse (conflit, vérifications), elle attend ta décision.',
+  },
+  {
+    mode: 'main',
+    titre: 'Directement sur main',
+    detail: (principale) => `Hive pousse sur ${principale}, sans pull request ni relecture. S’il a bougé entre-temps, une pull request à la place.`,
+  },
+];
+
+function ModeFusion({ projet, onChange }: { projet: DevProjetDetail; onChange: () => void }) {
+  const actuel = projet.depot?.publication ?? 'pr';
+  const principale = projet.vue.principale ?? projet.depot?.defaultBranch ?? 'main';
+  const { busy, run, erreur } = useAction();
+  return (
+    <section className="mode-fusion" aria-labelledby="fusion-titre">
+      <h2 id="fusion-titre" className="sr-only">
+        Après le travail
+      </h2>
+      <fieldset>
+        <legend>Après chaque travail</legend>
+        <div className="mode-fusion-choix">
+          {MODES.map((m) => (
+            <label key={m.mode} className={actuel === m.mode ? 'choisi' : undefined}>
+              <input type="radio" name="fusion" checked={actuel === m.mode} disabled={busy} onChange={() => run(() => projetApi.publication(projet.id, m.mode)).then((ok) => ok && onChange())} />
+              <span>
+                <strong>{m.titre.replace('main', principale)}</strong>
+                <small>{m.detail(principale)}</small>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {actuel !== 'pr' && <p className="muted small">Sans relecture, une erreur de Claude Code arrive dans {principale} : à réserver aux projets qui ont des tests.</p>}
+      <ErrorBox message={erreur} />
+    </section>
   );
 }
 

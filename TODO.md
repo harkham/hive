@@ -25,7 +25,8 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
       - **Les tickets** (branche `tickets`) : vérifiés avec un faux Claude Code qui appelle leurs outils par le vrai
         pont (à valider, bloqué, fini, choix, arrêt, seuil) et par une vraie exécution minuscule en local (ticket
         traité, rangé « À valider » par Claude Code lui-même). Pas encore : sur le serveur, la pull request d'un ticket
-        sur un vrai dépôt, et le passage « Fini » quand elle est fusionnée.
+        sur un vrai dépôt, et le passage « Fini » quand elle est fusionnée. Les modes « fusion automatique » et
+        « directement sur main » n'ont jamais parlé à GitHub (fusion par l'API, push sans forcer).
 
 - [ ] **Aucun vrai appel à Claude pour l'instant** (pas de clé API sur le Mac au moment de l'écriture). Saisir la clé
       dans Réglages (le refus d'une fausse clé par l'API est vérifié), lancer `npm run agent -- carnet "Que sais-tu de moi ?"` et vérifier que l'API accepte les paramètres du harnais

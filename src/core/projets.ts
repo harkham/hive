@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import { db, now, parseJson } from './db.ts';
 import { authGithub, espaceDe, espacesDir, git, infoEspace, type EspaceInfo } from './espaces.ts';
 import { getGithubRepo, githubToken } from './github.ts';
+import type { ModePublication } from './publication.ts';
 import { createAgent, getReadyAgent, listAgents } from './registry.ts';
 import { getSettings } from './settings.ts';
 
@@ -16,6 +17,8 @@ export interface ProjetDepot {
   repo: string;
   defaultBranch: string;
   connectedAt: string;
+  /** Après le travail : pull request (par défaut), fusion automatique, ou directement sur la branche principale. */
+  publication?: ModePublication;
 }
 
 function readAll(): Record<string, ProjetDepot> {
@@ -91,6 +94,16 @@ export async function connecterDepot(input: { repo: string; name?: string }): Pr
   }
   writeAll({ ...readAll(), [id]: { repo: repo.fullName, defaultBranch: repo.defaultBranch, connectedAt: now() } });
   return id;
+}
+
+/** Change le mode de publication du projet (il doit être relié à GitHub). */
+export function choisirPublication(agentId: string, mode: ModePublication): ProjetDepot {
+  const all = readAll();
+  const depot = all[agentId];
+  if (!depot) throw Object.assign(new Error('Ce projet n’est pas relié à GitHub.'), { statusCode: 400 });
+  all[agentId] = { ...depot, publication: mode };
+  writeAll(all);
+  return all[agentId]!;
 }
 
 /** Retire le projet de la section : l'espace de travail est effacé (les branches non poussées avec). L'agent reste. */
