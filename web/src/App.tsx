@@ -96,7 +96,7 @@ function Shell() {
   else if (section === 'chat' && param === 'rapport' && sub) page = <ChatPage aboutRunId={Number(sub)} overview={overview} />;
   else if (section === 'chat') page = <ChatPage id={param ? Number(param) : undefined} overview={overview} />;
   else if (section === 'outils') page = <ToolsPage param={param} message={sub} />;
-  else if (section === 'dev' && param) page = <DevProjetPage key={param} id={param} onglet={sub} />;
+  else if (section === 'dev' && param) page = <DevProjetPage key={param} id={param} onglet={sub} models={overview?.models ?? []} />;
   else if (section === 'dev') page = <DevPage />;
   else if (section === 'historique') page = <HistoryPage />;
   else if (section === 'couts') page = <CostsPage />;

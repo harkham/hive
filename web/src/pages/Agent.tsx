@@ -350,7 +350,8 @@ function SettingsTab({ agent, models, onSaved }: { agent: AgentDetail; models: s
 }
 
 /** Quand l'agent travaille seul : l'horaire (dit en français), et « seulement s'il y a du nouveau ». */
-function TriggerRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => void }) {
+/** Le lancement automatique. surveillance : false pour un projet (Développement), qui ne surveille pas d'outil. */
+export function TriggerRow({ agent, onSaved, surveillance = true }: { agent: AgentDetail; onSaved: () => void; surveillance?: boolean }) {
   const settings = agent.settings!;
   const [enabled, setEnabled] = useState(settings.enabled);
   const [schedule, setSchedule] = useState(settings.schedule ?? '');
@@ -389,14 +390,16 @@ function TriggerRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => voi
         <span>Lancer automatiquement, selon l’horaire</span>
       </label>
       <ScheduleField value={schedule} onChange={setSchedule} />
-      <WatchSettings
-        agentId={agent.id}
-        watch={watch}
-        input={watchInput}
-        unsaved={JSON.stringify(watch?.tool ?? null) !== JSON.stringify(saved.watch?.tool ?? null) || (!!saved.watch && watchInput !== JSON.stringify(saved.watch.input))}
-        onChange={setWatch}
-        onInput={setWatchInput}
-      />
+      {surveillance && (
+        <WatchSettings
+          agentId={agent.id}
+          watch={watch}
+          input={watchInput}
+          unsaved={JSON.stringify(watch?.tool ?? null) !== JSON.stringify(saved.watch?.tool ?? null) || (!!saved.watch && watchInput !== JSON.stringify(saved.watch.input))}
+          onChange={setWatch}
+          onInput={setWatchInput}
+        />
+      )}
       <div className="row">
         <button className="primary" onClick={save} disabled={busy}>
           Enregistrer
@@ -408,7 +411,7 @@ function TriggerRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => voi
 }
 
 /** La tâche des lancements automatiques (et de l'onglet Lancer quand on n'écrit rien). */
-function TaskRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => void }) {
+export function TaskRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => void }) {
   const [task, setTask] = useState(agent.settings!.task);
   const { busy, run, feedback } = useSaver(onSaved);
   return (
@@ -424,7 +427,7 @@ function TaskRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => void }
   );
 }
 
-function ModelRow({ agent, models, onSaved }: { agent: AgentDetail; models: string[]; onSaved: () => void }) {
+export function ModelRow({ agent, models, onSaved }: { agent: AgentDetail; models: string[]; onSaved: () => void }) {
   const settings = agent.settings!;
   const [model, setModel] = useState(settings.model);
   const [effort, setEffort] = useState(settings.effort);

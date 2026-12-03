@@ -300,7 +300,9 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
   la pull request.
 - **Un tableau de tickets par projet** (page du projet, depuis Développement) : la page a trois onglets, **Tickets**
   (le tableau, ouvert par défaut ; le nombre de tickets qui attendent ton geste, bloqués ou à valider, sur l'onglet),
-  **Dépôt** et **Réglages** (vérification, mode de fusion, advisor). Un ticket s'ouvre dans un panneau à droite,
+  **Dépôt** et **Réglages** (tout ce qui règle le projet au même endroit : le lancement automatique et son horaire, la
+  tâche habituelle, le modèle, l'advisor, la vérification et le mode de fusion ; les trois premiers sont ceux de son
+  agent, repris de sa page). Un ticket s'ouvre dans un panneau à droite,
   par-dessus le tableau (tout l'écran sur téléphone). Cinq colonnes, À faire, En cours, Bloqué, À valider et Fini.
   Tu écris les tickets (un titre, ce que Claude Code doit savoir) et tu les ordonnes ;
   « Traiter… » lance le premier, les N premiers, ceux que tu coches, ou tous. La tâche s'écrit en clair (« Traiter

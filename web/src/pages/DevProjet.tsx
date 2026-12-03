@@ -1,10 +1,13 @@
 // La page d'un projet de la section Développement, en trois onglets. Les tickets d'abord : ce que Claude Code doit
 // faire, la raison d'être de la page. Puis le dépôt (branches de Hive, pull requests, derniers commits) et les
-// réglages du projet. Un ticket, ou un nouveau ticket, s'ouvre dans un panneau à droite, par-dessus le tableau.
+// réglages du projet, tous au même endroit : quand et comment Claude Code travaille (les réglages de son agent, repris
+// de la page de l'agent), et ce que Hive fait ensuite. Un ticket, ou un nouveau ticket, s'ouvre dans un panneau à
+// droite, par-dessus le tableau.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { projetApi, ticketApi, type DevProjetDetail, type EtatPullRequest, type ModePublication, type StatutTicket, type Ticket, type Verification } from '../api';
+import { api, projetApi, ticketApi, type DevProjetDetail, type EtatPullRequest, type ModePublication, type StatutTicket, type Ticket, type Verification } from '../api';
 import { Markdown } from '../markdown';
-import { ago, dateTime, ErrorBox, Fold, go, Icon, useData } from '../lib';
+import { ago, dateTime, ErrorBox, Fold, go, Icon, SettingRow, useData } from '../lib';
+import { ModelRow, TaskRow, TriggerRow } from './Agent';
 
 const ONGLETS = [
   ['tickets', 'Tickets'],
@@ -19,7 +22,7 @@ const SANS_GITHUB: Github = { branches: [], prs: [], disponible: false };
 /** Ce qui est ouvert dans le panneau : un ticket, un nouveau ticket, ou rien. */
 type Ouvert = number | 'nouveau' | null;
 
-export function DevProjetPage({ id, onglet: demande }: { id: string; onglet?: string }) {
+export function DevProjetPage({ id, onglet: demande, models }: { id: string; onglet?: string; models: string[] }) {
   const { data: projet, error, reload } = useData(() => projetApi.projet(id), [id], 8000);
   const avecDepot = !!projet?.depot;
   // Toutes les minutes, quel que soit l'onglet : une pull request fusionnée fait passer son ticket « Fini ».
@@ -70,15 +73,24 @@ export function DevProjetPage({ id, onglet: demande }: { id: string; onglet?: st
                   </button>
                   .
                 </>
-              ) : projet.lastRun ? (
+              ) : (
                 <>
-                  Dernière exécution{' '}
-                  <a href={`#/runs/${projet.lastRun.id}`} title={dateTime(projet.lastRun.started_at)}>
-                    {ago(projet.lastRun.started_at)}
-                  </a>
-                  {projet.nextRun ? <>, prochain passage {ago(projet.nextRun)}</> : null}.
+                  {projet.lastRun && (
+                    <>
+                      Dernière exécution{' '}
+                      <a href={`#/runs/${projet.lastRun.id}`} title={dateTime(projet.lastRun.started_at)}>
+                        {ago(projet.lastRun.started_at)}
+                      </a>
+                    </>
+                  )}
+                  {projet.nextRun && (
+                    <span title={dateTime(projet.nextRun)}>
+                      {projet.lastRun ? ', prochain passage' : 'Prochain passage'} {ago(projet.nextRun)}
+                    </span>
+                  )}
+                  {(projet.lastRun || projet.nextRun) && '.'}
                 </>
-              ) : null}
+              )}
             </p>
           )}
         </div>
@@ -120,7 +132,7 @@ export function DevProjetPage({ id, onglet: demande }: { id: string; onglet?: st
         <Tickets projet={projet} onChange={reload} ouvert={ouvert} onOuvrir={setOuvert} traitement={traitement} onTraitement={setTraitement} />
       )}
       {projet && onglet === 'depot' && <Depot projet={projet} github={github} onChange={reload} />}
-      {projet && onglet === 'reglages' && <Reglages projet={projet} onChange={reload} />}
+      {projet && onglet === 'reglages' && <Reglages projet={projet} models={models} onChange={reload} />}
     </>
   );
 }
@@ -196,40 +208,55 @@ function Panneau({
   );
 }
 
-// ---- Les réglages du projet : une ligne par réglage, ce qu'il fait à gauche, le choix à droite
+// ---- Les réglages du projet : une ligne par réglage, ce qui compte en une phrase, qu'on déplie pour le changer.
+// Dans l'ordre d'un passage : quand Claude Code travaille, sur quoi, comment, puis ce que Hive fait de son travail.
 
-function Reglages({ projet, onChange }: { projet: DevProjetDetail; onChange: () => void }) {
+function Reglages({ projet, models, onChange }: { projet: DevProjetDetail; models: string[]; onChange: () => void }) {
+  const { data: agent, error, reload } = useData(() => api.agent(projet.id), [projet.id]);
+  const principale = projet.vue.principale ?? projet.depot?.defaultBranch ?? 'main';
+  const mode = MODES.find((m) => m.mode === (projet.depot?.publication ?? 'pr'))!;
+  // Un réglage de l'agent change aussi l'en-tête (le prochain passage) : les deux sont relus.
+  const enregistre = () => {
+    void reload();
+    onChange();
+  };
   return (
-    <div className="projet-reglages">
-      <Reglage titre="Vérification" detail="Une commande que Hive lance lui-même après chaque ticket : l’entrée fermée, avec CI=true, 10 minutes au plus.">
-        <VerificationProjet projet={projet} onChange={onChange} />
-      </Reglage>
-      {projet.depot && (
-        <Reglage titre="Après chaque ticket" detail="Ce que Hive fait du travail de Claude Code, une fois vérifié.">
-          <ModeFusion projet={projet} onChange={onChange} />
-        </Reglage>
+    <>
+      <ErrorBox message={error} />
+      {agent?.settings && (
+        <div className="source-list">
+          <TriggerRow agent={agent} onSaved={enregistre} surveillance={false} />
+          <TaskRow agent={agent} onSaved={enregistre} />
+          <ModelRow agent={agent} models={models} onSaved={enregistre} />
+          <SettingRow
+            id="projet-advisor"
+            state={projet.advisor ? 'ok' : 'neutre'}
+            name="Advisor Fable"
+            info={projet.advisor ? 'Activé : Claude Code le consulte quand il le juge utile' : 'Désactivé'}
+          >
+            <AdvisorProjet projet={projet} onChange={onChange} />
+          </SettingRow>
+          <SettingRow
+            id="projet-verification"
+            state={projet.verification ? 'ok' : 'neutre'}
+            name="Vérification"
+            info={projet.verification ?? 'Aucune : Claude Code vérifie seul, comme il peut'}
+          >
+            <VerificationProjet projet={projet} onChange={onChange} />
+          </SettingRow>
+          {projet.depot && (
+            <SettingRow id="projet-fusion" state="neutre" name="Après chaque ticket" info={mode.titre.replace('main', principale)}>
+              <ModeFusion projet={projet} onChange={onChange} />
+            </SettingRow>
+          )}
+        </div>
       )}
-      <Reglage titre="Advisor Fable" detail="Claude Code demande l’avis d’un modèle plus fort, quand il le juge utile.">
-        <AdvisorProjet projet={projet} onChange={onChange} />
-      </Reglage>
-      <Reglage titre="Horaire, modèle et plafond" detail="Ils se règlent avec l’agent du projet, comme pour les autres agents.">
-        <a className="button" href={`#/agents/${projet.id}/reglages`}>
-          Réglages de l’agent
-        </a>
-      </Reglage>
-    </div>
-  );
-}
-
-function Reglage({ titre, detail, children }: { titre: string; detail: string; children: ReactNode }) {
-  return (
-    <section className="reglage-projet">
-      <div className="reglage-projet-titre">
-        <h2>{titre}</h2>
-        <p>{detail}</p>
-      </div>
-      <div className="reglage-projet-corps">{children}</div>
-    </section>
+      <p className="muted small projet-reglages-note">
+        Pas de plafond en dollars : Claude Code travaille avec l’abonnement, jusqu’au seuil réglé dans{' '}
+        <a href="#/dev">Développement</a>. Le nom, l’appel externe et la suppression du projet sont dans les{' '}
+        <a href={`#/agents/${projet.id}/reglages`}>réglages de son agent</a>.
+      </p>
+    </>
   );
 }
 
@@ -257,8 +284,8 @@ function VerificationProjet({ projet, onChange }: { projet: DevProjetDetail; onC
         )}
       </form>
       <p className="muted small">
-        Le résultat va sur le ticket et dans la pull request ; ratée, pas de fusion automatique. Vide : aucune vérification (Claude Code vérifie seul,
-        comme il peut).
+        Une commande que Hive lance lui-même après chaque ticket : l’entrée fermée, avec <code>CI=true</code>, 10 minutes au plus. Le résultat va sur le
+        ticket et dans la pull request ; ratée, pas de fusion automatique. Vide : aucune vérification (Claude Code vérifie seul, comme il peut).
       </p>
       <ErrorBox message={erreur} />
     </>
@@ -272,10 +299,10 @@ function AdvisorProjet({ projet, onChange }: { projet: DevProjetDetail; onChange
       <label className="switch">
         <input type="checkbox" checked={projet.advisor} disabled={busy} onChange={(e) => void run(() => projetApi.advisor(projet.id, e.target.checked)).then((ok) => ok && onChange())} />
         <span className="switch-track" aria-hidden />
-        <span>{projet.advisor ? 'Activé' : 'Désactivé'}</span>
+        <span>Claude Code demande l’avis de Fable, un modèle plus fort</span>
       </label>
       <p className="muted small">
-        En général avant de se lancer et avant de conclure ; le journal montre chaque consultation. Chacune relit toute la conversation : elle compte dans
+        Quand il le juge utile, en général avant de se lancer et avant de conclure ; le journal montre chaque consultation. Chacune relit toute la conversation : elle compte dans
         la semaine de l’abonnement, et le seuil s’atteint plus vite.
       </p>
       <ErrorBox message={erreur} />

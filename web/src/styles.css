@@ -4980,52 +4980,10 @@ button.link:hover:not(:disabled) {
   }
 }
 
-/* Les réglages du projet : une ligne par réglage, ce qu'il fait à gauche, le choix à droite. */
-.projet-reglages {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-.reglage-projet {
-  display: grid;
-  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
-  gap: 10px 36px;
-  padding: 22px 24px;
-}
-.reglage-projet + .reglage-projet {
-  border-top: 1px solid var(--line);
-}
-.reglage-projet h2 {
-  margin: 0;
-  font-size: 15px;
-}
-.reglage-projet-titre p {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.45;
-}
-.reglage-projet-corps {
-  display: grid;
-  align-content: start;
-  gap: 8px;
-  min-width: 0;
-}
-.reglage-projet-corps p {
-  margin: 0;
-}
-.reglage-projet-corps input.mono {
-  font-size: 13px;
-}
-.reglage-projet-corps > .button {
-  justify-self: start;
-}
-@media (max-width: 860px) {
-  .reglage-projet {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 18px 16px;
-  }
+/* Les réglages du projet : la note sous la liste (le plafond, les autres réglages de l'agent). */
+.projet-reglages-note {
+  max-width: 80ch;
+  margin-top: 10px;
 }
 
 /* Le dépôt : son état, et à côté de quoi redemander celui de GitHub. */
