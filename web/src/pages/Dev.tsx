@@ -607,8 +607,10 @@ function ServeurRow({ serveur, onView, defaultOpen }: { serveur: DevServeur; onV
         <span className={`source-dot ${state}`} aria-hidden />
         <span className="source-name">{serveur.name}</span>
         <span className="source-info mono">{adresse}</span>
-        {serveur.acces === 'complet' && <span className="badge write">Accès complet</span>}
-        <span className={`badge ${serveur.mode === 'accord' ? 'honey' : 'write'}`}>{serveur.mode === 'accord' ? 'Avec ton accord' : 'Automatique'}</span>
+        <span className="dev-serveur-badges">
+          {serveur.acces === 'complet' && <span className="badge write">Accès complet</span>}
+          <span className={`badge ${serveur.mode === 'accord' ? 'honey' : 'write'}`}>{serveur.mode === 'accord' ? 'Avec ton accord' : 'Automatique'}</span>
+        </span>
         <span className="source-chevron" aria-hidden />
       </button>
       {open && (
@@ -698,7 +700,7 @@ function ServeurRow({ serveur, onView, defaultOpen }: { serveur: DevServeur; onV
 function LigneACopier({ texte }: { texte: string }) {
   const [copiee, setCopiee] = useState(false);
   return (
-    <div className="copy-line">
+    <div className="copy-line commande">
       <code>{texte}</code>
       <button
         onClick={async () => {

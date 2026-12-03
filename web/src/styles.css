@@ -4347,6 +4347,18 @@ label.file-button.primary:hover {
 .dev-serveur-head .source-info {
   font-size: 12.5px;
 }
+/* Les badges d'un serveur (accès, mode) : une seule colonne de l'en-tête. */
+.dev-serveur-badges {
+  display: flex;
+  gap: 6px;
+}
+/* Une commande longue se replie dans son cadre ; le bouton reste à côté. */
+.copy-line.commande {
+  flex-wrap: nowrap;
+}
+.copy-line.commande button {
+  flex-shrink: 0;
+}
 
 @media (max-width: 860px) {
   .dev-reserve {
