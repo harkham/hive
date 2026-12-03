@@ -64,7 +64,8 @@ pod hive
   n'existe pas (404). Un dépôt piégé pourrait encore envoyer ailleurs le token de l'abonnement (Claude Code en a
   besoin) : ne connecte que des dépôts dont tu connais le code.
 - **Son navigateur** : Chromium sans écran et le serveur MCP de Playwright (versions figées dans son Dockerfile),
-  avec le bac à sable de Chromium. Il n'ouvre que les adresses locales, ni Hive (8080) ni le lanceur (8090), mais
+  sans le bac à sable de Chromium (Playwright le coupe sous Linux pour ce Chromium) : ce qui le contient, c'est le
+  conteneur (utilisateur node, sans privilège) et son profil jetable. Il n'ouvre que les adresses locales, ni Hive (8080) ni le lanceur (8090), mais
   cette liste n'est pas une barrière : c'est le lanceur qui refuse toute requête venue d'un navigateur (en-tête
   `Origin`, ou un autre nom que 127.0.0.1). Quand Claude Code (ou la vérification) finit, le lanceur arrête tout son
   groupe de processus : rien ne reste en route, ni serveur de développement ni navigateur.
