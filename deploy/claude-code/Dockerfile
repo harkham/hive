@@ -6,11 +6,14 @@ FROM node:24-bookworm-slim
 RUN apt-get update \
   && apt-get install -y --no-install-recommends git ca-certificates tini \
   && rm -rf /var/lib/apt/lists/*
-# La version de Claude Code est figée : une nouvelle version se choisit ici, puis se déploie (jamais de mise à jour seule).
-RUN npm install -g @anthropic-ai/claude-code@2.1.334 && npm cache clean --force
+# Les versions sont figées : une nouvelle version se choisit ici, puis se déploie (jamais de mise à jour seule).
+# pnpm : pour les projets qui l'utilisent (installer les dépendances, lancer les tests).
+RUN npm install -g @anthropic-ai/claude-code@2.1.334 pnpm@12.25.1 && npm cache clean --force
 WORKDIR /app
 COPY lanceur.mjs ./
 USER node
-ENV PORT=8090 ESPACES_DIR=/data/espaces DISABLE_AUTOUPDATER=1
+# PNPM_CONFIG_STRICT_DEP_BUILDS=false : pnpm bloque les scripts d'installation des dépendances (aucun postinstall venu
+# de npm ne s'exécute) sans faire échouer l'installation pour autant.
+ENV PORT=8090 ESPACES_DIR=/data/espaces DISABLE_AUTOUPDATER=1 PNPM_CONFIG_STRICT_DEP_BUILDS=false
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "/app/lanceur.mjs"]

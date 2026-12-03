@@ -46,7 +46,7 @@ pod hive
 ├─ conteneur hive          /data entier (base, coffre), HIVE_VAULT_KEY, git
 │      │ « lance claude avec ces arguments » (lanceur, 127.0.0.1:8090)
 │      ▼
-└─ conteneur claude-code   Claude Code (version figée dans son Dockerfile), git, node et npm
+└─ conteneur claude-code   Claude Code et pnpm (versions figées dans son Dockerfile), git, node et npm
                            ne voit que /data/espaces (volume hive-espaces : les clones)
                            appelle les outils de Hive par le pont (127.0.0.1:8080, le même pod)
 ```

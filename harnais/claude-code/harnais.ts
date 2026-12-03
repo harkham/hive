@@ -35,7 +35,7 @@ const SONDE_MIN = 10;
 /** Ce qu'un outil de Hive peut durer pour Claude Code : une commande « avec ton accord » attend ta réponse 4 h au plus. */
 const ATTENTE_OUTIL_MS = 4.25 * 3600_000;
 /** Ce que Claude Code peut faire sans demander. En headless, tout le reste est refusé (et noté dans le journal). */
-const OUTILS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash(git:*)', 'Bash(npm:*)', 'Bash(ls:*)'];
+const OUTILS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash(git:*)', 'Bash(npm:*)', 'Bash(pnpm:*)', 'Bash(ls:*)'];
 const OUTILS_SIMULATION = ['Read', 'Glob', 'Grep', 'Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(ls:*)'];
 /** Hive gère les branches et pousse lui-même. */
 const INTERDITS = ['Bash(git push:*)', 'Bash(git switch:*)', 'Bash(git checkout:*)', 'Bash(git remote:*)', 'Bash(git config:*)'];

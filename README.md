@@ -305,8 +305,8 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
 - **Claude Code en mode headless** (`claude -p`, flux `stream-json`), avec le token de `claude setup-token` rangé dans
   le coffre. Son environnement est construit de zéro (sans `.env`, avec un HOME à lui) : s'il annonce une autre source
   que l'abonnement (une clé API), l'exécution s'arrête avant de rien facturer. Le journal montre ce qu'il fait (fichiers
-  lus et modifiés, commandes, résultats) ; il n'a que quelques outils (lire, modifier, `git`, `npm`), le reste lui est
-  refusé.
+  lus et modifiés, commandes, résultats) ; il n'a que quelques outils (lire, modifier, `git`, `npm`, `pnpm`), le reste
+  lui est refusé.
 - **La réserve** : Claude Code donne au début de chaque exécution où en sont la semaine et la session de ton abonnement
   (`rate_limit_event`), et Hive le redemande toutes les 10 minutes pendant le travail (une requête minuscule à
   Haiku). Hive le garde et l'affiche en alvéoles ; au seuil choisi (60 % de la semaine par défaut), rien ne se lance,
