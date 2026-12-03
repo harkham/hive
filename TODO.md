@@ -97,8 +97,9 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
       entre processus d'un même conteneur (EACCES). Dans le conteneur claude-code, « Arrêter », les délais et l'arrêt de
       ce que Claude Code laisse tourner n'agissent donc pas : un processus resté en route y reste jusqu'à la recréation
       du pod. Corrigé dans containerd (PR #14487, v2.4.3 et rétroportages), pas encore dans k3s (prochain cycle,
-      k3s-io/k3s#15079). Contournements : un profil corrigé sur la machine (`/etc/apparmor.d/cri-containerd.apparmor.d`,
-      `apparmor_parser -r`, comme dans l'issue k3s), ou `appArmorProfile: Unconfined` sur ce seul conteneur.
+      k3s-io/k3s#15079). Choisi : le profil corrigé sur la machine, `deploy/apparmor/cri-containerd.apparmor.d` (voir
+      deploy/README.md, « Signaux refusés dans les conteneurs »), à installer avec sudo. À retirer quand k3s embarquera
+      la correction.
 - [ ] **Le navigateur de Claude Code** (Chromium et Playwright MCP) : essayé dans l'image construite en local, par le
       lanceur, en utilisateur node (page lourde, capture, clic, format téléphone, lanceur et Internet bloqués, rien ne
       reste à la fin). Chromium y tourne sans son bac à sable (Playwright le coupe sous Linux pour ce Chromium). Dans le

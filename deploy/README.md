@@ -105,6 +105,31 @@ serveur n'est pas celui de ton Hive local), le jeton GitHub, puis connecte un d�
 
    La clé API Claude se saisit ensuite dans Réglages (ou s'ajoute au Secret sous `ANTHROPIC_API_KEY`).
 
+### Signaux refusés dans les conteneurs (Ubuntu 26.04)
+
+Sur Ubuntu 26.04 (noyau 7.0.0-41 et suivants), le profil AppArmor que le containerd de k3s (v1.37.2 et avant)
+applique aux conteneurs refuse tout signal entre processus d'un même conteneur : `kill` y répond EACCES. Pour Claude
+Code, ni « Arrêter », ni les délais, ni l'arrêt de ce qu'il laisse tourner n'agissent ; ailleurs, une base de données
+peut ne plus démarrer. Le journal du noyau le montre :
+
+```bash
+ssh nipoji 'journalctl -k --since -1h | grep DENIED | grep operation=\"signal\" | grep cri-containerd'
+```
+
+Corrigé dans containerd ([#14487](https://github.com/containerd/containerd/pull/14487), v2.4.3), pas encore dans k3s
+([k3s-io/k3s#15079](https://github.com/k3s-io/k3s/issues/15079)). En attendant, `deploy/apparmor/cri-containerd.apparmor.d`
+est le profil que containerd génère, plus les deux règles de la correction. Installé dans `/etc/apparmor.d`, il est
+chargé au démarrage de la machine, avant k3s, et containerd ne remplace pas un profil déjà chargé ; le recharger
+corrige aussi les conteneurs en marche, sans redémarrage :
+
+```bash
+scp deploy/apparmor/cri-containerd.apparmor.d nipoji:
+ssh -t nipoji 'sudo install -m 644 ~/cri-containerd.apparmor.d /etc/apparmor.d/ && sudo apparmor_parser -r /etc/apparmor.d/cri-containerd.apparmor.d'
+```
+
+Quand k3s embarquera un containerd corrigé, supprime `/etc/apparmor.d/cri-containerd.apparmor.d` : au démarrage
+suivant, containerd chargera de nouveau son propre profil.
+
 ## À chaque version
 
 ```bash
