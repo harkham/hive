@@ -30,16 +30,23 @@ function when(iso: string): string {
 
 export function NotificationsPage({ onSeen }: { onSeen: () => void }) {
   const { data, error } = useData(pushApi.notifications, [], 10_000);
+  // « Vue » vaut pour tous les appareils : un onglet resté ouvert en arrière-plan ne doit rien marquer.
+  const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
+  useEffect(() => {
+    const update = () => setVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
   // Celles qui n'étaient pas encore vues quand elles sont arrivées à l'écran : en évidence tant que la page reste ouverte,
   // même après qu'elles sont marquées vues (le rafraîchissement les renvoie lues).
   const [fresh, setFresh] = useState<ReadonlySet<number>>(new Set());
   useEffect(() => {
     const unread = (data ?? []).filter((n) => !n.read_at).map((n) => n.id);
-    if (unread.length === 0) return;
+    if (!visible || unread.length === 0) return;
     setFresh((previous) => new Set([...previous, ...unread]));
     // Après l'affichage, et jusqu'à la dernière affichée : une notification arrivée entre-temps reste à voir.
     pushApi.markRead(Math.max(...unread)).then(onSeen, () => undefined);
-  }, [data]);
+  }, [data, visible]);
 
   return (
     <>
