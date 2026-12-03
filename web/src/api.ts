@@ -739,6 +739,8 @@ export interface DevProjetDetail {
   depot: { repo: string; defaultBranch: string; connectedAt: string; publication?: ModePublication } | null;
   /** La commande de vérification du projet, lancée par Hive après le travail (null : aucune). */
   verification: string | null;
+  /** Claude Code consulte Fable (advisor) quand il le juge utile. */
+  advisor: boolean;
   running: boolean;
   lastRun: Run | null;
   nextRun: string | null;
@@ -760,6 +762,7 @@ export const projetApi = {
   publier: (id: string, branche: string) => request<{ number: number; url: string }>('POST', `/api/dev/projets/${encodeURIComponent(id)}/publier`, { branche }),
   publication: (id: string, mode: ModePublication) => request<unknown>('PUT', `/api/dev/projets/${encodeURIComponent(id)}/publication`, { mode }),
   verification: (id: string, commande: string | null) => request<{ verification: string | null }>('PUT', `/api/dev/projets/${encodeURIComponent(id)}/verification`, { commande }),
+  advisor: (id: string, actif: boolean) => request<{ advisor: boolean }>('PUT', `/api/dev/projets/${encodeURIComponent(id)}/advisor`, { actif }),
   traiter: (id: string, choix: { mode: 'tous' } | { mode: 'nombre'; nombre: number } | { mode: 'liste'; ids: number[] }) =>
     request<{ runId: number }>('POST', `/api/dev/projets/${encodeURIComponent(id)}/traiter`, choix),
 };

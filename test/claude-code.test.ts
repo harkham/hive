@@ -43,6 +43,12 @@ test('ce que fait Claude Code arrive au journal : texte, outils (avec la command
   );
   const resultats = lireMessage({ type: 'user', message: { content: [{ type: 'tool_result', content: [{ type: 'text', text: 'ok' }], is_error: true }] } });
   assert.deepEqual(resultats, [{ type: 'journal', titre: 'Résultat : erreur', data: { resultat: 'ok' } }]);
+  // L'advisor : la consultation au journal ; son avis arrive chiffré, rien à en montrer.
+  const advisor = lireMessage({
+    type: 'assistant',
+    message: { content: [{ type: 'server_tool_use', id: 'srvtoolu_1', name: 'advisor', input: {} }, { type: 'advisor_tool_result', tool_use_id: 'srvtoolu_1', content: { type: 'advisor_redacted_result' } }] },
+  });
+  assert.deepEqual(advisor.map((s) => (s.type === 'journal' ? s.titre : s.type)), ['Advisor : Claude Code consulte Fable']);
 });
 
 test('le niveau de l’abonnement : lu dans unifiedWindows, ou arrêt par prudence s’il manque', () => {

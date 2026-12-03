@@ -161,3 +161,23 @@ export function choisirVerification(agentId: string, commande: string | null): s
     .run(JSON.stringify(all), now());
   return all[agentId] ?? null;
 }
+
+// ---- L'advisor d'un projet : Claude Code consulte Fable (un modèle plus fort) quand il le juge utile
+
+function advisors(): string[] {
+  const row = db().prepare("SELECT value FROM dev_settings WHERE key = 'advisor'").get() as { value: string } | undefined;
+  return parseJson<string[]>(row?.value) ?? [];
+}
+
+/** Claude Code a-t-il Fable comme advisor sur ce projet ? (décoché par défaut) */
+export function advisorDe(agentId: string): boolean {
+  return advisors().includes(agentId);
+}
+
+export function choisirAdvisor(agentId: string, actif: boolean): boolean {
+  const autres = advisors().filter((id) => id !== agentId);
+  db()
+    .prepare("INSERT INTO dev_settings (key, value, updated_at) VALUES ('advisor', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+    .run(JSON.stringify(actif ? [...autres, agentId] : autres), now());
+  return actif;
+}

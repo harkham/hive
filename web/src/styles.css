@@ -4820,6 +4820,12 @@ label.file-button.primary:hover {
 .verification-projet > p {
   margin-top: 6px;
 }
+.advisor-projet {
+  margin-bottom: 18px;
+}
+.advisor-projet > p {
+  margin-top: 6px;
+}
 .carte-verification {
   font-size: 12px;
   font-weight: 560;

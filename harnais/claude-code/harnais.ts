@@ -23,7 +23,7 @@ import { githubToken } from '../../src/core/github.ts';
 import { explicationPublication, publierTravail, type ModePublication, type Publication } from '../../src/core/publication.ts';
 import { lancerClaude } from '../../src/core/lanceur.ts';
 import { ouvrirPont, outilsPont } from '../../src/core/pont-mcp.ts';
-import { depotDe, verificationDe } from '../../src/core/projets.ts';
+import { advisorDe, depotDe, verificationDe } from '../../src/core/projets.ts';
 import { decrireVerification, verifier, type Verification } from '../../src/core/verification.ts';
 import { sendPush } from '../../src/core/push.ts';
 import { askUser } from '../../src/core/questions.ts';
@@ -98,6 +98,8 @@ export function lireMessage(message: Message): Suite[] {
       if (message.error) suites.push({ type: 'journal', titre: `Claude Code : erreur ${message.error}` });
       for (const bloc of message.message?.content ?? []) {
         if (bloc.type === 'text' && String(bloc.text ?? '').trim()) suites.push({ type: 'journal', titre: `Claude Code : ${extrait(bloc.text)}`, data: { texte: bloc.text } });
+        // L'advisor (Fable, côté serveur) : la consultation ; son avis arrive chiffré, rien à en montrer.
+        if (bloc.type === 'server_tool_use' && bloc.name === 'advisor') suites.push({ type: 'journal', titre: 'Advisor : Claude Code consulte Fable' });
         if (bloc.type === 'tool_use') {
           const detail = bloc.input?.command ?? bloc.input?.file_path ?? bloc.input?.pattern ?? bloc.input?.description;
           suites.push({ type: 'journal', titre: `${bloc.name}${detail ? ` : ${extrait(String(detail), 120)}` : ''}`, data: bloc.input });
@@ -564,6 +566,8 @@ function lancer(
     .join('\n\n');
   if (!pont && outilsPont(ctx).length > 0) ctx.log('Outils de Hive indisponibles pour Claude Code : Hive ne tourne pas en serveur (lancé depuis le terminal).');
   if (pont) ctx.log(`Outils de Hive pour Claude Code : ${pont.outils.map((o) => o.name).join(', ')}`);
+  const advisor = advisorDe(ctx.agent.id);
+  if (advisor) ctx.log('Advisor : Fable, consulté quand Claude Code le juge utile');
   // timeout : Claude Code abandonne un outil resté silencieux 5 minutes ; celui de Hive peut attendre ta réponse.
   const configMcp = pont ? JSON.stringify({ mcpServers: { hive: { type: 'http', url: pont.url, headers: { Authorization: `Bearer ${pont.secret}` }, timeout: ATTENTE_OUTIL_MS } } }) : null;
   const args = [
@@ -572,6 +576,8 @@ function lancer(
     '--verbose',
     '--model', ctx.settings.model,
     '--effort', ctx.settings.effort,
+    // Option du projet : chaque consultation relit toute la conversation, et compte dans la semaine de l'abonnement.
+    ...(advisor ? ['--advisor', 'fable'] : []),
     '--append-system-prompt', consignes,
     // Pas les réglages du dépôt (.claude/settings.json) : ils pourraient ajouter des hooks, des permissions, ou envoyer
     // le token ailleurs (ANTHROPIC_BASE_URL). Son HOME est neuf : rien d'autre n'est chargé. Revers : Claude Code ne

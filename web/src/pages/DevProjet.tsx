@@ -51,6 +51,7 @@ export function DevProjetPage({ id }: { id: string }) {
       </header>
       <ErrorBox message={error} />
       {projet && <VerificationProjet projet={projet} onChange={reload} />}
+      {projet && <AdvisorProjet projet={projet} onChange={reload} />}
       {projet?.depot && <ModeFusion projet={projet} onChange={reload} />}
       {projet && <Tickets projet={projet} onChange={reload} />}
       {projet && <Depot projet={projet} onChange={reload} />}
@@ -86,6 +87,26 @@ function VerificationProjet({ projet, onChange }: { projet: DevProjetDetail; onC
       <p className="muted small">
         Toujours de la même façon : l’entrée fermée, <code>CI=true</code>, 10 minutes au plus. Le résultat va sur le ticket et dans la pull request ;
         ratée, pas de fusion automatique. Vide : aucune vérification (Claude Code vérifie seul, comme il peut).
+      </p>
+      <ErrorBox message={erreur} />
+    </section>
+  );
+}
+
+// ---- L'advisor : Claude Code consulte Fable, un modèle plus fort, quand il le juge utile
+
+function AdvisorProjet({ projet, onChange }: { projet: DevProjetDetail; onChange: () => void }) {
+  const { busy, run, erreur } = useAction();
+  return (
+    <section className="advisor-projet" aria-labelledby="advisor-titre">
+      <label className="switch">
+        <input type="checkbox" checked={projet.advisor} disabled={busy} onChange={(e) => void run(() => projetApi.advisor(projet.id, e.target.checked)).then((ok) => ok && onChange())} />
+        <span className="switch-track" aria-hidden />
+        <span id="advisor-titre">Advisor Fable : Claude Code demande l’avis d’un modèle plus fort</span>
+      </label>
+      <p className="muted small">
+        Claude Code le consulte quand il le juge utile, en général avant de se lancer et avant de conclure ; le journal montre chaque consultation. Chacune relit
+        toute la conversation : elle compte dans la semaine de l’abonnement, et le seuil s’atteint plus vite.
       </p>
       <ErrorBox message={erreur} />
     </section>

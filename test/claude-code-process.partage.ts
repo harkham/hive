@@ -34,6 +34,7 @@ let task = '';
 process.stdin.on('data', (d) => (task += d)).on('end', () => {
   const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
   out({ type: 'system', subtype: 'init', apiKeySource: task.includes('cle-api') ? 'ANTHROPIC_API_KEY' : 'none', model: 'faux', session_id: 's', tools: [] });
+  if (process.argv[process.argv.indexOf('--advisor') + 1] === 'fable') out({ type: 'assistant', message: { content: [{ type: 'server_tool_use', id: 'srv', name: 'advisor', input: {} }] } });
   if (task.includes('seuil')) out({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { seven_day: { utilization: 0.9, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } });
   if (task.includes('travail-puis-attendre')) require('fs').writeFileSync('fait.txt', task);
   if (/attendre|cle-api|seuil/.test(task)) return setInterval(() => {}, 1000);
@@ -93,6 +94,23 @@ export function testsCommuns(): void {
     const run = await (await lancer('normal')).done;
     assert.equal(run.status, 'termine', run.error ?? '');
     assert.match(run.result ?? '', /^Fait\.\n\nBranche hive\/execution-\d+ : 1 commit \(dont le travail en cours, commité par Hive\)\.$/);
+  });
+
+  test('l’advisor du projet : coché, Claude Code reçoit --advisor fable (la consultation au journal) ; décoché, rien', async () => {
+    const { choisirAdvisor } = await import('../src/core/projets.ts');
+    const { db } = await import('../src/core/db.ts');
+    const consultations = (runId: number) =>
+      (db().prepare('SELECT title FROM run_events WHERE run_id = ?').all(runId) as Array<{ title: string }>).filter((e) => e.title.startsWith('Advisor')).map((e) => e.title);
+    choisirAdvisor('projet', true);
+    try {
+      const avec = await (await lancer('normal')).done;
+      assert.equal(avec.status, 'termine', avec.error ?? '');
+      assert.deepEqual(consultations(avec.id), ['Advisor : Fable, consulté quand Claude Code le juge utile', 'Advisor : Claude Code consulte Fable']);
+    } finally {
+      choisirAdvisor('projet', false);
+    }
+    const sans = await (await lancer('normal')).done;
+    assert.deepEqual(consultations(sans.id), []);
   });
 
   test('une clé API à la place de l’abonnement : arrêt tout de suite, le process ne reste pas', async () => {

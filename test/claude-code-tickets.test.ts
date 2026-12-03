@@ -165,6 +165,19 @@ test('le mode de fusion : réglé par projet relié à GitHub, refusé pour un p
   db().prepare("DELETE FROM dev_settings WHERE key = 'projets'").run();
 });
 
+test('l’advisor : coché ou décoché par projet (local ou relié à GitHub), la page du projet le montre', async () => {
+  const page = async () => (await app.inject({ method: 'GET', url: '/api/dev/projets/projet' })).json();
+  assert.equal((await page()).advisor, false, 'décoché par défaut');
+  const coche = await app.inject({ method: 'PUT', url: '/api/dev/projets/projet/advisor', payload: { actif: true } });
+  assert.equal(coche.statusCode, 200, coche.body);
+  assert.deepEqual(coche.json(), { advisor: true });
+  assert.equal((await page()).advisor, true);
+  await app.inject({ method: 'PUT', url: '/api/dev/projets/projet/advisor', payload: { actif: false } });
+  assert.equal((await page()).advisor, false);
+  const inconnu = await app.inject({ method: 'PUT', url: '/api/dev/projets/inconnu/advisor', payload: { actif: true } });
+  assert.equal(inconnu.statusCode, 404);
+});
+
 test('plus aucune activité : une question dans « À valider », sans réponse le ticket est bloqué et le suivant part', async () => {
   const { reglerInactivite } = await import('../harnais/claude-code/harnais.ts');
   const { listQuestions } = await import('../src/core/questions.ts');

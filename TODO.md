@@ -30,6 +30,9 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
       - **La vérification du projet** (lancée par Hive) : testée en local et par le lanceur (entrée fermée, CI=true,
         délai, espace remis au propre), pas encore sur un vrai projet du serveur (parcoursIA : `pnpm typecheck && pnpm
         check:all`).
+      - **L'advisor Fable** (case du projet) : `--advisor fable` testé avec un faux Claude Code (en local et par le
+        lanceur), et en vrai en local avec l'abonnement (Fable consulté, sans consentement ni crédits demandés). Pas
+        encore sur un vrai ticket du serveur, où chaque lancement part d'un HOME neuf.
 
 - [ ] **Aucun vrai appel à Claude pour l'instant** (pas de clé API sur le Mac au moment de l'écriture). Saisir la clé
       dans Réglages (le refus d'une fausse clé par l'API est vérifié), lancer `npm run agent -- carnet "Que sais-tu de moi ?"` et vérifier que l'API accepte les paramètres du harnais

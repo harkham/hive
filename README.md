@@ -327,6 +327,11 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
   request attend ta décision. Claude Code n'a alors pas à la lancer en entier : il installe ce qu'il faut et lance des
   commandes ciblées.
 
+  **L'advisor Fable** : une case sur la page du projet (décochée par défaut). Cochée, Hive lance Claude Code avec
+  `--advisor fable` : il demande l'avis de Fable, un modèle plus fort, quand il le juge utile (en général avant de se
+  lancer et avant de conclure). Le journal montre chaque consultation ; l'avis lui-même arrive chiffré. Chaque
+  consultation relit toute la conversation, sans cache : elle compte dans la semaine de l'abonnement.
+
   **Personne au clavier** : les commandes de Claude Code tournent avec `CI=true` (npm, pnpm et les outils de test ne
   posent alors plus de question), 3 minutes par défaut et 10 au plus ; il a pour consigne de ne lancer aucune commande
   interactive (entrée fermée par `< /dev/null`). S'il ne fait plus rien depuis 10 minutes (une commande qui attend une saisie, une attente sans fin),
