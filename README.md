@@ -298,6 +298,24 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
   HOME neuf, effacé ensuite : ni le dépôt ni une exécution précédente ne peuvent lui ajouter des hooks ou des
   permissions, ou envoyer le token ailleurs. Le token et le secret du pont sont masqués dans le journal, le résultat et
   la pull request.
+- **Un tableau de tickets par projet** (page du projet, depuis Développement) : cinq colonnes, À faire, En cours,
+  Bloqué, À valider et Fini. Tu écris les tickets (un titre, ce que Claude Code doit savoir) et tu les ordonnes ;
+  « Traiter… » lance le premier, les N premiers, ceux que tu coches, ou tous. La tâche s'écrit en clair (« Traiter
+  les tickets : tous », « Traiter les tickets : 3 premiers », « Traiter le ticket n°12 ») : un horaire ou une étape
+  de scénario peut donner la même, et c'est la tâche par défaut d'un projet. Chaque ticket a sa branche
+  (`hive/ticket-<n>-r<exécution>`) et son passage de Claude Code, puis Hive le range d'après ce qu'il observe :
+  - des commits : la branche est publiée, avec sa pull request, et le ticket passe **À valider** (puis **Fini**
+    quand la pull request est fusionnée) ;
+  - une question (outil `ticket_question`) : **Bloqué**, la question sur le ticket ; ta réponse s'y ajoute et le
+    ticket repart en tête de **À faire** ;
+  - rien à changer, avec un bilan (outil `ticket_termine`) : **Fini** ; ni commit ni bilan : **Bloqué** ;
+  - une erreur : **Bloqué**, avec ce qui s'est passé, et le traitement s'arrête (un échec ne revient jamais seul à
+    faire : un horaire le retenterait chaque soir) ; « Arrêter » ou le seuil de l'abonnement : remis **À faire**.
+
+  Une notification à la fin (« 2 à valider, 1 bloqué »). Chaque ticket part de la branche principale : traités ensemble,
+  ils donnent des pull requests indépendantes, qui peuvent se contredire. La page du projet montre aussi son dépôt :
+  les branches de Hive (publiées ou non, avec « Publier » pour une publication ratée, et l'état de leur pull
+  request), les derniers commits et les modifications non commitées (`src/core/tickets.ts`).
 - **Une branche par tâche** : chaque exécution part de la branche principale à jour, travaille sur
   `hive/execution-<n>` et commite. À la fin, Hive commite ce qui ne l'a pas été, pousse la branche et ouvre une pull
   request : c'est là que tu relis et décides. Rien n'est jamais fait sur la branche principale, et Hive pousse vers

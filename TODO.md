@@ -22,6 +22,10 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
         refusée depuis le pod, pont introuvable d'Internet). Vérifié en vrai dans un pod imité par Docker (tâche, pont,
         attente de 6 minutes), pas encore sur nipoji : la première tâche attend le token dans la page du serveur.
       - **L'interface** vue sur captures seulement (clair, sombre, 400 px), avec des données d'exemple.
+      - **Les tickets** (branche `tickets`) : vérifiés avec un faux Claude Code qui appelle leurs outils par le vrai
+        pont (à valider, bloqué, fini, choix, arrêt, seuil) et par une vraie exécution minuscule en local (ticket
+        traité, rangé « À valider » par Claude Code lui-même). Pas encore : sur le serveur, la pull request d'un ticket
+        sur un vrai dépôt, et le passage « Fini » quand elle est fusionnée.
 
 - [ ] **Aucun vrai appel à Claude pour l'instant** (pas de clé API sur le Mac au moment de l'écriture). Saisir la clé
       dans Réglages (le refus d'une fausse clé par l'API est vérifié), lancer `npm run agent -- carnet "Que sais-tu de moi ?"` et vérifier que l'API accepte les paramètres du harnais
