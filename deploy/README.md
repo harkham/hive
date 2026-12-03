@@ -108,8 +108,9 @@ deploy/deploy.sh
 ## Sur nipoji
 
 La configuration de https://hive.fabienjegu.fr est dans le dépôt privé du lobby (`k8s/hive/`, sur nipoji et sur
-GitHub) : l'espace de noms `site`, le login du lobby devant Hive, les en-têtes de sécurité, la redirection HTTP et l'accès
-à Actual Budget pour l'agent Dépenses.
+GitHub) : l'espace de noms `site`, le passage par le lobby (Hive y est toujours ouvert, il a sa propre connexion ; le
+lobby retire seulement son cookie de session), les en-têtes de sécurité, la redirection HTTP, l'accès à Actual Budget
+pour l'agent Dépenses et le SSH vers nipoji lui-même (paquet Serveurs).
 
 ```bash
 ssh nipoji 'KUBECONFIG=~/.kube/config kubectl -n site logs deploy/hive --tail=50'      # journaux
