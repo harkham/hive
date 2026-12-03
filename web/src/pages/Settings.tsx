@@ -1,7 +1,7 @@
 // Réglages : la clé de l'API Claude (rangée dans le coffre, jamais réaffichée), l'app et les notifications sur ce téléphone,
-// et la voix de la conversation vocale. Une ligne par réglage, qu'on déplie pour le changer.
+// la personnalité de Hive et la voix de la conversation vocale. Une ligne par réglage, qu'on déplie pour le changer.
 import { useEffect, useState } from 'react';
-import { api, backupApi, pushApi, settingsApi, type PushTopic } from '../api';
+import { api, backupApi, chatApi, pushApi, settingsApi, type Personality, type PushTopic } from '../api';
 import { ago, dateTime, ErrorBox, Icon, PALETTES, SettingRow, useData, usePalette, useTheme, type Palette, type RowState } from '../lib';
 import { currentSubscription, deviceIdOf, deviceLabel, pushSupported, subscribe, useInstall } from '../push';
 import { useFrenchVoices, usePiperVoices, useVoicePrefs, VoiceFields, voiceSummary } from '../voice';
@@ -39,7 +39,7 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
       <header className="page-head hex-field">
         <div>
           <h1>Réglages</h1>
-          <p className="lead">La clé de l’API Claude, l’app sur ton téléphone, ses notifications, la voix et ta connexion.</p>
+          <p className="lead">La clé de l’API Claude, l’app sur ton téléphone, ses notifications, la personnalité de Hive, sa voix et ta connexion.</p>
         </div>
       </header>
 
@@ -86,6 +86,7 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
           </SettingRow>
           <BackupRow />
           <PhoneRows />
+          <PersonalityRow />
           <VoiceRow />
           <ThemeRow />
           <PaletteRow />
@@ -233,6 +234,115 @@ function BackupRow() {
         le serveur, sans elle la sauvegarde est illisible. Pour restaurer : README, « La sauvegarde ».
       </p>
       {message && (message.ok ? <p className="success-box">{message.text}</p> : <ErrorBox message={message.text} />)}
+    </SettingRow>
+  );
+}
+
+/** Des styles tout faits : un clic remplit le texte, que tu peux ensuite retoucher. */
+const STYLES: Array<{ nom: string } & Personality> = [
+  {
+    nom: 'Direct',
+    ecrit: 'Va droit au but : la réponse d’abord, puis seulement le détail utile. Pas de formule de politesse ni de conclusion.',
+    oral: 'Une phrase, la réponse d’abord, sans rien autour.',
+  },
+  {
+    nom: 'Chaleureux',
+    ecrit: 'Chaleureux et encourageant, avec une touche personnelle quand elle vient naturellement, sans en faire trop.',
+    oral: 'Le ton d’un ami qui répond avec le sourire, en une ou deux phrases.',
+  },
+  {
+    nom: 'Pince-sans-rire',
+    ecrit: 'Une pointe d’humour pince-sans-rire quand le sujet s’y prête, jamais au détriment de la réponse.',
+    oral: 'Une réponse courte, avec une pointe d’humour pince-sans-rire quand le sujet s’y prête.',
+  },
+  {
+    nom: 'Majordome',
+    ecrit: 'Le ton d’un majordome stylé : poli, posé, un brin cérémonieux. Vouvoie-moi.',
+    oral: 'Comme un majordome stylé : poli et posé, en une phrase. Vouvoie-moi.',
+  },
+];
+const PERSONALITY_FIELDS = [
+  { key: 'ecrit', label: 'À l’écrit, dans le chat', placeholder: 'Vide : le ton de son rôle (direct, concis, au tutoiement).' },
+  { key: 'oral', label: 'À l’oral, en conversation vocale', placeholder: 'Vide : une phrase, la réponse d’abord.' },
+] as const;
+
+/** Le nom du style tout fait que le texte reprend tel quel, « personnalisée » s'il a été écrit ou retouché. */
+function personalityLabel(text: string, key: keyof Personality): string {
+  if (!text) return 'par défaut';
+  return STYLES.find((style) => style[key] === text)?.nom ?? 'personnalisée';
+}
+
+/** La personnalité de Hive, à l'écrit et à l'oral : gardée sur le serveur, elle vaut pour tous les appareils. */
+function PersonalityRow() {
+  const { data, reload } = useData(chatApi.personality, []);
+  const [draft, setDraft] = useState<Personality>();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>();
+  if (!data) return null;
+  const current = draft ?? data;
+  const changed = current.ecrit.trim() !== data.ecrit || current.oral.trim() !== data.oral;
+  const edit = (patch: Partial<Personality>) => {
+    setDraft({ ...current, ...patch });
+    setMessage(undefined);
+  };
+
+  async function save() {
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      await chatApi.savePersonality(current);
+      await reload();
+      setDraft(undefined);
+      setMessage({ ok: true, text: 'Enregistrée : elle vaut dès ton prochain message.' });
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
+    setBusy(false);
+  }
+
+  return (
+    <SettingRow
+      id="reglage-personnalite"
+      state="neutre"
+      name="Personnalité de Hive"
+      info={`À l’écrit : ${personalityLabel(data.ecrit, 'ecrit')}, à l’oral : ${personalityLabel(data.oral, 'oral')}`}
+    >
+      {PERSONALITY_FIELDS.map(({ key, label, placeholder }) => (
+        <div className="personnalite-champ" key={key}>
+          <label className="field">
+            <span>{label}</span>
+            <textarea rows={3} maxLength={2000} placeholder={placeholder} value={current[key]} onChange={(e) => edit({ [key]: e.target.value })} />
+          </label>
+          <div className="row personnalite-styles" role="group" aria-label={`Styles tout faits, ${label.toLowerCase()}`}>
+            {STYLES.map((style) => (
+              <button
+                key={style.nom}
+                type="button"
+                className="small-button"
+                aria-pressed={current[key] === style[key]}
+                onClick={() => edit({ [key]: style[key] })}
+              >
+                {style.nom}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <p className="muted small">
+        Comment Hive te parle, en plus de son rôle (page de l’agent Hive). Un style remplit le texte : retouche-le à ton goût. À l’oral, ta
+        personnalité passe avant la consigne « une phrase ».
+      </p>
+      {message && (message.ok ? <p className="success-box">{message.text}</p> : <ErrorBox message={message.text} />)}
+      <div className="row">
+        <button className="primary" disabled={!changed || busy} onClick={save}>
+          {busy ? 'Enregistrement…' : 'Enregistrer'}
+        </button>
+        {changed && (
+          <button className="ghost" disabled={busy} onClick={() => setDraft(undefined)}>
+            Annuler
+          </button>
+        )}
+      </div>
     </SettingRow>
   );
 }

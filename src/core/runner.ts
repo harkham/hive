@@ -19,7 +19,7 @@ import { stateFor } from './state.ts';
 import { accessChoices, executeToolCalls, stringify, toToolDefinition } from './tools.ts';
 import { checkFileName, MAX_RUN_FILE_BYTES, purgeIfSettled, saveRunFile } from './run-files.ts';
 import { resolveAgentTools } from './toolsources.ts';
-import type { AgentContext, AnyTool, Attachment, BetaMessage, ClaudeParams, MailLock, ToolAccess, ToolContext, Trigger } from './types.ts';
+import type { AgentContext, AnyTool, Attachment, BetaMessage, ClaudeParams, Effort, MailLock, ToolAccess, ToolContext, Trigger } from './types.ts';
 
 /** L'appel réel à l'API. Remplaçable (les tests passent une fausse fonction pour ne rien dépenser). */
 export type ClaudeCall = (params: ClaudeParams, signal: AbortSignal) => Promise<BetaMessage>;
@@ -66,6 +66,8 @@ export interface StartOptions {
   accessOverrides?: Partial<Record<string, ToolAccess>>;
   /** Ce que l'envoi de mails accepte pour ce lancement (formulaire de Courrier). */
   mailLock?: MailLock;
+  /** L'effort pour ce lancement seulement, à la place de celui de l'agent (la conversation vocale : répondre vite). */
+  effort?: Effort;
 }
 
 /** Au-delà, un agent ne peut plus confier de tâche : évite qu'ils se renvoient la balle sans fin. */
@@ -96,7 +98,7 @@ function failTool(onFail: (reason: string) => void): AnyTool {
 
 export function startRun(agentId: string, options: StartOptions): { runId: number; done: Promise<Run> } {
   const agent = getReadyAgent(agentId);
-  const settings = getSettings(agent);
+  const settings = { ...getSettings(agent), ...(options.effort ? { effort: options.effort } : {}) };
   // Outils du harnais + outils ajoutés depuis l'interface, figés pour toute l'exécution.
   // Un outil ajouté par le scénario passe devant un outil de l'agent du même nom (il n'y en a qu'un par nom pour l'API).
   // Une tâche que l'agent déclare non faite (outil tache_non_faite) : la raison, pour finir en erreur.

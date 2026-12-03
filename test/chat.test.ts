@@ -426,14 +426,14 @@ test('route « Discuter » : une exécution inconnue ou sans rapport est refusé
   assert.equal(listConversations().length, before);
 });
 
-test('conversation vocale : le message gardé reste ce qui a été dit, la requête porte la consigne de réponse parlée', async () => {
+test('conversation vocale : le message gardé reste ce qui a été dit, la requête porte la consigne de réponse parlée et un effort faible', async () => {
   const { default: Fastify } = await import('fastify');
   const { registerChatApi, VOICE_NOTE } = await import('../src/api-chat.ts');
   const { getRun } = await import('../src/core/runs.ts');
   const app = Fastify();
   await registerChatApi(app);
   setSecret(API_KEY_SECRET, 'sk-ant-test-voix'); // une autre clé : un client neuf, qui prend le fetch simulé ci-dessous
-  const sent: Array<{ messages: Array<{ content: unknown }> }> = [];
+  const sent: Array<{ messages: Array<{ content: unknown }>; output_config: { effort: string } }> = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -460,14 +460,80 @@ test('conversation vocale : le message gardé reste ce qui a été dit, la requ�
     assert.equal(getRun(runId)!.status, 'termine');
     assert.equal(getRun(runId)!.task, 'Quel temps fait-il ?');
     assert.equal(sent[0]!.messages.at(-1)!.content, `Quel temps fait-il ?\n\n${VOICE_NOTE}`);
+    assert.equal(sent[0]!.output_config.effort, 'low');
 
-    // Un message tapé ensuite, dans la même conversation : sans la consigne.
+    // Un message tapé ensuite, dans la même conversation : sans la consigne, avec l'effort réglé pour l'agent.
     const next = await app.inject({ method: 'POST', url: `/api/conversations/${id}/messages`, payload: { message: 'Et demain ?' } });
     const nextRun = (next.json() as { runId: number }).runId;
     for (let i = 0; i < 50 && getRun(nextRun)!.status === 'en_cours'; i++) await new Promise((r) => setTimeout(r, 20));
     assert.equal(sent[1]!.messages.at(-1)!.content, 'Et demain ?');
+    assert.equal(sent[1]!.output_config.effort, 'medium');
   } finally {
     globalThis.fetch = realFetch;
+  }
+});
+
+test('personnalité de Hive : l’écrite dans le prompt système, l’orale avec la consigne vocale, gardées par les Réglages', async () => {
+  const { default: Fastify } = await import('fastify');
+  const { registerChatApi, VOICE_NOTE } = await import('../src/api-chat.ts');
+  const { getRun } = await import('../src/core/runs.ts');
+  const app = Fastify();
+  await registerChatApi(app);
+  setSecret(API_KEY_SECRET, 'sk-ant-test-personnalite');
+  const sent: Array<{ system: Array<{ text: string }>; messages: Array<{ content: unknown }> }> = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.pathname !== '/v1/messages') throw new Error(`Appel inattendu : ${url}`);
+    sent.push(JSON.parse(String(init?.body)));
+    return Response.json({
+      id: 'msg_personnalite',
+      type: 'message',
+      role: 'assistant',
+      model: 'claude-opus-5-5',
+      content: [{ type: 'text', text: 'D’accord.' }],
+      stop_reason: 'end_turn',
+      stop_sequence: null,
+      usage: { input_tokens: 5, output_tokens: 3 },
+    });
+  }) as typeof fetch;
+  const ask = async (message: string, voice: boolean) => {
+    const res = await app.inject({ method: 'POST', url: '/api/conversations', payload: { message, voice } });
+    const { runId } = res.json() as { runId: number };
+    for (let i = 0; i < 50 && getRun(runId)!.status === 'en_cours'; i++) await new Promise((r) => setTimeout(r, 20));
+    return sent.at(-1)!;
+  };
+  try {
+    // Rien de réglé : ni section dans le prompt, ni ajout à la consigne.
+    assert.deepEqual((await app.inject({ method: 'GET', url: '/api/chat/personnalite' })).json(), { ecrit: '', oral: '' });
+    let request = await ask('Bonjour', true);
+    assert.doesNotMatch(request.system[0]!.text, /Ta personnalité/);
+    assert.equal(request.messages.at(-1)!.content, `Bonjour\n\n${VOICE_NOTE}`);
+
+    const saved = await app.inject({
+      method: 'PUT',
+      url: '/api/chat/personnalite',
+      payload: { ecrit: '  Pince-sans-rire, jamais au détriment de la réponse.  ', oral: 'Comme un majordome, en une phrase.' },
+    });
+    assert.deepEqual(saved.json(), { ecrit: 'Pince-sans-rire, jamais au détriment de la réponse.', oral: 'Comme un majordome, en une phrase.' });
+
+    request = await ask('Quel jour sommes-nous ?', false);
+    assert.match(request.system[0]!.text, /## Ta personnalité à l'écrit\nPince-sans-rire, jamais au détriment de la réponse\.\n\(.*En conversation vocale, suis plutôt la consigne jointe au message\.\)/);
+    assert.equal(request.messages.at(-1)!.content, 'Quel jour sommes-nous ?');
+
+    request = await ask('Et demain ?', true);
+    assert.equal(
+      request.messages.at(-1)!.content,
+      `Et demain ?\n\n${VOICE_NOTE}\n(Ta personnalité à l’oral, qui passe avant ces consignes si elle les contredit : Comme un majordome, en une phrase.)`,
+    );
+
+    // Trop long : refusé, rien ne change.
+    const refused = await app.inject({ method: 'PUT', url: '/api/chat/personnalite', payload: { ecrit: 'x'.repeat(2001) } });
+    assert.notEqual(refused.statusCode, 200);
+    assert.equal(((await app.inject({ method: 'GET', url: '/api/chat/personnalite' })).json() as { oral: string }).oral, 'Comme un majordome, en une phrase.');
+  } finally {
+    globalThis.fetch = realFetch;
+    await app.inject({ method: 'PUT', url: '/api/chat/personnalite', payload: {} });
   }
 });
 

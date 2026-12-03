@@ -1,7 +1,7 @@
 // La voix dans le chat : la dictée du navigateur, et la conversation vocale (tu parles, Hive répond à voix haute, puis
 // t'écoute de nouveau). Tout passe par le navigateur (Web Speech API) : gratuit, sans service de plus. Chrome envoie le
 // son à son service de reconnaissance (Google) ; la voix qui lit est celle du système.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { ChatMessage } from './api';
 import { toSpeech, sentences } from './voice-text';
 
@@ -248,6 +248,8 @@ export interface VoiceConversation {
   state: VoiceState | null;
   /** Ce qui a été entendu (pendant l'écoute, puis la question envoyée). */
   heard: string;
+  /** Ce que Hive a répondu (le texte lu à voix haute), affiché en sous-titre jusqu'à la question suivante. */
+  said: string;
   /** L'exécution qui répond à la dernière question. */
   pending: number | null;
   error?: string;
@@ -265,6 +267,7 @@ export interface VoiceConversation {
 export function useVoiceConversation({ send, messages }: { send: (text: string) => Promise<number>; messages: ChatMessage[] | undefined }): VoiceConversation {
   const [state, setState] = useState<VoiceState | null>(null);
   const [heard, setHeard] = useState('');
+  const [said, setSaid] = useState('');
   const [pending, setPending] = useState<number | null>(null);
   const [error, setError] = useState<string>();
   const active = useRef(false);
@@ -287,6 +290,7 @@ export function useVoiceConversation({ send, messages }: { send: (text: string) 
     setState(null);
     setPending(null);
     setHeard('');
+    setSaid('');
     setError(message);
   }
 
@@ -334,6 +338,7 @@ export function useVoiceConversation({ send, messages }: { send: (text: string) 
   }
 
   async function ask(text: string) {
+    setSaid('');
     setState('attente');
     try {
       const runId = await latest.current.send(text);
@@ -343,6 +348,7 @@ export function useVoiceConversation({ send, messages }: { send: (text: string) 
       checkReply(); // la réponse a pu arriver pendant l'envoi
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      setSaid('Je n’ai pas pu envoyer ta question.');
       await speak('Je n’ai pas pu envoyer ta question.');
       listen();
     }
@@ -362,6 +368,7 @@ export function useVoiceConversation({ send, messages }: { send: (text: string) 
         : message.status === 'annule'
           ? 'La réponse a été arrêtée.'
           : 'Je n’ai pas pu répondre. Le détail est dans le chat.';
+    setSaid(text);
     void speak(text).then(listen);
   }
 
@@ -393,6 +400,7 @@ export function useVoiceConversation({ send, messages }: { send: (text: string) 
   return {
     state,
     heard,
+    said,
     pending,
     error,
     start,
@@ -407,29 +415,76 @@ const LABEL: Record<VoiceState, string> = {
   parle: 'Hive parle…',
 };
 
-/** À la place de la zone de saisie pendant une conversation vocale. */
-export function VoicePanel({ voice, activity }: { voice: VoiceConversation; activity: string[] }) {
-  if (!voice.state) return null;
-  const speaking = voice.state === 'parle';
+// ---- Le calque de la conversation vocale : par-dessus tout, la trame d'alvéoles en fond, et au centre l'alvéole de
+// Hive (pointe en haut, comme le logo) entourée de six autres. Le miel quand c'est à toi (il écoute), le pervenche
+// quand c'est Hive (il parle), comme dans le reste de l'interface.
+
+/** Les sommets d'une alvéole de centre (cx, cy) et de rayon r : pointe en haut, ou à plat (start 0, comme la trame). */
+const hexPoints = (cx: number, cy: number, r: number, start = -90) =>
+  Array.from({ length: 6 }, (_, i) => {
+    const a = ((60 * i + start) * Math.PI) / 180;
+    return `${(cx + r * Math.cos(a)).toFixed(2)},${(cy + r * Math.sin(a)).toFixed(2)}`;
+  }).join(' ');
+const CELL = 30;
+/** D'un centre à l'autre : deux apothèmes (√3 × 30) et le joint. */
+const STEP = 56;
+/** Les six voisines, dans le sens des aiguilles d'une montre en partant de la droite. */
+const NEIGHBOURS = Array.from({ length: 6 }, (_, i) => hexPoints(STEP * Math.cos((i * Math.PI) / 3), STEP * Math.sin((i * Math.PI) / 3), CELL));
+/** Les ondes, à plat : à ce rayon, elles partent du bord de la grappe sans traverser ses alvéoles. */
+const WAVE = hexPoints(0, 0, 96, 0);
+
+/** Par-dessus le chat pendant une conversation vocale. Échap ou « Terminer » l'arrête ; le chat garde tout l'échange. */
+export function VoiceStage({ voice, activity }: { voice: VoiceConversation; activity: string[] }) {
+  const end = useRef<HTMLButtonElement>(null);
+  const { state, heard, said } = voice;
+  useEffect(() => {
+    end.current?.focus();
+    const escape = (e: KeyboardEvent) => e.key === 'Escape' && voice.stop();
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, []);
+  if (!state) return null;
+  const speaking = state === 'parle';
+  // Chaque mot entendu allume l'alvéole suivante : la clé change, l'éclat repart (la dictée n'a pas le niveau du micro).
+  const words = state === 'ecoute' && heard ? heard.split(/\s+/).length : 0;
   return (
-    <div className={`voice-panel ${voice.state}`} role="region" aria-label="Conversation vocale">
+    <div className={`voice-stage ${state}`} role="dialog" aria-modal="true" aria-label="Conversation vocale">
       <button
         type="button"
-        className="voice-orb"
+        className="voice-comb"
         onClick={speaking ? voice.interrupt : undefined}
-        aria-label={speaking ? 'Interrompre Hive' : LABEL[voice.state]}
+        aria-label={speaking ? 'Interrompre Hive' : LABEL[state]}
         tabIndex={speaking ? 0 : -1}
       >
-        <span aria-hidden />
+        <svg viewBox="-130 -130 260 260" aria-hidden>
+          {[0, 1, 2].map((i) => (
+            <polygon key={i} className="voice-wave" points={WAVE} style={{ animationDelay: `${i * 0.7}s` }} />
+          ))}
+          {NEIGHBOURS.map((points, i) => {
+            const last = words - 1 - ((((words - 1 - i) % 6) + 6) % 6);
+            return (
+              <polygon
+                key={`${i}-${last}`}
+                className={`voice-cell${last >= 0 ? ' lit' : ''}`}
+                points={points}
+                style={{ '--i': i } as CSSProperties}
+              />
+            );
+          })}
+          <polygon className="voice-core-ring" points={hexPoints(0, 0, CELL)} />
+          <polygon className="voice-core" points={hexPoints(0, 0, 15)} />
+        </svg>
       </button>
-      <div className="voice-text" aria-live="polite">
-        <p className="voice-state">{LABEL[voice.state]}</p>
-        {voice.heard && <p className="voice-heard">« {voice.heard} »</p>}
-        {voice.state === 'attente' && activity.length > 0 && <p className="voice-activity">{activity.at(-1)}</p>}
+      <div className="voice-captions" aria-live="polite">
+        <p className="voice-state">{LABEL[state]}</p>
+        {state === 'ecoute' && (heard ? <p className="voice-line">{heard}</p> : said && <p className="voice-line past">{said}</p>)}
+        {state === 'attente' && heard && <p className="voice-line past">« {heard} »</p>}
+        {state === 'attente' && activity.length > 0 && <p className="voice-activity">{activity.at(-1)}</p>}
+        {speaking && said && <p className="voice-line hive">{said}</p>}
       </div>
       <div className="voice-actions">
         {speaking && <button onClick={voice.interrupt}>Interrompre</button>}
-        <button className="danger" onClick={() => voice.stop()}>
+        <button ref={end} className="danger" onClick={() => voice.stop()}>
           Terminer
         </button>
       </div>

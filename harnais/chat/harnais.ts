@@ -43,11 +43,17 @@ export default defineHarness({
   },
 
   async run(ctx) {
-    // Le prompt système, mis en cache comme dans le modèle de harnais : rôle + date + carnet.
+    // Le prompt système, mis en cache comme dans le modèle de harnais : rôle + personnalité + date + carnet. La
+    // personnalité à l'écrit se règle dans Réglages (rangée dans l'état de l'agent) ; celle à l'oral arrive avec la
+    // consigne vocale, sur le message.
+    const ecrit = ctx.state.get<{ ecrit?: string }>('personnalite')?.ecrit?.trim();
+    const personnalite = ecrit
+      ? `\n\n## Ta personnalité à l'écrit\n${ecrit}\n(Elle passe avant le ton décrit plus haut. En conversation vocale, suis plutôt la consigne jointe au message.)`
+      : '';
     const system: BetaTextBlockParam[] = [
       {
         type: 'text',
-        text: `${ctx.instructions()}\n\nAujourd'hui : ${new Date().toLocaleDateString('fr-FR', { dateStyle: 'full' })}.\n\n${ctx.notes.forPrompt()}`,
+        text: `${ctx.instructions()}${personnalite}\n\nAujourd'hui : ${new Date().toLocaleDateString('fr-FR', { dateStyle: 'full' })}.\n\n${ctx.notes.forPrompt()}`,
         cache_control: { type: 'ephemeral' },
       },
     ];

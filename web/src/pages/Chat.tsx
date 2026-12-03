@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, chatApi, type ChatMessage, type ConversationAbout, type ConversationDetail, type Overview } from '../api';
 import { Markdown } from '../markdown';
 import { ago, base64Of, duration, ErrorBox, FileChips, go, HexGlyph, Icon, Logo, NotificationBell, useData, usd } from '../lib';
-import { DICTATION_ERRORS, SpeechRecognitionApi, useVoiceConversation, VoicePanel, voiceSupported, type Dictation } from '../voice';
+import { DICTATION_ERRORS, SpeechRecognitionApi, useVoiceConversation, VoiceStage, voiceSupported, type Dictation } from '../voice';
 
 export function ChatPage({ id, aboutRunId, overview }: { id?: number; aboutRunId?: number; overview?: Overview }) {
   const { data: conversations, reload: reloadList } = useData(chatApi.conversations, [id]);
@@ -153,7 +153,7 @@ export function ChatPage({ id, aboutRunId, overview }: { id?: number; aboutRunId
           </a>
         )}
         {voice.state ? (
-          <VoicePanel voice={voice} activity={detail?.messages.find((m) => m.runId === voice.pending)?.activity ?? []} />
+          <VoiceStage voice={voice} activity={detail?.messages.find((m) => m.runId === voice.pending)?.activity ?? []} />
         ) : (
           <>
             <ErrorBox message={voice.error} />

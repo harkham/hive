@@ -612,7 +612,14 @@ export const chatApi = {
   send: (id: number, message: string, files: ChatFile[] = [], voice = false) =>
     request<{ runId: number }>('POST', `/api/conversations/${id}/messages`, { message, files, voice }),
   remove: (id: number) => request<{ ok: boolean }>('DELETE', `/api/conversations/${id}`),
+  // La personnalité de Hive (Réglages) : vide, c'est le ton de son rôle.
+  personality: () => request<Personality>('GET', '/api/chat/personnalite'),
+  savePersonality: (personality: Personality) => request<Personality>('PUT', '/api/chat/personnalite', personality),
 };
+export interface Personality {
+  ecrit: string;
+  oral: string;
+}
 
 // ---- Dépenses Claude du mois, par agent
 export interface CostsView {

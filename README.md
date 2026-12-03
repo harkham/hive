@@ -511,11 +511,22 @@ son harnais est lisible et modifiable, son rôle se modifie sur sa page.
 - **À la voix** : le bouton micro dicte ton message (dans Chrome, sur ordinateur comme sur Android). Le texte s'ajoute
   à ce que tu as écrit, et rien ne part sans que tu appuies sur Envoyer. Chrome envoie le son à son service de
   reconnaissance (Google) ; le bouton n'apparaît pas dans les navigateurs qui n'ont pas la dictée (Firefox).
-- **En conversation vocale** (bouton à côté du micro) : tu parles, ta phrase part toute seule à la pause, Hive répond
-  en quelques phrases parlées (consigne ajoutée à ton message, `VOICE_NOTE` dans `src/api-chat.ts`), sa réponse est
-  lue à voix haute, puis il t'écoute de nouveau. Contrairement à la dictée, rien n'attend « Envoyer » : ce qui a été
-  entendu s'affiche tout de suite, et part tel quel. Un toucher sur l'alvéole coupe la lecture ; trois silences de
-  suite, « Terminer » ou l'app en arrière-plan arrêtent tout. Gratuit, mais aussi lent qu'une réponse écrite de Hive.
+- **En conversation vocale** (bouton à côté du micro) : un calque plein écran s'ouvre par-dessus le chat, avec la
+  trame d'alvéoles et l'alvéole de Hive au centre. Tu parles : ses voisines s'allument mot après mot, en miel, et ta
+  phrase s'affiche puis part toute seule à la pause (rien n'attend « Envoyer »). Il réfléchit : les alvéoles se
+  remplissent l'une après l'autre. Il parle : des ondes partent de la grappe, en pervenche, et sa réponse s'affiche en
+  sous-titre pendant qu'elle est lue, puis il t'écoute de nouveau. La réponse est courte, comme à l'oral : une phrase
+  si possible, la réponse d'abord (« Tu as dépensé 47 euros en courses depuis lundi. »), sans détail si tu ne le
+  demandes pas. C'est la consigne ajoutée à ton message (`VOICE_NOTE` dans `src/api-chat.ts`) ; s'il confie la
+  question à un agent, il ne lui demande que ce qu'il faut pour répondre. Pour répondre plus vite, Hive réfléchit en
+  effort faible à l'oral (l'écrit garde l'effort réglé pour l'agent). Le chat garde tout l'échange. Un toucher sur
+  l'alvéole coupe la lecture ; trois silences de suite, « Terminer », Échap ou l'app en arrière-plan arrêtent tout.
+- **La personnalité de Hive** (Réglages, « Personnalité de Hive ») : deux textes libres, à l'écrit et à l'oral. Des
+  styles tout faits (Direct, Chaleureux, Pince-sans-rire, Majordome) remplissent le texte en un clic, et tu peux le
+  retoucher. Vide, c'est le ton de son rôle. La personnalité écrite s'ajoute à son rôle dans le prompt système (en
+  vocal, Hive suit plutôt la consigne jointe au message), et la personnalité orale s'ajoute à cette consigne, où
+  elle a le dernier mot. Elles sont gardées sur le serveur (dans l'état
+  de l'agent Hive, `personnalite`) et valent pour tous les appareils.
 - **La voix qui lit** : par défaut **Piper**, une voix neuronale qui tourne sur ton serveur (`deploy/piper`, voix
   françaises Siwis et Tom) : Hive lui relaie chaque phrase (`src/api-voice.ts`, `PIPER_URL`) et le navigateur joue le
   son, la phrase suivante se préparant pendant la lecture. Rien ne part ailleurs. Sans Piper (en local, ou s'il ne

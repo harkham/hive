@@ -17,6 +17,7 @@ import { markConversationViewed } from './core/notifications.ts';
 import { getAgent } from './core/registry.ts';
 import { startRun } from './core/runner.ts';
 import { childRuns, conversationRuns, getRun, type Run } from './core/runs.ts';
+import { stateFor } from './core/state.ts';
 import type { Attachment } from './core/types.ts';
 
 /** L'agent qui répond dans le chat. */
@@ -35,10 +36,31 @@ const Message = z.object({
 });
 /**
  * Ajouté au message que reçoit Hive en conversation vocale, sans changer le message gardé (affiché dans le chat) :
- * sa réponse sera lue par la voix du navigateur.
+ * sa réponse sera lue à voix haute. Sur le message plutôt que dans le prompt système : passer de l'écrit à l'oral ne
+ * change pas le début de la requête (cache, réflexions gardées). L'effort ne raccourcit pas la réponse : la longueur
+ * se demande ici.
  */
 export const VOICE_NOTE =
-  '(Conversation vocale : ce message a été dicté, et ta réponse sera lue à voix haute. Réponds en deux à cinq phrases parlées et naturelles, sans Markdown, sans liste, sans tableau, sans emoji ni adresse web. Si tu as cherché sur le web, dis d’où vient l’info en quelques mots.)';
+  '(Conversation vocale : ce message a été dicté, et ta réponse sera lue à voix haute. Réponds comme on répond à l’oral : une phrase si possible, trois au plus. La réponse d’abord (le chiffre, le oui ou le non, le nom), sans introduction, sans reprendre la question, sans détailler ni expliquer si on ne te le demande pas. Par exemple : « Tu as dépensé 47 euros en courses depuis lundi. » Si tu confies une tâche à un agent, demande-lui seulement ce qu’il faut pour répondre, pas un rapport, et ne dis pas d’où vient la réponse. S’il reste une action à valider, dis-le en quelques mots. Pas de Markdown, de liste, de tableau, d’emoji ni d’adresse web.)';
+
+/** La personnalité de Hive (Réglages) : à l'écrit (prompt système, lu par le harnais), à l'oral (consigne vocale). */
+const Personality = z.object({
+  ecrit: z.string().trim().max(2000, '2 000 caractères au plus').default(''),
+  oral: z.string().trim().max(2000, '2 000 caractères au plus').default(''),
+});
+export type Personality = z.infer<typeof Personality>;
+/** Rangée dans l'état de l'agent du chat (ctx.state) : le harnais « chat » la lit sous cette clé. */
+const PERSONALITY_KEY = 'personnalite';
+
+export function getPersonality(): Personality {
+  return { ecrit: '', oral: '', ...stateFor(CHAT_AGENT).get<Partial<Personality>>(PERSONALITY_KEY) };
+}
+
+/** La consigne vocale, suivie de la personnalité à l'oral si tu en as écrit une : elle a le dernier mot. */
+export function voiceNote(): string {
+  const { oral } = getPersonality();
+  return oral ? `${VOICE_NOTE}\n(Ta personnalité à l’oral, qui passe avant ces consignes si elle les contredit : ${oral})` : VOICE_NOTE;
+}
 /** Une nouvelle conversation peut partir d'un rapport (« Discuter ») : l'exécution dont elle parle. */
 const NewConversation = Message.extend({ aboutRunId: z.number().int().optional() });
 /** Les fichiers en base64 (un tiers de plus) et le texte : au-delà, Fastify refuse le message (1 Mo par défaut). */
@@ -130,6 +152,14 @@ export async function registerChatApi(app: FastifyInstance): Promise<void> {
 
   app.get('/api/conversations', async () => listConversations());
 
+  app.get('/api/chat/personnalite', async () => getPersonality());
+
+  app.put('/api/chat/personnalite', async (req) => {
+    const personality = Personality.parse(req.body);
+    stateFor(CHAT_AGENT).set(PERSONALITY_KEY, personality);
+    return personality;
+  });
+
   app.get('/api/conversations/:id', async (req) => {
     const { id } = Id.parse(req.params);
     const conversation = getConversation(id);
@@ -164,7 +194,8 @@ export async function registerChatApi(app: FastifyInstance): Promise<void> {
         task: message,
         conversationId: conversation.id,
         attachments,
-        extra: voice ? VOICE_NOTE : undefined,
+        extra: voice ? voiceNote() : undefined,
+        effort: voice ? 'low' : undefined,
       });
       return { id: conversation.id, runId };
     });
@@ -189,7 +220,8 @@ export async function registerChatApi(app: FastifyInstance): Promise<void> {
         task: message,
         conversationId: id,
         attachments,
-        extra: voice ? VOICE_NOTE : undefined,
+        extra: voice ? voiceNote() : undefined,
+        effort: voice ? 'low' : undefined,
       });
       return { runId };
     });

@@ -2138,6 +2138,18 @@ a.button.primary:hover {
   background: var(--faint);
 }
 /* La voix de la conversation vocale : voix, vitesse et essai sur une ligne. */
+/* La personnalité de Hive : un texte, et dessous les styles tout faits qui le remplissent (celui repris est marqué). */
+.personnalite-champ {
+  display: grid;
+  gap: 8px;
+}
+.personnalite-styles {
+  gap: 6px;
+}
+.personnalite-styles button[aria-pressed='true'] {
+  border-color: var(--honey);
+  color: var(--honey);
+}
 .voice-fields {
   align-items: flex-end;
 }
@@ -2633,17 +2645,6 @@ a.button.primary:hover {
     padding-inline: 14px;
   }
   /* Catalogue sur téléphone : le nom, l'éditeur en entier (à lire avant d'installer), la description ; la popularité est dans le détail. */
-  /* Conversation vocale sur téléphone : l'alvéole et le texte, les boutons dessous, à portée du pouce. */
-  .voice-panel {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .voice-actions {
-    grid-column: 1 / -1;
-  }
-  .voice-actions button {
-    flex: 1;
-    height: 44px;
-  }
   .catalog-line {
     flex-wrap: wrap;
     row-gap: 0;
@@ -2931,10 +2932,6 @@ a.chat-bar-button:hover,
 .chat-page.empty .chat-thread > .attention {
   margin: 28px 0 0;
 }
-.chat-page.empty .voice-panel {
-  position: static;
-  margin: 30px 0 0;
-}
 /* Le repère de fin de conversation : descendre jusqu'à lui va jusqu'en bas de la page (la marge est rabattue au
    défilement possible), pour que la fin de la dernière réponse ne reste pas sous la zone de saisie. */
 .chat-end {
@@ -3138,95 +3135,231 @@ a.chat-bar-button:hover,
   padding: 26px 0 18px;
   background: linear-gradient(to bottom, transparent, var(--paper) 24px);
 }
-/* ---- Conversation vocale : à la place de la zone de saisie. L'alvéole dit où on en est : elle respire quand Hive
-   écoute, tourne quand il réfléchit, bat quand il parle (un toucher la coupe). */
-.voice-panel {
-  position: sticky;
-  bottom: 0;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px 18px;
-  margin: auto 0 18px;
-  padding: 16px 18px;
-  border: 1px solid color-mix(in srgb, var(--honey) 45%, var(--line-strong));
-  border-radius: 16px;
-  background: var(--surface);
-  box-shadow: var(--shadow), 0 -18px 24px var(--paper);
+/* ---- Conversation vocale : un calque par-dessus tout. La trame d'alvéoles en fond, et l'alvéole de Hive au centre avec
+   ses six voisines. Il t'écoute : elles s'allument mot après mot, en miel (c'est à toi). Il réfléchit : elles se
+   remplissent l'une après l'autre. Il parle : des ondes partent de la grappe, en pervenche (c'est lui), et un
+   toucher le coupe. --tone porte la couleur de l'état, et passe de l'une à l'autre en fondu. */
+@property --tone {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #f2b23a;
 }
-.voice-orb {
-  position: relative;
-  width: 56px;
-  height: 56px;
+.voice-stage {
+  --tone: var(--honey-fill);
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  isolation: isolate;
+  /* L'alvéole et les sous-titres ensemble au milieu de l'écran (vers 37 % de la hauteur pour l'alvéole, là où est le
+     halo), les boutons en bas, à portée du pouce. */
+  display: grid;
+  grid-template-rows: 1fr auto auto 1fr auto;
+  justify-items: center;
+  gap: 12px;
+  padding: max(28px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: radial-gradient(circle 70vmin at 50% 37%, color-mix(in srgb, var(--tone) 16%, var(--paper)), var(--paper));
+  transition: --tone 0.6s ease;
+  animation: voice-in 0.35s ease-out;
+}
+.voice-stage.parle {
+  --tone: var(--claude);
+}
+.voice-stage::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--tone);
+  opacity: 0.2;
+  -webkit-mask-image: var(--hex), radial-gradient(circle 62vmin at 50% 37%, #000 25%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image: var(--hex), radial-gradient(circle 62vmin at 50% 37%, #000 25%, transparent 100%);
+  mask-composite: intersect;
+  -webkit-mask-size: 42px 24.25px, 100% 100%;
+  mask-size: 42px 24.25px, 100% 100%;
+  -webkit-mask-repeat: repeat, no-repeat;
+  mask-repeat: repeat, no-repeat;
+  /* La ruche monte lentement : une alvéole de trame toutes les quarante secondes. */
+  animation: voice-drift 40s linear infinite;
+  pointer-events: none;
+}
+.voice-comb {
+  grid-row: 2;
+  display: block;
+  width: min(78vw, 44vh, 340px);
+  height: auto;
+  aspect-ratio: 1;
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--honey-fill) 18%, transparent);
+  background: none;
   cursor: default;
+  -webkit-tap-highlight-color: transparent;
 }
-.voice-panel.parle .voice-orb {
+.voice-comb:hover:not(:disabled) {
+  background: none;
+}
+.voice-stage.parle .voice-comb {
   cursor: pointer;
 }
-.voice-orb span {
-  position: absolute;
-  inset: 14px;
-  border-radius: 50%;
-  background: var(--honey-fill);
+.voice-comb svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  animation: voice-assemble 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.15);
 }
-.voice-panel.ecoute .voice-orb span {
-  animation: voice-breathe 1.6s ease-in-out infinite;
+.voice-comb polygon {
+  stroke-linejoin: round;
+  transform-box: fill-box;
+  transform-origin: center;
 }
-.voice-panel.attente .voice-orb span {
-  inset: 10px;
-  border: 3px solid var(--honey-fill);
-  border-right-color: transparent;
-  background: none;
-  animation: voice-spin 0.9s linear infinite;
+.voice-cell {
+  fill: color-mix(in srgb, var(--tone) 9%, transparent);
+  stroke: color-mix(in srgb, var(--tone) 55%, transparent);
+  stroke-width: 1.5;
 }
-.voice-panel.parle .voice-orb span {
-  animation: voice-beat 0.5s ease-in-out infinite alternate;
+.voice-cell.lit {
+  animation: voice-lit 1s ease-out;
+}
+.voice-stage.attente .voice-cell {
+  animation: voice-fill 1.8s ease-in-out infinite;
+  animation-delay: calc(var(--i) * 0.3s);
+}
+.voice-stage.parle .voice-cell {
+  fill: color-mix(in srgb, var(--tone) 14%, transparent);
+}
+.voice-core-ring {
+  fill: color-mix(in srgb, var(--tone) 16%, var(--paper));
+  stroke: var(--tone);
+  stroke-width: 3;
+}
+.voice-core {
+  fill: var(--tone);
+}
+.voice-stage.ecoute .voice-core {
+  animation: voice-breathe 2.4s ease-in-out infinite;
+}
+.voice-stage.attente .voice-core {
+  animation: voice-turn 1.8s linear infinite;
+}
+.voice-stage.parle .voice-core {
+  animation: voice-beat 0.45s ease-in-out infinite alternate;
+}
+.voice-wave {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 1.5;
+  opacity: 0;
+}
+.voice-stage.parle .voice-wave {
+  animation: voice-wave 2.1s ease-out infinite;
+}
+@keyframes voice-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes voice-assemble {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+}
+@keyframes voice-drift {
+  to {
+    -webkit-mask-position: 0 -24.25px, 0 0;
+    mask-position: 0 -24.25px, 0 0;
+  }
+}
+@keyframes voice-lit {
+  from {
+    fill: color-mix(in srgb, var(--tone) 80%, transparent);
+  }
+}
+@keyframes voice-fill {
+  0%,
+  60%,
+  100% {
+    fill: color-mix(in srgb, var(--tone) 9%, transparent);
+  }
+  25% {
+    fill: color-mix(in srgb, var(--tone) 75%, transparent);
+  }
 }
 @keyframes voice-breathe {
   50% {
-    transform: scale(1.35);
-    opacity: 0.75;
+    transform: scale(1.45);
   }
 }
-@keyframes voice-spin {
+@keyframes voice-turn {
   to {
     transform: rotate(360deg);
   }
 }
 @keyframes voice-beat {
   to {
-    transform: scale(1.18);
+    transform: scale(1.35);
+  }
+}
+@keyframes voice-wave {
+  from {
+    opacity: 0.8;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.4);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .voice-orb span {
-    animation: none !important;
+  /* Sans mouvement, l'état se lit encore : les voisines restent pleines pendant qu'il réfléchit. */
+  .voice-stage.attente .voice-cell {
+    fill: color-mix(in srgb, var(--tone) 45%, transparent);
   }
 }
-.voice-text {
+/* Les sous-titres : ce que tu dis pendant que tu parles, ce que répond Hive pendant qu'il parle. La réponse reste
+   affichée, plus discrète, jusqu'à ta question suivante (le chat garde tout). */
+.voice-captions {
+  grid-row: 3;
   display: grid;
-  gap: 3px;
-  min-width: 0;
+  justify-items: center;
+  align-content: start;
+  gap: 10px;
+  width: min(100%, 34rem);
+  min-height: 9em;
+  text-align: center;
 }
 .voice-state {
   margin: 0;
-  font-stretch: 108%;
-  font-weight: 640;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
 }
-.voice-heard {
+.voice-line {
+  display: -webkit-box;
   margin: 0;
   overflow: hidden;
   color: var(--ink);
-  font-size: 14px;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
+  font-size: clamp(20px, 5.2vw, 27px);
+  font-stretch: 106%;
+  font-weight: 560;
+  line-height: 1.3;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 6;
   -webkit-box-orient: vertical;
 }
+.voice-line.past {
+  color: var(--muted);
+  font-size: clamp(16px, 4.2vw, 19px);
+  font-weight: 450;
+  -webkit-line-clamp: 4;
+}
 .voice-activity {
+  max-width: 100%;
   margin: 0;
   overflow: hidden;
   color: var(--muted);
@@ -3235,8 +3368,14 @@ a.chat-bar-button:hover,
   text-overflow: ellipsis;
 }
 .voice-actions {
+  grid-row: 5;
   display: flex;
-  gap: 8px;
+  gap: 10px;
+  width: min(100%, 24rem);
+}
+.voice-actions button {
+  flex: 1;
+  height: 46px;
 }
 .chat-composer-box {
   display: flex;
@@ -3504,9 +3643,6 @@ a.chat-bar-button:hover,
   .chat-composer {
     bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
     padding: 14px 0 10px;
-  }
-  .main:has(> .chat-page) .voice-panel {
-    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   }
   .chat-page {
     padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
