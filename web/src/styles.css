@@ -4543,10 +4543,11 @@ label.file-button.primary:hover {
 }
 
 /* ---- La page d'un projet : le tableau des tickets (cinq colonnes ; une à la fois, par onglets, sur téléphone) */
+/* Les colonnes à la même hauteur : celle de la plus remplie. */
 .tableau {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  align-items: start;
+  align-items: stretch;
   gap: 10px;
 }
 .tableau-colonne {
