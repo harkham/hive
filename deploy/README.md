@@ -87,12 +87,74 @@ pod hive
 **Après le déploiement**, dans la page Développement du serveur : colle le token de l'abonnement (le coffre du
 serveur n'est pas celui de ton Hive local), le jeton GitHub, puis connecte un dépôt et donne-lui un horaire.
 
+## Le serveur
+
+Ce que `deploy.sh` et la base supposent déjà en place (nipoji : Ubuntu 26.04, k3s v1.37.2). Depuis ta machine, il faut
+seulement un clone de ce dépôt et un accès SSH au serveur.
+
+- **k3s**, installé selon [sa documentation](https://docs.k3s.io/quick-start) : la base attend son Traefik, son
+  stockage local-path et sa prise en charge des NetworkPolicy, tels qu'il les installe. `deploy.sh` lance `kubectl`
+  sur le serveur avec `KUBECONFIG=~/.kube/config`, une copie de la configuration de k3s lisible par l'utilisateur SSH :
+
+  ```bash
+  mkdir -p ~/.kube && sudo install -m 600 -o "$USER" -g "$USER" /etc/rancher/k3s/k3s.yaml ~/.kube/config
+  ```
+
+- **Docker**, utilisable sans sudo par l'utilisateur SSH (groupe `docker`) : les images se construisent sur le serveur.
+- **Un registre local** sur 127.0.0.1:5000, où `deploy.sh` pousse les images et d'où k3s les tire :
+
+  ```bash
+  docker run -d --name registry --restart=always -p 127.0.0.1:5000:5000 -v registry-data:/var/lib/registry registry:2
+  ```
+
+  Déclare-le à k3s dans `/etc/rancher/k3s/registries.yaml`, puis `sudo systemctl restart k3s` :
+
+  ```yaml
+  mirrors:
+    "localhost:5000":
+      endpoint:
+        - "http://127.0.0.1:5000"
+  ```
+
+- **cert-manager**, installé selon [sa documentation](https://cert-manager.io/docs/installation/), avec un émetteur
+  nommé `letsencrypt` : l'Ingress de la base le demande pour son certificat (validation HTTP-01, par Traefik). À
+  appliquer avec `kubectl apply -f` :
+
+  ```yaml
+  apiVersion: cert-manager.io/v1
+  kind: ClusterIssuer
+  metadata:
+    name: letsencrypt
+  spec:
+    acme:
+      server: https://acme-v02.api.letsencrypt.org/directory
+      privateKeySecretRef:
+        name: letsencrypt-account
+      solvers:
+        - http01:
+            ingress:
+              ingressClassName: traefik
+  ```
+
+- **Ton domaine** pointé vers le serveur, et les ports 80 et 443 ouverts depuis Internet : Let's Encrypt vérifie le
+  domaine sur le port 80.
+- **De la mémoire** : les limites des conteneurs font près de 5 Gio en tout (Claude Code 3 Gio, Hive 1 Gio, Piper
+  768 Mio).
+- **Sur Ubuntu 26.04**, le profil AppArmor corrigé : voir « Signaux refusés dans les conteneurs », plus bas.
+
 ## Une seule fois
 
-1. **Ta configuration** : copie `deploy/exemple/` sur le serveur, ailleurs que dans le dépôt, et adapte-la (domaine,
+1. **L'espace de noms** : le même à trois endroits, le `namespace:` de ta configuration, `HIVE_NAMESPACE` (`site` par
+   défaut) et le Secret ci-dessous. Ici `site` :
+
+   ```bash
+   ssh nipoji 'KUBECONFIG=~/.kube/config kubectl create namespace site'
+   ```
+
+2. **Ta configuration** : copie `deploy/exemple/` sur le serveur, ailleurs que dans le dépôt, et adapte-la (domaine,
    espace de noms, authentification). Par défaut, `deploy.sh` la cherche dans `~/projets/lobby/k8s/hive` ; sinon, donne
    son chemin avec `HIVE_OVERLAY`, et le serveur et l'espace de noms avec `HIVE_SSH_HOST` et `HIVE_NAMESPACE`.
-2. **Le Secret** : la clé du coffre est générée sur le serveur et rangée dans le Secret `hive-env`, sans passer par ta
+3. **Le Secret** : la clé du coffre est générée sur le serveur et rangée dans le Secret `hive-env`, sans passer par ta
    machine (ici pour l'espace de noms `site`) :
 
    ```bash
