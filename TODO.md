@@ -161,7 +161,7 @@ le lobby (sans session : redirection vers la connexion, API comprise), certifica
 - [ ] Chat : les longues conversations renvoient tout leur historique à chaque message (résultats de recherche
       compris). Au-delà d'une certaine taille : compaction (résumé côté API) ou nouvelle conversation proposée.
 - [ ] Chat : accepter ou refuser directement dans la conversation les actions qu'un agent a mises « À valider ».
-- [ ] Chat : renommer une conversation ; faire du chat la page d'accueil si c'est ce qui sert le plus.
+- [ ] Chat : faire du chat la page d'accueil si c'est ce qui sert le plus.
 - [ ] Carnet : si un jour il compte des centaines de notes, une recherche par le sens (embeddings Voyage + Qdrant,
       comme le chat du lobby) à la place de la recherche par mot-clé de `carnet_chercher`.
 - [ ] Plafond de coût par agent ou par mois.

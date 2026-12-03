@@ -11,7 +11,7 @@ import {
   MAX_TOTAL_BYTES,
   uploadFiles,
 } from './core/attachments.ts';
-import { aboutRun, createConversation, deleteConversation, getConversation, listConversations } from './core/conversations.ts';
+import { aboutRun, createConversation, deleteConversation, getConversation, listConversations, renameConversation } from './core/conversations.ts';
 import { listEvents } from './core/journal.ts';
 import { markConversationViewed } from './core/notifications.ts';
 import { getAgent } from './core/registry.ts';
@@ -23,6 +23,8 @@ import type { Attachment } from './core/types.ts';
 export const CHAT_AGENT = 'hive';
 
 const Id = z.object({ id: z.coerce.number().int() });
+/** 70 caractères au plus, comme le titre tiré du premier message (createConversation). */
+const Rename = z.object({ title: z.string().trim().min(1, 'Titre vide').max(70, 'Titre trop long (70 caractères au plus)') });
 const Message = z.object({
   message: z.string().trim().min(1, 'Message vide').max(20_000),
   // Les fichiers joints, en base64 : vérifiés (type, taille) avant tout envoi à l'API Files.
@@ -193,6 +195,13 @@ export async function registerChatApi(app: FastifyInstance): Promise<void> {
       });
       return { runId };
     });
+  });
+
+  app.patch('/api/conversations/:id', async (req) => {
+    const { id } = Id.parse(req.params);
+    const { title } = Rename.parse(req.body);
+    if (!getConversation(id)) throw httpError(404, `Conversation n°${id} introuvable`);
+    return renameConversation(id, title);
   });
 
   app.delete('/api/conversations/:id', async (req) => {

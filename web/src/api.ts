@@ -604,6 +604,7 @@ export const chatApi = {
     request<{ id: number; runId: number }>('POST', '/api/conversations', { message, files, aboutRunId, voice }),
   send: (id: number, message: string, files: ChatFile[] = [], voice = false) =>
     request<{ runId: number }>('POST', `/api/conversations/${id}/messages`, { message, files, voice }),
+  rename: (id: number, title: string) => request<Conversation>('PATCH', `/api/conversations/${id}`, { title }),
   remove: (id: number) => request<{ ok: boolean }>('DELETE', `/api/conversations/${id}`),
 };
 

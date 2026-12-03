@@ -65,6 +65,21 @@ export function ChatPage({ id, aboutRunId, overview }: { id?: number; aboutRunId
     go('/chat');
   }
 
+  // Le titre se modifie sur place, dans la barre. Entrée enregistre (le serveur refuse un titre vide), Échap annule.
+  const [renaming, setRenaming] = useState(false);
+  useEffect(() => setRenaming(false), [id]);
+  async function rename(title: string) {
+    if (id === undefined) return;
+    try {
+      const renamed = await chatApi.rename(id, title);
+      setDetail((current) => current && { ...current, conversation: renamed });
+      setRenaming(false);
+      void reloadList();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   const busy = detail?.busy ?? false;
   // Les conversations passées : un panneau qui s'ouvre depuis la barre du chat, par-dessus la conversation (qui reste
   // centrée). Il se ferme en choisissant une conversation, avec Échap ou en cliquant à côté.
@@ -115,13 +130,32 @@ export function ChatPage({ id, aboutRunId, overview }: { id?: number; aboutRunId
               </div>
               {id !== undefined && (
                 <div className="chat-list-foot">
+                  {detail && (
+                    <button
+                      className="ghost"
+                      onClick={() => {
+                        setListOpen(false);
+                        setRenaming(true);
+                      }}
+                    >
+                      Renommer cette conversation
+                    </button>
+                  )}
                   <DeleteButton onDelete={remove} />
                 </div>
               )}
             </nav>
           )}
         </div>
-        <h1 className="chat-bar-title">{id === undefined ? <span className="sr-only">Chat</span> : (detail?.conversation.title ?? '')}</h1>
+        <h1 className="chat-bar-title">
+          {id === undefined ? (
+            <span className="sr-only">Chat</span>
+          ) : renaming && detail ? (
+            <TitleEditor title={detail.conversation.title} onSave={rename} onCancel={() => setRenaming(false)} />
+          ) : (
+            (detail?.conversation.title ?? '')
+          )}
+        </h1>
         <div className="chat-bar-end">
           {id !== undefined && (
             <a className="button ghost chat-bar-button" href="#/chat">
@@ -170,6 +204,35 @@ export function ChatPage({ id, aboutRunId, overview }: { id?: number; aboutRunId
         {id === undefined && aboutRunId === undefined && !voice.state && <Relay />}
       </section>
     </div>
+  );
+}
+
+/** Le titre en cours de modification : Entrée enregistre, Échap annule (quitter le champ aussi : rien n'est enregistré sans Entrée). */
+function TitleEditor({ title, onSave, onCancel }: { title: string; onSave: (title: string) => Promise<void>; onCancel: () => void }) {
+  const [value, setValue] = useState(title);
+  const [saving, setSaving] = useState(false);
+  return (
+    <input
+      className="chat-title-input"
+      value={value}
+      maxLength={70}
+      autoFocus
+      disabled={saving}
+      aria-label="Titre de la conversation"
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={onCancel}
+      onKeyDown={async (e) => {
+        if (e.key === 'Escape') return onCancel();
+        if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        const next = value.trim();
+        if (!next || next === title) return onCancel();
+        setSaving(true);
+        await onSave(next);
+        setSaving(false);
+      }}
+    />
   );
 }
 

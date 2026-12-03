@@ -2462,6 +2462,13 @@ a.chat-bar-button:hover,
   text-overflow: ellipsis;
   display: block;
 }
+.chat-title-input {
+  width: min(52ch, 48vw);
+  max-width: 100%;
+  padding: 2px 8px;
+  font: inherit;
+  text-align: center;
+}
 .chat-history {
   position: relative;
   justify-self: start;
