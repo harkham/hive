@@ -224,7 +224,7 @@ export function decider(o: {
   // Une panne avant le démarrage ne coûte rien et ne dit rien du ticket : il reste à faire, et l'exécution échoue
   // (une exécution planifiée en échec te prévient). Sinon, chaque soir, un ticket de plus partirait en « Bloqué ».
   if (o.erreur && o.avantDemarrage) return { statut: 'a_faire', bilan: `Pas traité : ${o.erreur}`, stop: o.erreur, panne: o.erreur };
-  if (o.erreur) return { statut: 'bloque', question: `Erreur : ${o.erreur}`, stop: `Arrêt après une erreur sur un ticket : ${o.erreur}` };
+  if (o.erreur) return { statut: 'bloque', question: `Erreur : ${o.erreur}`, stop: `Arrêt après une erreur sur un ticket : ${o.erreur}`, ...(gardee ? { bilan: gardee.trim() } : {}) };
   const question = o.question ?? o.texte.match(/^question\s*:\s*([\s\S]+)/i)?.[1]?.trim() ?? null;
   if (question) return { statut: 'bloque', question, ...(gardee ? { bilan: gardee.trim() } : {}) };
   if (o.commits > 0) return { statut: 'a_valider', bilan: o.bilan ?? o.texte };
@@ -600,6 +600,8 @@ function lancer(
     // ou pour une tâche confiée, où personne n'attend) ; sans réponse au bout de reponseMs, ou « Arrêter », on arrête.
     let derniereActivite = Date.now();
     let derniereEtape = 'le démarrage';
+    /** Claude Code a écrit au moins une ligne : il a démarré, une panne ensuite n'est plus « avant le démarrage ». */
+    let demarre = false;
     let enQuestion = false;
     const veille = setInterval(() => {
       // Un outil de Hive en cours (il attend peut-être ta réponse) : ce n'est pas Claude Code qui est inactif.
@@ -676,6 +678,7 @@ function lancer(
       {
         ligne(ligne) {
           derniereActivite = Date.now();
+          demarre = true;
           if (!ligne.trim()) return;
           let message: Message;
           try {
@@ -703,8 +706,9 @@ function lancer(
         },
         echec(error) {
           finirSuivi();
-          // Claude Code n'a pas démarré (absent, lanceur injoignable…) : rien n'a été fait ni consommé.
-          reject(Object.assign(new Error(masquer(error.message)), { avantDemarrage: true }));
+          // Claude Code n'a pas démarré (absent, lanceur injoignable…) : rien n'a été fait ni consommé. Sinon, la connexion
+          // au lanceur a été coupée en plein travail (redéploiement…) : une erreur sur le ticket, pas une panne de départ.
+          reject(Object.assign(new Error(masquer(error.message)), { avantDemarrage: !demarre }));
         },
         fin(code) {
           finirSuivi();

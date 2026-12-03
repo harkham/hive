@@ -15,11 +15,13 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hive-lanceur-'));
 const ESPACES = path.join(process.env.DATA_DIR, 'espaces');
 const faux = fauxClaude();
 const LANCEUR = path.resolve(import.meta.dirname, '../deploy/claude-code/lanceur.mjs');
+// Le PATH du lanceur (node pour le faux « claude ») : pris avant que celui de Hive soit réduit, plus bas.
+const PATH_LANCEUR = `${faux}:${process.env.PATH}`;
 
 /** Démarre le lanceur (sur le port donné, ou un port libre) ; renvoie le process et son port. */
 async function demarrerLanceur(port = 0): Promise<{ lanceur: ChildProcess; port: number }> {
   const lanceur = spawn(process.execPath, [LANCEUR], {
-    env: { PATH: `${faux}:${process.env.PATH}`, PORT: String(port), ESPACES_DIR: ESPACES },
+    env: { PATH: PATH_LANCEUR, PORT: String(port), ESPACES_DIR: ESPACES },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   const ligne = await new Promise<string>((resolve) => readline.createInterface({ input: lanceur.stdout! }).once('line', resolve));
@@ -63,6 +65,34 @@ test('le conteneur de Claude Code arrêté en pleine tâche : une erreur, puis l
   ({ lanceur } = await demarrerLanceur(port));
   const suivante = await (await lancer('normal')).done;
   assert.equal(suivante.status, 'termine', suivante.error ?? '');
+});
+
+test('la connexion au lanceur coupée en plein ticket, Claude Code déjà au travail : « Bloqué » (pas « À faire »), le travail gardé', async () => {
+  const t = await import('../src/core/tickets.ts');
+  const { espaceDe } = await import('../src/core/espaces.ts');
+  const fait = path.join(espaceDe('projet'), 'fait.txt');
+  fs.rmSync(fait, { force: true });
+  const ticket = t.creerTicket('projet', { titre: 'travail-puis-attendre' });
+  try {
+    const { done } = await lancer('Traiter les tickets : tous');
+    for (let i = 0; i < 200 && !fs.existsSync(fait); i++) await new Promise((r) => setTimeout(r, 50));
+    // Coupé net, sans « fin » du lanceur : comme le redéploiement qui a interrompu l'exécution n°52.
+    lanceur.kill('SIGKILL');
+    const run = await done;
+    try {
+      process.kill(Number(fs.readFileSync(path.join(faux, 'dernier.pid'), 'utf8')), 'SIGKILL'); // le faux, resté orphelin
+    } catch {
+      // déjà fini
+    }
+    ({ lanceur } = await demarrerLanceur(port));
+    const apres = t.getTicket(ticket.id)!;
+    assert.equal(apres.statut, 'bloque', `${run.status} : ${run.error ?? run.result}`);
+    assert.match(apres.question ?? '', /lanceur/);
+    assert.match(apres.bilan ?? '', /reste sur sa branche/);
+    assert.match(apres.branche ?? '', /^hive\/ticket-/);
+  } finally {
+    t.supprimerTicket(ticket.id);
+  }
 });
 
 test('les tickets par le lanceur : rangés d’après ce que Claude Code dit par le pont', async () => {

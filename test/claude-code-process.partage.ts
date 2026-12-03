@@ -35,6 +35,7 @@ process.stdin.on('data', (d) => (task += d)).on('end', () => {
   const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
   out({ type: 'system', subtype: 'init', apiKeySource: task.includes('cle-api') ? 'ANTHROPIC_API_KEY' : 'none', model: 'faux', session_id: 's', tools: [] });
   if (task.includes('seuil')) out({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { seven_day: { utilization: 0.9, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } });
+  if (task.includes('travail-puis-attendre')) require('fs').writeFileSync('fait.txt', task);
   if (/attendre|cle-api|seuil/.test(task)) return setInterval(() => {}, 1000);
   // Les tickets : appeler un outil de Hive par le pont (la configuration MCP donnée à --mcp-config), comme Claude Code.
   const outil = async (name, args) => {
