@@ -60,8 +60,10 @@ let sortieSurveillee = false;
 const signaler = (enfant: ChildProcess, signal: NodeJS.Signals) => {
   try {
     if (enfant.pid) process.kill(-enfant.pid, signal);
-  } catch {
-    // déjà fini
+  } catch (error) {
+    // ESRCH : le groupe est déjà fini. Toute autre erreur veut dire qu'il tourne encore : à écrire.
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'ESRCH') console.error(`[lanceur] ${signal} non remis au groupe ${enfant.pid} : ${code ?? error}`);
   }
 };
 /** SIGTERM au groupe (Claude Code et ce qu'il a lancé), puis SIGKILL s'il vit encore 5 s après. */

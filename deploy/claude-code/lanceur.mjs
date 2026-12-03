@@ -37,8 +37,10 @@ const lancements = new Map();
 const signaler = (enfant, signal) => {
   try {
     process.kill(-enfant.pid, signal);
-  } catch {
-    // déjà fini
+  } catch (error) {
+    // ESRCH : le groupe est déjà fini. Toute autre erreur (EPERM, ou EACCES quand AppArmor refuse les signaux, voir
+    // deploy/README.md) veut dire qu'il tourne encore : à écrire, sinon la panne ne se voit pas.
+    if (error.code !== 'ESRCH') console.error(`[lanceur] ${signal} non remis au groupe ${enfant.pid} : ${error.code ?? error.message}`);
   }
 };
 /** SIGTERM au groupe (Claude Code et ce qu'il a lancé), puis SIGKILL s'il vit encore 5 s après. */
