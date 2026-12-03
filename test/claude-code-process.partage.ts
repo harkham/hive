@@ -37,6 +37,12 @@ process.stdin.on('data', (d) => (task += d)).on('end', () => {
   if (process.argv[process.argv.indexOf('--advisor') + 1] === 'fable') out({ type: 'assistant', message: { content: [{ type: 'server_tool_use', id: 'srv', name: 'advisor', input: {} }] } });
   if (task.includes('seuil')) out({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { seven_day: { utilization: 0.9, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } });
   if (task.includes('travail-puis-attendre')) require('fs').writeFileSync('fait.txt', task);
+  // Le journal : une phrase, une commande qui affiche le token et son résultat, l'abonnement trois fois (deux niveaux).
+  if (task.includes('journal')) {
+    out({ type: 'assistant', message: { content: [{ type: 'text', text: 'Je regarde.' }, { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'echo ' + process.env.CLAUDE_CODE_OAUTH_TOKEN } }] } });
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: process.env.CLAUDE_CODE_OAUTH_TOKEN }] } });
+    for (const u of [0.1, 0.1, 0.11]) out({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { seven_day: { utilization: u, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } });
+  }
   // Ce que Claude Code reçoit : ses arguments, et la configuration MCP (le pont, le navigateur).
   if (task.includes('config-mcp')) {
     const i = process.argv.indexOf('--mcp-config');
@@ -141,6 +147,21 @@ export function testsCommuns(): void {
     const run = await done;
     assert.equal(run.status, 'annule');
     assert.equal(fauxEnVie(), false, 'Claude Code est mort avant que l’exécution soit déclarée finie');
+  });
+
+  test('au journal : appels d’outils et résultats typés (le détail), token masqué ; l’abonnement seulement quand il change', async () => {
+    const { listEvents } = await import('../src/core/journal.ts');
+    const run = await (await lancer('journal')).done;
+    assert.equal(run.status, 'termine', run.error ?? '');
+    const events = listEvents(run.id);
+    assert.ok(events.some((e) => e.type === 'log' && e.title === 'Claude Code : Je regarde.'));
+    assert.equal(events.find((e) => e.type === 'appel_outil')?.title, 'Bash : echo [secret masqué]');
+    assert.deepEqual(events.find((e) => e.type === 'resultat_outil')?.data, { id: 't1', result: '[secret masqué]', isError: false });
+    assert.ok(!JSON.stringify(events).includes(TOKEN));
+    assert.deepEqual(
+      events.filter((e) => e.title.startsWith('Abonnement')).map((e) => e.title),
+      ['Abonnement : semaine 10 %', 'Abonnement : semaine 11 %'],
+    );
   });
 
   test('le token affiché par une commande est masqué dans le résultat', async () => {

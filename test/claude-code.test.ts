@@ -41,8 +41,19 @@ test('ce que fait Claude Code arrive au journal : texte, outils (avec la command
     suites.map((s) => (s.type === 'journal' ? s.titre : s.type)),
     ['Claude Code : Je regarde les dépendances.', 'Bash : npm outdated --json', 'Edit : package.json'],
   );
-  const resultats = lireMessage({ type: 'user', message: { content: [{ type: 'tool_result', content: [{ type: 'text', text: 'ok' }], is_error: true }] } });
-  assert.deepEqual(resultats, [{ type: 'journal', titre: 'Résultat : erreur', data: { resultat: 'ok' } }]);
+  // Le texte est une note (l'avancement) ; un appel d'outil et son résultat ont les types de ceux d'un agent (le détail).
+  assert.deepEqual(
+    suites.map((s) => (s.type === 'journal' ? (s.evenement ?? 'note') : s.type)),
+    ['note', 'appel_outil', 'appel_outil'],
+  );
+  assert.deepEqual(suites[1], {
+    type: 'journal',
+    titre: 'Bash : npm outdated --json',
+    data: { id: undefined, name: 'Bash', input: { command: 'npm outdated --json' } },
+    evenement: 'appel_outil',
+  });
+  const resultats = lireMessage({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: 'ok' }], is_error: true }] } });
+  assert.deepEqual(resultats, [{ type: 'journal', titre: 'Résultat : erreur', data: { id: 't1', result: 'ok', isError: true }, evenement: 'resultat_outil' }]);
   // L'advisor : la consultation au journal ; son avis arrive chiffré, rien à en montrer.
   const advisor = lireMessage({
     type: 'assistant',

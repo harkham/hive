@@ -26,6 +26,7 @@ import { lancerClaude } from '../../src/core/lanceur.ts';
 import { ouvrirPont, outilsPont } from '../../src/core/pont-mcp.ts';
 import { advisorDe, depotDe, verificationDe } from '../../src/core/projets.ts';
 import { decrireVerification, verifier, type Verification } from '../../src/core/verification.ts';
+import { recordEvent } from '../../src/core/journal.ts';
 import { sendPush } from '../../src/core/push.ts';
 import { askUser } from '../../src/core/questions.ts';
 import { isRunning } from '../../src/core/runner.ts';
@@ -88,7 +89,9 @@ const NAVIGATEUR = {
 
 /** Ce que le harnais fait d'un message : l'écrire au journal, arrêter Claude Code, ou retenir son résultat. */
 export type Suite =
-  | { type: 'journal'; titre: string; data?: unknown }
+  // evenement : un appel d'outil de Claude Code et son résultat vont au journal sous les mêmes types que ceux d'un agent
+  // (la page d'une exécution les range dans le détail) ; le reste est une note.
+  | { type: 'journal'; titre: string; data?: unknown; evenement?: 'appel_outil' | 'resultat_outil' }
   | { type: 'abonnement'; usage: NonNullable<ReturnType<typeof usageFromRateLimit>> }
   | { type: 'arret'; raison: string; erreur: boolean }
   | { type: 'resultat'; ok: boolean; texte: string; data: Record<string, unknown> };
@@ -127,7 +130,12 @@ export function lireMessage(message: Message): Suite[] {
         if (bloc.type === 'server_tool_use' && bloc.name === 'advisor') suites.push({ type: 'journal', titre: 'Advisor : Claude Code consulte Fable' });
         if (bloc.type === 'tool_use') {
           const detail = bloc.input?.command ?? bloc.input?.file_path ?? bloc.input?.pattern ?? bloc.input?.description;
-          suites.push({ type: 'journal', titre: `${bloc.name}${detail ? ` : ${extrait(String(detail), 120)}` : ''}`, data: bloc.input });
+          suites.push({
+            type: 'journal',
+            titre: `${bloc.name}${detail ? ` : ${extrait(String(detail), 120)}` : ''}`,
+            data: { id: bloc.id, name: bloc.name, input: bloc.input },
+            evenement: 'appel_outil',
+          });
         }
       }
       return suites;
@@ -135,7 +143,14 @@ export function lireMessage(message: Message): Suite[] {
     case 'user':
       return (Array.isArray(message.message?.content) ? message.message.content : [])
         .filter((bloc: Message) => bloc.type === 'tool_result')
-        .map((bloc: Message): Suite => ({ type: 'journal', titre: bloc.is_error ? 'Résultat : erreur' : 'Résultat', data: { resultat: court(texteDe(bloc.content)) } }));
+        .map(
+          (bloc: Message): Suite => ({
+            type: 'journal',
+            titre: bloc.is_error ? 'Résultat : erreur' : 'Résultat',
+            data: { id: bloc.tool_use_id, result: court(texteDe(bloc.content)), isError: Boolean(bloc.is_error) },
+            evenement: 'resultat_outil',
+          }),
+        );
     case 'rate_limit_event': {
       const usage = usageFromRateLimit(message.rate_limit_info);
       if (!usage) return [{ type: 'arret', erreur: true, raison: 'Claude Code n’a pas donné le niveau de l’abonnement sur la semaine : arrêté par prudence.' }];
@@ -567,7 +582,19 @@ function lancer(
   // sont masqués dans tout ce que Hive garde (journal, résultat) ou publie (pull request).
   const secrets = [token];
   const masquer = (texte: string) => secrets.reduce((t, s) => t.replaceAll(s, '[secret masqué]'), texte);
-  const log = (titre: string, data?: unknown) => ctx.log(masquer(titre), data === undefined ? undefined : JSON.parse(masquer(JSON.stringify(data))));
+  const log = (titre: string, data?: unknown, type: 'log' | 'appel_outil' | 'resultat_outil' = 'log') => {
+    const propre = data === undefined ? undefined : JSON.parse(masquer(JSON.stringify(data)));
+    if (type === 'log') ctx.log(masquer(titre), propre);
+    else recordEvent(ctx.run.id, type, masquer(titre), propre);
+  };
+  // L'abonnement au journal quand son niveau sur la semaine (celui du seuil) change : pas à chaque requête.
+  let semaineNotee: string | null = null;
+  const noterAbonnement = (usage: Parameters<typeof ligneAbonnement>[0], suffixe = '') => {
+    const semaine = usage.week ? pourcent(usage.week.utilization) : '?';
+    if (semaine === semaineNotee) return;
+    semaineNotee = semaine;
+    ctx.log(`${ligneAbonnement(usage)}${suffixe}`, usage);
+  };
   const projet = instructionsProjet(espaceDe(ctx.agent.id));
   // Les outils de Hive activés pour l'agent (carnet, serveurs, tickets…), par le pont MCP de cette exécution. Sa
   // configuration (avec le secret du pont) va dans le dossier privé du lancement, effacé à la fin.
@@ -589,6 +616,7 @@ function lancer(
     preparation
       ? `Tu es sur la branche ${preparation.branche}, créée pour toi. Commite ton travail avec des messages clairs. Ne change pas de branche et ne pousse rien : Hive s'en charge.`
       : 'Simulation : ne modifie aucun fichier et ne commite rien. Décris ce que tu ferais.',
+    'Ce que tu écris entre deux actions s’affiche en direct, comme l’avancement de ton travail : à chaque étape (comprendre, modifier, tester, regarder le rendu), dis en une phrase courte, en français, ce que tu fais.',
     'Ta réponse finale, en français et en quelques lignes : ce que tu as fait, ce qui reste à faire, ce qui a posé problème.',
   ]
     .filter(Boolean)
@@ -679,7 +707,7 @@ function lancer(
     const sonde = setInterval(() => {
       sonderAbonnement().then(
         (usage) => {
-          ctx.log(`${ligneAbonnement(usage)} (vérification en cours de route)`, usage);
+          noterAbonnement(usage, ' (vérification en cours de route)');
           const depasse = overLimit(usage);
           if (depasse) stop(`Seuil atteint : ${depasse}. Claude Code arrêté.`, false);
         },
@@ -728,13 +756,13 @@ function lancer(
           }
           for (const suite of lireMessage(message)) {
             if (suite.type === 'journal') {
-              log(suite.titre, suite.data);
+              log(suite.titre, suite.data, suite.evenement);
               derniereEtape = masquer(suite.titre);
             }
             else if (suite.type === 'arret') stop(suite.raison, suite.erreur);
             else if (suite.type === 'abonnement') {
               saveUsage(suite.usage);
-              ctx.log(ligneAbonnement(suite.usage), suite.usage);
+              noterAbonnement(suite.usage);
               const depasse = overLimit(suite.usage);
               if (depasse) stop(`Seuil atteint : ${depasse}. Claude Code arrêté.`, false);
             } else resultat = suite;
