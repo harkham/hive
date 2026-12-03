@@ -558,7 +558,7 @@ dit combien de ses outils sont activés, et permet de tous les activer et de ré
 viennent de deux sortes de sources.
 
 **Les paquets intégrés** (`src/tools/packs.ts`) sont du code du dépôt : aujourd'hui `carnet`, `web`, `notifications`,
-`mail`, `fichiers-travail`, `serveurs`, `google-drive` et `france-travail`.
+`mail`, `fichiers-travail`, `serveurs` et `google-drive`.
 
 **Les serveurs MCP** (Model Context Protocol) s'installent depuis la page Outils. Hive est le client MCP : leurs
 appels passent par `ctx.runTools`, donc par le journal, la simulation et la validation. Un outil MCP activé
@@ -706,22 +706,6 @@ Outils : `drive_chercher`, `drive_lister`, `drive_lire` (Docs, Sheets, fichiers 
   toujours tout le Drive. Le dossier est rangé dans le coffre (`google.folder_id`) ; « Retirer la limite » rend tout
   le Drive.
 
-## France Travail
-
-Les offres d'emploi par l'API officielle **Offres d'emploi v2** de France Travail.
-
-1. Sur [francetravail.io](https://francetravail.io/compte/applications), une application abonnée à l'API « Offres
-   d'emploi ».
-2. Dans Outils → France Travail, colle son identifiant client et sa clé secrète (rangés dans le coffre), puis
-   « Enregistrer et tester ».
-3. Active les outils pour un agent : `offres_chercher` (mots-clés, ville ou département, rayon, contrat, publiées depuis
-   N jours, expérience…) et `offre_detail` (description, compétences, salaire, lien pour postuler).
-
-Hive demande un jeton à France Travail (client credentials) et le garde en mémoire jusqu'à son expiration. Une ville se
-donne par son nom : Hive la traduit en code INSEE avec le référentiel des communes. Les coordonnées des recruteurs ne
-sont jamais renvoyées à Claude. La [licence de réutilisation](https://francetravail.io/produits-partages/documentation/conditions-dutilisation-api/licence-offres-emploi)
-interdit de rediffuser les offres à des tiers.
-
 ## Déboguer un harnais
 
 - **Dans l'interface** : le journal d'une exécution est découpé en tours. Pour chacun : la requête exacte (prompt
@@ -774,7 +758,7 @@ harnais/
 agents/               les agents livrés (Hive, Carnet), copiés dans data/agents au premier démarrage
 src/
   sdk.ts              ce qu'un harnais importe : defineHarness, defineTool, defineServerTool, textOf, z
-  tools/              les paquets d’outils intégrés (carnet, web, google-drive, france-travail, mail, fichiers-travail)
+  tools/              les paquets d’outils intégrés (carnet, web, google-drive, mail, fichiers-travail)
                       et leur liste (packs.ts),
                       et les autres agents comme outils (agents.ts)
   core/

@@ -427,11 +427,6 @@ export const toolsApi = {
   saveGoogleClient: (clientId: string, clientSecret: string) =>
     request<GoogleStatus>('PUT', '/api/google/client', { clientId, clientSecret }),
   disconnectGoogle: () => request<GoogleStatus>('POST', '/api/google/disconnect'),
-  franceTravail: () => request<{ configured: boolean }>('GET', '/api/francetravail/status'),
-  saveFranceTravail: (clientId: string, clientSecret: string) =>
-    request<{ configured: boolean; test: { ok: boolean; message: string } }>('PUT', '/api/francetravail/client', { clientId, clientSecret }),
-  testFranceTravail: () => request<{ ok: boolean; message: string }>('POST', '/api/francetravail/test'),
-  forgetFranceTravail: () => request<{ configured: boolean }>('DELETE', '/api/francetravail/client'),
   setGoogleFolder: (link: string) => request<GoogleStatus>('PUT', '/api/google/folder', { link }),
   clearGoogleFolder: () => request<GoogleStatus>('DELETE', '/api/google/folder'),
   mail: () => request<MailView>('GET', '/api/mail'),

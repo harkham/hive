@@ -3,7 +3,6 @@
 // Pour en ajouter un : écrire ses outils dans src/tools/<nom>.ts et l'ajouter à la liste ci-dessous.
 import type { AnyTool } from '../core/types.ts';
 import { carnetTools } from './carnet.ts';
-import { franceTravailStatus, franceTravailTools } from './france-travail.ts';
 import { googleDriveTools, googleStatus } from './google-drive.ts';
 import { listMailAccounts } from '../core/mail.ts';
 import { listDevices } from '../core/push.ts';
@@ -94,13 +93,6 @@ export const packs: Pack[] = [
       }
       return { ready: false, message: s.configured ? 'Identifiant enregistré, connexion à faire' : 'À configurer' };
     },
-  },
-  {
-    id: 'france-travail',
-    name: 'France Travail',
-    description: 'Chercher des offres d’emploi et lire leur détail, par l’API officielle Offres d’emploi (ton application francetravail.io).',
-    tools: franceTravailTools,
-    status: () => (franceTravailStatus().configured ? { ready: true, message: 'Application enregistrée' } : { ready: false, message: 'À configurer' }),
   },
 ];
 

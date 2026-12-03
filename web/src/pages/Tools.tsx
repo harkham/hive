@@ -168,7 +168,6 @@ function SourceRow({ source, onChange }: { source: ToolSource; onChange: () => v
           {source.error && <div className="error-box">{source.error}</div>}
           <ErrorBox message={error} />
           {source.id === 'google-drive' && <GoogleSetup onChange={onChange} />}
-          {source.id === 'france-travail' && <FranceTravailSetup onChange={onChange} />}
           {source.id === 'mail' && <MailSetup onChange={onChange} />}
           {source.details?.oauth && <McpOAuth id={source.id} oauth={source.details.oauth} onChange={onChange} />}
           {source.tools.length > 0 && (
@@ -274,86 +273,6 @@ function GoogleSetup({ onChange }: { onChange: () => void }) {
         </div>
       )}
     </div>
-  );
-}
-
-/** France Travail : l'identifiant et la clé de ton application francetravail.io (abonnée à l'API Offres d'emploi). */
-function FranceTravailSetup({ onChange }: { onChange: () => void }) {
-  const { data: status, reload } = useData(toolsApi.franceTravail, []);
-  const [clientId, setClientId] = useState('');
-  const [clientSecret, setClientSecret] = useState('');
-  const [editing, setEditing] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; message: string }>();
-  const [busy, setBusy] = useState(false);
-  if (!status) return null;
-
-  async function act(call: () => Promise<{ ok: boolean; message: string } | undefined>) {
-    setBusy(true);
-    try {
-      setResult(await call());
-    } catch (e) {
-      setResult({ ok: false, message: e instanceof Error ? e.message : String(e) });
-    }
-    setBusy(false);
-    reload();
-    onChange();
-  }
-
-  if (status.configured && !editing) {
-    return (
-      <>
-        <div className="row">
-          <span>Application enregistrée.</span>
-          <button disabled={busy} onClick={() => act(toolsApi.testFranceTravail)}>
-            Tester la connexion
-          </button>
-          <button className="ghost" onClick={() => setEditing(true)}>
-            Remplacer
-          </button>
-          <button className="ghost" disabled={busy} onClick={() => act(async () => (await toolsApi.forgetFranceTravail(), undefined))}>
-            Oublier
-          </button>
-        </div>
-        {result && <p className={result.ok ? 'notice' : 'error-box'}>{result.message}</p>}
-      </>
-    );
-  }
-
-  return (
-    <>
-      <p className="muted small">
-        Sur{' '}
-        <a href="https://francetravail.io/compte/applications" target="_blank" rel="noopener noreferrer">
-          francetravail.io, Mes applications
-        </a>
-        , ouvre une application abonnée à l’API « Offres d’emploi », puis colle ici son identifiant client et sa clé secrète. Ils sont
-        rangés dans le coffre.
-      </p>
-      <div className="row">
-        <input placeholder="Identifiant client" value={clientId} onChange={(e) => setClientId(e.target.value)} />
-        <input placeholder="Clé secrète" type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} />
-        <button
-          disabled={busy || clientId.trim().length < 10 || clientSecret.trim().length < 10}
-          onClick={() =>
-            act(async () => {
-              const saved = await toolsApi.saveFranceTravail(clientId, clientSecret);
-              setClientId('');
-              setClientSecret('');
-              setEditing(false);
-              return saved.test;
-            })
-          }
-        >
-          Enregistrer et tester
-        </button>
-        {editing && (
-          <button className="ghost" onClick={() => setEditing(false)}>
-            Annuler
-          </button>
-        )}
-      </div>
-      {result && <p className={result.ok ? 'notice' : 'error-box'}>{result.message}</p>}
-    </>
   );
 }
 
