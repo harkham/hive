@@ -3,8 +3,8 @@
 // sa sortie standard une à une, sa sortie d'erreur, sa fin, et de quoi l'arrêter.
 //
 // Chaque lancement a un dossier privé, effacé ensuite : HOME neuf (rien d'une exécution n'atteint la suivante) et les
-// fichiers demandés (la configuration du pont MCP, avec son secret). « {{prive}} » dans les arguments désigne ce
-// dossier. En local, il est dans data/lancements ; avec le lanceur, dans le conteneur de Claude Code, hors du volume
+// fichiers demandés (la configuration du pont MCP, avec son secret). « {{prive}} » dans les arguments et dans ces
+// fichiers désigne ce dossier. En local, il est dans data/lancements ; avec le lanceur, dans le conteneur de Claude Code, hors du volume
 // partagé.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -99,7 +99,7 @@ function enLocal(lancement: LancementLocal, suivi: Suivi): { arreter(): void } {
   const prive = fs.mkdtempSync(path.join(racine, 'l-'));
   const home = path.join(prive, 'home');
   fs.mkdirSync(home);
-  for (const [nom, contenu] of Object.entries(lancement.fichiers ?? {})) fs.writeFileSync(path.join(prive, path.basename(nom)), contenu, { mode: 0o600 });
+  for (const [nom, contenu] of Object.entries(lancement.fichiers ?? {})) fs.writeFileSync(path.join(prive, path.basename(nom)), contenu.replaceAll(PRIVE, prive), { mode: 0o600 });
   const effacer = () => fs.rmSync(prive, { recursive: true, force: true });
 
   let fini = false;

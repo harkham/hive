@@ -123,8 +123,9 @@ spec:
               cpu: 10m
               memory: 64Mi
             limits:
-              # Claude Code, plus ce que lancent les tâches (npm install, tests, builds).
-              memory: 2Gi
+              # Claude Code, plus ce que lancent les tâches (npm install, tests, builds, serveur de développement) et
+              # son navigateur (Chromium sans écran).
+              memory: 3Gi
           securityContext:
             allowPrivilegeEscalation: false
       volumes:

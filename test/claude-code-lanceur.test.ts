@@ -90,6 +90,27 @@ test('ce que Claude Code laisse tourner (un serveur de développement) est arrê
   assert.equal(vivant(), false);
 });
 
+test('par le lanceur, Claude Code a un navigateur limité au local, ses captures dans le dossier privé ; pas en simulation', async () => {
+  const lire = () => JSON.parse(fs.readFileSync(path.join(faux, 'config.json'), 'utf8')) as { argv: string[]; mcp: { mcpServers: Record<string, { args: string[]; env: Record<string, string> }> } | null };
+  const run = await (await lancer('config-mcp')).done;
+  assert.equal(run.status, 'termine', run.error ?? '');
+  const { argv, mcp } = lire();
+  assert.ok(argv.includes('mcp__navigateur'));
+  const navigateur = mcp!.mcpServers.navigateur!;
+  const sortie = navigateur.args[navigateur.args.indexOf('--output-dir') + 1]!;
+  assert.match(sortie, /^\/.+\/lancement-[^/]+\/navigateur$/, 'le vrai dossier privé, hors du clone');
+  assert.ok(!sortie.includes('{{prive}}'));
+  assert.equal(navigateur.args[navigateur.args.indexOf('--allowed-origins') + 1], 'http://localhost:*;http://127.0.0.1:*');
+  assert.match(navigateur.args[navigateur.args.indexOf('--blocked-origins') + 1]!, /127\.0\.0\.1:8090/);
+  assert.equal(navigateur.env.PLAYWRIGHT_BROWSERS_PATH, '/ms-playwright');
+
+  const { startRun } = await import('../src/core/runner.ts');
+  const simulation = await startRun('projet', { trigger: 'test', task: 'config-mcp', dryRun: true }).done;
+  assert.equal(simulation.status, 'termine', simulation.error ?? '');
+  assert.ok(!lire().argv.includes('mcp__navigateur'));
+  assert.equal(lire().mcp?.mcpServers.navigateur, undefined);
+});
+
 test('le conteneur de Claude Code arrêté en pleine tâche : une erreur, puis le projet repart', async () => {
   const { runId, done } = await lancer('attendre');
   void runId;

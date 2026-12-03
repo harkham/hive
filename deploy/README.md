@@ -46,7 +46,7 @@ pod hive
 ├─ conteneur hive          /data entier (base, coffre), HIVE_VAULT_KEY, git
 │      │ « lance claude avec ces arguments » (lanceur, 127.0.0.1:8090)
 │      ▼
-└─ conteneur claude-code   Claude Code et pnpm (versions figées dans son Dockerfile), git, node et npm
+└─ conteneur claude-code   Claude Code, pnpm et Chromium (versions figées dans son Dockerfile), git, node, npm
                            ne voit que /data/espaces (volume hive-espaces : les clones)
                            appelle les outils de Hive par le pont (127.0.0.1:8080, le même pod)
 ```
@@ -63,6 +63,11 @@ pod hive
   (`/mcp/execution`) : le reste de son API refuse les connexions venues de 127.0.0.1. De l'extérieur, le pont
   n'existe pas (404). Un dépôt piégé pourrait encore envoyer ailleurs le token de l'abonnement (Claude Code en a
   besoin) : ne connecte que des dépôts dont tu connais le code.
+- **Son navigateur** : Chromium sans écran et le serveur MCP de Playwright (versions figées dans son Dockerfile),
+  avec le bac à sable de Chromium. Il n'ouvre que les adresses locales, ni Hive (8080) ni le lanceur (8090), mais
+  cette liste n'est pas une barrière : c'est le lanceur qui refuse toute requête venue d'un navigateur (en-tête
+  `Origin`, ou un autre nom que 127.0.0.1). Quand Claude Code (ou la vérification) finit, le lanceur arrête tout son
+  groupe de processus : rien ne reste en route, ni serveur de développement ni navigateur.
 - **Les projets ne sont pas cloisonnés entre eux** : dans le conteneur, tout tourne sous le même utilisateur. Le code
   d'un dépôt peut lire le clone d'un autre projet, et le secret du pont d'une exécution en cours. Si c'est un problème,
   ne fais tourner qu'un projet à la fois.

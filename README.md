@@ -349,6 +349,12 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
   15 minutes, il est arrêté et le ticket passe **Bloqué** avec l'explication, puis Hive passe au suivant. Le temps
   qu'un outil de Hive attend ta réponse ne compte pas. Pendant une exécution, sa page dit depuis quand rien n'a bougé.
 
+  **Un navigateur pour voir le rendu** (sur le serveur seulement) : Claude Code a un Chromium sans écran (le serveur
+  MCP de Playwright, outils `mcp__navigateur`). Il lance le serveur de développement du projet en tâche de fond,
+  ouvre les pages, clique, redimensionne la fenêtre (téléphone) et regarde des captures. Le navigateur n'ouvre que les
+  adresses locales, ni Hive ni le lanceur ; les captures restent dans le dossier privé du lancement, effacé à la fin,
+  jamais dans le dépôt. Ce que Claude Code a lancé est arrêté quand il a fini. Pas en simulation.
+
   Une notification à la fin (« 2 à valider, 1 bloqué »). Chaque ticket part de la branche principale : traités ensemble,
   ils donnent des pull requests indépendantes, qui peuvent se contredire. L'onglet Dépôt du projet montre :
   les branches de Hive (publiées ou non, avec « Publier » pour une publication ratée, et l'état de leur pull

@@ -17,6 +17,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { config } from '../../src/config.ts';
 import { claudeCodeToken, overLimit, saveUsage, getUsage, sonderAbonnement, usageFromRateLimit } from '../../src/core/claude-code.ts';
 import { envGit, espaceDe, espacePret, preparer, terminer, type AccesGithub, type Bilan, type Preparation } from '../../src/core/espaces.ts';
 import { githubToken } from '../../src/core/github.ts';
@@ -58,6 +59,26 @@ const OUTILS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash(git:*)', 'Bash(np
 const OUTILS_SIMULATION = ['Read', 'Glob', 'Grep', 'Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(ls:*)'];
 /** Hive gère les branches et pousse lui-même. */
 const INTERDITS = ['Bash(git push:*)', 'Bash(git switch:*)', 'Bash(git checkout:*)', 'Bash(git remote:*)', 'Bash(git config:*)'];
+
+// Le navigateur de Claude Code : Chromium sans écran, par le serveur MCP de Playwright, installés dans son conteneur
+// (deploy/claude-code/Dockerfile) ; donc seulement par le lanceur, et pour une vraie exécution. Il n'ouvre que les
+// adresses locales (le serveur de développement du projet), ni Hive (8080) ni le lanceur (8090). Ses captures vont
+// dans le dossier privé du lancement, effacé à la fin : jamais dans le clone, donc jamais dans une pull request.
+const NAVIGATEUR = {
+  type: 'stdio',
+  command: 'playwright-mcp',
+  args: [
+    '--headless',
+    '--browser', 'chromium',
+    '--isolated',
+    '--viewport-size', '1280x800',
+    '--output-dir', '{{prive}}/navigateur',
+    '--allowed-origins', 'http://localhost:*;http://127.0.0.1:*',
+    '--blocked-origins', ['8080', '8090'].flatMap((port) => [`http://localhost:${port}`, `http://127.0.0.1:${port}`]).join(';'),
+  ],
+  // Le lanceur ne transmet pas l'environnement de l'image : où trouver Chromium.
+  env: { PLAYWRIGHT_BROWSERS_PATH: '/ms-playwright' },
+};
 
 // ---- Ce que dit Claude Code (une ligne de --output-format stream-json), traduit pour le journal
 
@@ -548,12 +569,16 @@ function lancer(
   // configuration (avec le secret du pont) va dans le dossier privé du lancement, effacé à la fin.
   const pont = ouvrirPont(ctx, (t) => masquer(t));
   if (pont) secrets.push(pont.secret);
+  const navigateur = preparation !== null && config.claudeCodeLanceur !== null;
   const consignes = [
     ctx.instructions().trim(),
     projet ? `Les instructions du projet (son CLAUDE.md, lu pour toi par Hive) :\n\n${projet}` : null,
     travail.consignes?.(pont !== null) ?? null,
     verificationDe(ctx.agent.id)
       ? `Quand tu auras fini, Hive lancera lui-même la vérification du projet (\`${verificationDe(ctx.agent.id)}\`) : ne la lance pas en entier. Pour avancer, une commande ciblée suffit (un test précis, un typecheck). Les installations de dépendances (npm, pnpm) restent à toi.`
+      : null,
+    navigateur
+      ? 'Tu as un navigateur (les outils mcp__navigateur, Chromium sans écran) pour voir le rendu de ce que tu changes : lance le serveur de développement du projet en tâche de fond (son script npm ou pnpm), puis ouvre-le sur http://localhost:<port>. Il n’ouvre que les adresses locales. Pour le téléphone, redimensionne la fenêtre (390 × 844). Ses captures restent hors du dépôt. Ce que tu lances est arrêté quand tu as fini.'
       : null,
     'Tu travailles pour Hive, sans personne pour te répondre en direct : ne pose pas de question, fais au mieux et dis-le dans ta réponse finale.',
     'Personne ne peut taper au clavier : ne lance aucune commande interactive, et ferme l’entrée de celles qui pourraient en attendre une (`commande < /dev/null`). N’attends pas sans fin une commande ou une tâche de fond : si elle ne finit pas, arrête-la et dis-le.',
@@ -569,7 +594,11 @@ function lancer(
   const advisor = advisorDe(ctx.agent.id);
   if (advisor) ctx.log('Advisor : Fable, consulté quand Claude Code le juge utile');
   // timeout : Claude Code abandonne un outil resté silencieux 5 minutes ; celui de Hive peut attendre ta réponse.
-  const configMcp = pont ? JSON.stringify({ mcpServers: { hive: { type: 'http', url: pont.url, headers: { Authorization: `Bearer ${pont.secret}` }, timeout: ATTENTE_OUTIL_MS } } }) : null;
+  const serveurs = {
+    ...(pont ? { hive: { type: 'http', url: pont.url, headers: { Authorization: `Bearer ${pont.secret}` }, timeout: ATTENTE_OUTIL_MS } } : {}),
+    ...(navigateur ? { navigateur: NAVIGATEUR } : {}),
+  };
+  const configMcp = Object.keys(serveurs).length ? JSON.stringify({ mcpServers: serveurs }) : null;
   const args = [
     '-p',
     '--output-format', 'stream-json',
@@ -583,11 +612,11 @@ function lancer(
     // le token ailleurs (ANTHROPIC_BASE_URL). Son HOME est neuf : rien d'autre n'est chargé. Revers : Claude Code ne
     // lit plus le CLAUDE.md lui-même, Hive le lui donne (plus haut).
     '--setting-sources', 'user',
-    // Seulement le pont de Hive : pas les serveurs MCP qu'un .mcp.json du dépôt déclarerait.
+    // Seulement le pont de Hive et le navigateur : pas les serveurs MCP qu'un .mcp.json du dépôt déclarerait.
     '--strict-mcp-config',
     ...(configMcp ? ['--mcp-config', '{{prive}}/mcp.json'] : []),
     // mcp__hive : Hive applique lui-même les niveaux d'accès de ses outils (et la simulation).
-    '--allowedTools', ...(preparation ? OUTILS : OUTILS_SIMULATION), ...(pont ? ['mcp__hive'] : []),
+    '--allowedTools', ...(preparation ? OUTILS : OUTILS_SIMULATION), ...(pont ? ['mcp__hive'] : []), ...(navigateur ? ['mcp__navigateur'] : []),
     '--disallowedTools', ...INTERDITS,
   ];
 

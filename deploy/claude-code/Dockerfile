@@ -9,6 +9,13 @@ RUN apt-get update \
 # Les versions sont figées : une nouvelle version se choisit ici, puis se déploie (jamais de mise à jour seule).
 # pnpm : pour les projets qui l'utilisent (installer les dépendances, lancer les tests).
 RUN npm install -g @anthropic-ai/claude-code@2.1.334 pnpm@12.25.1 && npm cache clean --force
+# Un navigateur pour Claude Code : le serveur MCP de Playwright et son Chromium sans écran (avec les bibliothèques
+# système qu'il demande), pour lancer le projet et en voir le rendu. Le lanceur ne transmet pas l'environnement de
+# l'image : le harnais redonne PLAYWRIGHT_BROWSERS_PATH au serveur, dans sa configuration MCP.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN npm install -g @playwright/mcp@0.0.86 && npm cache clean --force \
+  && node /usr/local/lib/node_modules/@playwright/mcp/node_modules/playwright/cli.js install --with-deps chromium \
+  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY lanceur.mjs ./
 USER node

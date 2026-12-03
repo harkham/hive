@@ -37,6 +37,12 @@ process.stdin.on('data', (d) => (task += d)).on('end', () => {
   if (process.argv[process.argv.indexOf('--advisor') + 1] === 'fable') out({ type: 'assistant', message: { content: [{ type: 'server_tool_use', id: 'srv', name: 'advisor', input: {} }] } });
   if (task.includes('seuil')) out({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { seven_day: { utilization: 0.9, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } });
   if (task.includes('travail-puis-attendre')) require('fs').writeFileSync('fait.txt', task);
+  // Ce que Claude Code reçoit : ses arguments, et la configuration MCP (le pont, le navigateur).
+  if (task.includes('config-mcp')) {
+    const i = process.argv.indexOf('--mcp-config');
+    const mcp = i < 0 ? null : JSON.parse(require('fs').readFileSync(process.argv[i + 1], 'utf8'));
+    require('fs').writeFileSync(require('path').join(__dirname, 'config.json'), JSON.stringify({ argv: process.argv.slice(2), mcp }));
+  }
   if (/attendre|cle-api|seuil/.test(task)) return setInterval(() => {}, 1000);
   // Les tickets : appeler un outil de Hive par le pont (la configuration MCP donnée à --mcp-config), comme Claude Code.
   const outil = async (name, args) => {

@@ -7,8 +7,8 @@
 //   Un navigateur met toujours l'en-tête Origin sur un POST ; un nom de domaine qui pointerait ici se voit dans Host.
 // - Ne lance que `claude`, avec son propre PATH, dans un dossier sous ESPACES_DIR (chemin réel vérifié).
 // - Chaque lancement a un dossier privé, dans ce conteneur (hors du volume partagé), effacé à la fin : son HOME neuf et
-//   les fichiers que Hive envoie (la configuration du pont, avec son secret). « {{prive}} » dans les arguments le
-//   désigne.
+//   les fichiers que Hive envoie (la configuration du pont, avec son secret). « {{prive}} » dans les arguments et dans
+//   ces fichiers le désigne.
 // - Répond une enveloppe JSON par ligne : {t:'out',d} (sortie standard, ligne par ligne), {t:'err',d}, {t:'ping'}
 //   toutes les 30 s (une connexion muette serait coupée), puis {t:'fin',code} ou {t:'echec',erreur}.
 // - « Arrêter » : POST /arreter/<id> (l'id arrive dans la première enveloppe, {t:'debut',id}). Claude Code et ses
@@ -95,7 +95,7 @@ async function lancer(req, res, commande) {
   const home = path.join(prive, 'home');
   fs.mkdirSync(home);
   for (const [nom, contenu] of Object.entries(fichiers ?? {})) {
-    if (typeof contenu === 'string') fs.writeFileSync(path.join(prive, path.basename(nom)), contenu, { mode: 0o600 });
+    if (typeof contenu === 'string') fs.writeFileSync(path.join(prive, path.basename(nom)), contenu.replaceAll('{{prive}}', prive), { mode: 0o600 });
   }
   let fini = false;
   const terminer = (enveloppe) => {
