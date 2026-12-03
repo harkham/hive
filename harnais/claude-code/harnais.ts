@@ -194,14 +194,19 @@ export function decider(o: {
   arret: boolean;
   prevu: boolean;
   erreur: string | null;
+  /** L'erreur est survenue avant que Claude Code démarre (jeton expiré, GitHub injoignable, lanceur arrêté…). */
+  avantDemarrage?: boolean;
   texte: string;
   commits: number;
   bilan: string | null;
   question: string | null;
-}): { statut: Exclude<Statut, 'en_cours'>; question?: string; bilan?: string; stop?: string } {
+}): { statut: Exclude<Statut, 'en_cours'>; question?: string; bilan?: string; stop?: string; panne?: string } {
   const gardee = o.commits ? ' Le travail commencé reste sur sa branche, dans l’espace de travail (non publiée).' : '';
   if (o.arret) return { statut: 'a_faire', bilan: `Arrêté à la demande avant la fin.${gardee}`, stop: 'Arrêté à la demande.' };
   if (o.prevu) return { statut: 'a_faire', bilan: `${o.texte}${gardee}`, stop: o.texte };
+  // Une panne avant le démarrage ne coûte rien et ne dit rien du ticket : il reste à faire, et l'exécution échoue
+  // (une exécution planifiée en échec te prévient). Sinon, chaque soir, un ticket de plus partirait en « Bloqué ».
+  if (o.erreur && o.avantDemarrage) return { statut: 'a_faire', bilan: `Pas traité : ${o.erreur}`, stop: o.erreur, panne: o.erreur };
   if (o.erreur) return { statut: 'bloque', question: `Erreur : ${o.erreur}`, stop: `Arrêt après une erreur sur un ticket : ${o.erreur}` };
   const question = o.question ?? o.texte.match(/^question\s*:\s*([\s\S]+)/i)?.[1]?.trim() ?? null;
   if (question) return { statut: 'bloque', question, ...(gardee ? { bilan: gardee.trim() } : {}) };
@@ -303,6 +308,7 @@ async function traiterTickets(ctx: AgentContext, token: string, github: AccesGit
   const faits: string[] = [];
   const compte: Partial<Record<Exclude<Statut, 'en_cours'>, number>> = {};
   let arret: string | null = null;
+  let panne: string | null = null;
   for (let traites = 0; ; ) {
     if (consigne.mode === 'nombre' && traites >= consigne.n) break;
     let ticket: Ticket | undefined;
@@ -336,11 +342,15 @@ async function traiterTickets(ctx: AgentContext, token: string, github: AccesGit
     const issue = await traiterUnTicket(ctx, token, github, ticket, contexte);
     compte[issue.statut] = (compte[issue.statut] ?? 0) + 1;
     faits.push(`- n°${ticket.id} « ${ticket.titre} » : ${LIBELLE[issue.statut]}${issue.detail ? ` (${issue.detail})` : ''}`);
+    if (issue.panne) panne = issue.panne;
     if (issue.stop) {
       arret = issue.stop;
       break;
     }
   }
+  // Arrêtée à la demande : les tickets sont rangés, l'exécution finit « Arrêté » (pas « Terminé »), sans notification.
+  ctx.signal.throwIfAborted();
+  if (panne) throw new Error(`Tickets non traités : ${panne} (le ticket est resté « À faire »).`);
   if (!faits.length) return arret ? `Aucun ticket traité : ${arret}` : 'Aucun ticket à faire.';
   const resume = (['a_valider', 'bloque', 'fini', 'a_faire'] as const)
     .filter((s) => compte[s])
@@ -360,21 +370,28 @@ async function traiterUnTicket(
   github: AccesGithub | null,
   ticket: Ticket,
   contexte: string,
-): Promise<{ statut: Exclude<Statut, 'en_cours'>; detail: string | null; stop?: string }> {
+): Promise<{ statut: Exclude<Statut, 'en_cours'>; detail: string | null; stop?: string; panne?: string }> {
   ctx.log(`Ticket n°${ticket.id} : ${ticket.titre}`);
   const passage = { ticketId: ticket.id, bilan: null as string | null, question: null as string | null, masquer: (t: string) => t.replaceAll(token, '[secret masqué]') };
   passages.set(ctx.run.id, passage);
   let preparation: Preparation | null = null;
   let resultat: { texte: string; prevu: boolean } | null = null;
   let erreur: string | null = null;
+  let avantDemarrage = false;
   let bilanGit: Bilan | null = null;
   try {
-    preparation = await preparer(ctx.agent.id, `hive/ticket-${ticket.id}-r${ctx.run.id}`, github);
+    try {
+      preparation = await preparer(ctx.agent.id, `hive/ticket-${ticket.id}-r${ctx.run.id}`, github);
+    } catch (error) {
+      avantDemarrage = true;
+      throw error;
+    }
     if (preparation.recupere) ctx.log(`Travail d’une exécution interrompue rangé sur ${preparation.recupere}`);
     if (preparation.avertissement) ctx.log(preparation.avertissement);
     resultat = await lancer(ctx, token, preparation, { tache: texteTicket(ticket, contexte), consignes: CONSIGNES_TICKET });
   } catch (error) {
     erreur = error instanceof Error ? error.message : String(error);
+    if ((error as { avantDemarrage?: boolean }).avantDemarrage) avantDemarrage = true;
   } finally {
     passages.delete(ctx.run.id);
     if (preparation) {
@@ -389,6 +406,7 @@ async function traiterUnTicket(
     arret: ctx.signal.aborted,
     prevu: resultat?.prevu ?? false,
     erreur,
+    avantDemarrage,
     texte: resultat?.texte ?? '',
     commits: bilanGit?.commits ?? 0,
     bilan: passage.bilan,
@@ -417,7 +435,7 @@ async function traiterUnTicket(
   if (!range) ctx.log(`Ticket n°${ticket.id} déplacé ou supprimé pendant le travail : laissé tel quel.`);
   ctx.log(`Ticket n°${ticket.id} : ${LIBELLE[issue.statut]}`, issue);
   const detail = pr ? `PR n°${pr.number}` : issue.statut === 'bloque' ? extrait(issue.question ?? '', 120) : null;
-  return { statut: issue.statut, detail, ...(issue.stop ? { stop: issue.stop } : {}) };
+  return { statut: issue.statut, detail, ...(issue.stop ? { stop: issue.stop } : {}), ...(issue.panne ? { panne: issue.panne } : {}) };
 }
 
 /** Pousse la branche et ouvre sa pull request : c'est là que tu relis et décides. Renvoie la ligne du résultat. */
@@ -564,7 +582,8 @@ function lancer(
         },
         echec(error) {
           finirSuivi();
-          reject(new Error(masquer(error.message)));
+          // Claude Code n'a pas démarré (absent, lanceur injoignable…) : rien n'a été fait ni consommé.
+          reject(Object.assign(new Error(masquer(error.message)), { avantDemarrage: true }));
         },
         fin(code) {
           finirSuivi();

@@ -72,8 +72,7 @@ test('« Arrêter » pendant un ticket : il revient « À faire », et la suite 
   const { runId, done } = await lancer('Traiter les tickets : tous');
   setTimeout(() => cancelRun(runId), 700);
   const run = await done;
-  assert.equal(run.status, 'termine');
-  assert.match(run.result ?? '', /Arrêt : Arrêté à la demande/);
+  assert.equal(run.status, 'annule', 'l’exécution finit « Arrêté », pas « Terminé »');
   assert.equal(t.getTicket(long.id)!.statut, 'a_faire');
   assert.equal(t.getTicket(suivant.id)!.statut, 'a_faire');
   viderTickets();
@@ -87,5 +86,63 @@ test('le seuil atteint pendant un ticket : il revient « À faire », sans publi
   assert.equal(t.getTicket(seuil.id)!.statut, 'a_faire');
   assert.equal(t.getTicket(suivant.id)!.statut, 'a_faire');
   db().prepare("DELETE FROM dev_settings WHERE key = 'claude-code.usage'").run();
+  viderTickets();
+});
+
+/** Attend la fin d'une exécution (lancée par une route). */
+async function finDe(runId: number) {
+  const { getRun } = await import('../src/core/runs.ts');
+  for (let i = 0; i < 200; i++) {
+    const run = getRun(runId)!;
+    if (run.status !== 'en_cours') return run;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error('exécution trop longue');
+}
+
+test('par les routes : créer des tickets, « Traiter » les 2 premiers, la page du projet les montre rangés', async () => {
+  const creer = (titre: string) => app.inject({ method: 'POST', url: '/api/dev/projets/projet/tickets', payload: { titre } }).then((r) => r.json());
+  const a = await creer('a ticket-rien');
+  const b = await creer('b ticket-fini');
+  const c = await creer('c ticket-rien');
+  const lance = await app.inject({ method: 'POST', url: '/api/dev/projets/projet/traiter', payload: { mode: 'nombre', nombre: 2 } });
+  assert.equal(lance.statusCode, 200, lance.body);
+  const run = await finDe(lance.json().runId);
+  assert.equal(run.task, 'Traiter les tickets : 2 premiers');
+  const page = (await app.inject({ method: 'GET', url: '/api/dev/projets/projet' })).json();
+  const statut = (id: number) => page.tickets.find((x: { id: number }) => x.id === id).statut;
+  assert.deepEqual([statut(a.id), statut(b.id), statut(c.id)], ['fini', 'a_valider', 'a_faire']);
+  // Une liste vide est refusée (400 dans l'application, qui traduit les erreurs de validation ; ici, sans elle, 500).
+  const refus = await app.inject({ method: 'POST', url: '/api/dev/projets/projet/traiter', payload: { mode: 'liste', ids: [] } });
+  assert.ok(refus.statusCode >= 400);
+  viderTickets();
+});
+
+test('Claude Code absent (une panne avant le démarrage) : le ticket reste « À faire », l’exécution échoue', async () => {
+  const ticket = t.creerTicket('projet', { titre: 'ticket-rien' });
+  const avant = process.env.PATH;
+  process.env.PATH = '/usr/bin:/bin';
+  try {
+    const run = await (await lancer('Traiter les tickets : tous')).done;
+    assert.equal(run.status, 'erreur');
+    assert.match(run.error ?? '', /Tickets non traités : Claude Code n’est pas installé/);
+    assert.equal(t.getTicket(ticket.id)!.statut, 'a_faire');
+  } finally {
+    process.env.PATH = avant;
+  }
+  viderTickets();
+});
+
+test('« Publier » après coup : le ticket bloqué sur la publication reçoit sa pull request et passe « À valider »', () => {
+  const ticket = t.creerTicket('projet', { titre: 'publication ratée' });
+  db().prepare("UPDATE dev_tickets SET statut = 'bloque', question = 'Publication impossible', branche = 'hive/ticket-9-r9' WHERE id = ?").run(ticket.id);
+  const relie = t.relierPublication('projet', 'hive/ticket-9-r9', { number: 7, url: 'https://github.com/h/p/pull/7' });
+  assert.equal(relie?.statut, 'a_valider');
+  assert.equal(relie?.pr_numero, 7);
+  assert.equal(relie?.question, null);
+  assert.equal(t.relierPublication('projet', 'hive/autre', { number: 8, url: 'x' }), undefined);
+  // Et quand sa pull request est fusionnée, il passe « Fini ».
+  assert.equal(t.ticketsFusionnes('projet', [7]), 1);
+  assert.equal(t.getTicket(ticket.id)!.statut, 'fini');
   viderTickets();
 });

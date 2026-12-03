@@ -158,7 +158,7 @@ function Tickets({ projet, onChange }: { projet: DevProjetDetail; onChange: () =
                         <span className="carte-numero">n°{t.id}</span>
                         <strong className="carte-titre">{t.titre}</strong>
                         {t.statut === 'bloque' && t.question && <span className="carte-question">{t.question}</span>}
-                        {t.statut !== 'bloque' && t.description && <span className="carte-extrait">{t.description}</span>}
+                        {t.statut !== 'bloque' && t.description && <span className="carte-extrait">{t.description.replace(/\*\*|`/g, '')}</span>}
                         {t.statut === 'en_cours' && <span className="carte-pied info">Claude Code y travaille</span>}
                         {t.pr_numero && <span className="carte-pied">PR n°{t.pr_numero}</span>}
                       </button>

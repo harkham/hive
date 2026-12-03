@@ -275,4 +275,7 @@ test('la consigne « Traiter les tickets » et la décision après un passage', 
   assert.deepEqual(decider({ ...base, erreur: 'boum' }), { statut: 'bloque', question: 'Erreur : boum', stop: 'Arrêt après une erreur sur un ticket : boum' });
   assert.equal(decider({ ...base, arret: true, commits: 3 }).statut, 'a_faire');
   assert.equal(decider({ ...base, prevu: true, texte: 'Seuil atteint.' }).stop, 'Seuil atteint.');
+  const panne = decider({ ...base, erreur: 'lanceur injoignable', avantDemarrage: true });
+  assert.equal(panne.statut, 'a_faire', 'une panne avant le démarrage ne bloque pas le ticket');
+  assert.equal(panne.panne, 'lanceur injoignable');
 });

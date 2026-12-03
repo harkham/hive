@@ -65,6 +65,29 @@ test('le conteneur de Claude Code arrêté en pleine tâche : une erreur, puis l
   assert.equal(suivante.status, 'termine', suivante.error ?? '');
 });
 
+test('les tickets par le lanceur : rangés d’après ce que Claude Code dit par le pont', async () => {
+  const { default: Fastify } = await import('fastify');
+  const { registerDevApi } = await import('../src/api-dev.ts');
+  const { definirAdressePont } = await import('../src/core/pont-mcp.ts');
+  const t = await import('../src/core/tickets.ts');
+  const pont = Fastify();
+  await registerDevApi(pont);
+  await pont.listen({ port: 0, host: '127.0.0.1' });
+  definirAdressePont(`http://127.0.0.1:${(pont.server.address() as { port: number }).port}`);
+  try {
+    const fini = t.creerTicket('projet', { titre: 'ticket-fini' });
+    const question = t.creerTicket('projet', { titre: 'ticket-question' });
+    const run = await (await lancer('Traiter les tickets : tous')).done;
+    assert.equal(run.status, 'termine', run.error ?? '');
+    assert.equal(t.getTicket(fini.id)!.statut, 'a_valider');
+    assert.match(t.getTicket(fini.id)!.bilan ?? '', /\[secret masqué\]/);
+    assert.equal(t.getTicket(question.id)!.statut, 'bloque');
+    assert.equal(t.getTicket(question.id)!.question, 'Bleu ou vert ?');
+  } finally {
+    await pont.close();
+  }
+});
+
 test('depuis le pod, Hive ne répond qu’au pont ; de l’extérieur, le pont n’existe pas', async () => {
   const { buildApp } = await import('../src/app.ts');
   const app = await buildApp();

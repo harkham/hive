@@ -36,6 +36,7 @@ import {
   recupererTickets,
   repondreTicket,
   STATUTS,
+  relierPublication,
   supprimerTicket,
   ticketsFusionnes,
 } from './core/tickets.ts';
@@ -224,10 +225,13 @@ export async function registerDevApi(app: FastifyInstance): Promise<void> {
     if (!depot || !jeton) throw Object.assign(new Error(depot ? 'Ajoute d’abord ton jeton GitHub.' : 'Ce projet n’est pas relié à GitHub.'), { statusCode: 400 });
     if (!espacePret(projet.id)) throw Object.assign(new Error('Pas d’espace de travail pour ce projet.'), { statusCode: 400 });
     try {
-      return await publierBranche(projet.id, { repo: depot.repo, defaultBranch: depot.defaultBranch, token: jeton }, branche, {
+      const pr = await publierBranche(projet.id, { repo: depot.repo, defaultBranch: depot.defaultBranch, token: jeton }, branche, {
         titre: branche,
         corps: `Branche ${branche}, publiée depuis Hive (projet ${projet.def!.name}).`,
       });
+      // La branche d'un ticket : il reçoit sa pull request (et passe « À valider » s'il était bloqué sur la publication).
+      relierPublication(projet.id, branche, pr);
+      return pr;
     } catch (error) {
       throw Object.assign(new Error(explicationPublication(error)), { statusCode: 400 });
     }

@@ -203,3 +203,17 @@ export function ticketsFusionnes(agentId: string, fusionnees: number[]): number 
   }
   return n;
 }
+
+/**
+ * Une branche publiée après coup (« Publier » sur la page du projet) : son ticket reçoit la pull request, et passe
+ * « À valider » s'il était « Bloqué » (sur une publication ratée). Renvoie le ticket, s'il y en a un.
+ */
+export function relierPublication(agentId: string, branche: string, pr: { number: number; url: string }): Ticket | undefined {
+  const ticket = db().prepare("SELECT * FROM dev_tickets WHERE agent_id = ? AND branche = ? AND statut != 'en_cours'").get(agentId, branche) as unknown as Ticket | undefined;
+  if (!ticket) return undefined;
+  const debloque = ticket.statut === 'bloque';
+  db()
+    .prepare('UPDATE dev_tickets SET pr_url = ?, pr_numero = ?, statut = ?, question = ?, position = ?, updated_at = ? WHERE id = ?')
+    .run(pr.url, pr.number, debloque ? 'a_valider' : ticket.statut, debloque ? null : ticket.question, debloque ? positionDans(agentId, 'a_valider', 'fin') : ticket.position, now(), ticket.id);
+  return getTicket(ticket.id);
+}
