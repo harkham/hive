@@ -1,6 +1,6 @@
 // « À valider » : les actions que les agents ont demandées et qui attendent ta décision.
 import { useState } from 'react';
-import { api, type Approval, type Question } from '../api';
+import { api, type AgentSummary, type Approval, type Question } from '../api';
 import { ago, dateTime, EmptyState, ErrorBox, Fold, Json, useData } from '../lib';
 import { Markdown } from '../markdown';
 
@@ -167,6 +167,55 @@ export function QuestionCard({ question, agentName, onAnswered }: { question: Qu
   );
 }
 
+/**
+ * Accepter, ou refuser en disant pourquoi : le motif, facultatif, s'ajoute à la note de retours de l'agent dans le carnet,
+ * qu'il relit à chaque exécution. Claude Code ne relit pas le carnet : ses refus partent sans motif.
+ */
+function Decision({ agent, busy, onDecide }: { agent?: AgentSummary; busy: boolean; onDecide: (accept: boolean, motif?: string) => void }) {
+  const [refusing, setRefusing] = useState(false);
+  const [motif, setMotif] = useState('');
+
+  if (refusing && agent) {
+    return (
+      <form
+        className="refus"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onDecide(false, motif.trim() || undefined);
+        }}
+      >
+        <p className="muted small">Pourquoi ? Facultatif : {agent.name} le retiendra pour la suite.</p>
+        <input
+          aria-label="Pourquoi tu refuses"
+          autoFocus
+          value={motif}
+          onChange={(e) => setMotif(e.target.value)}
+          placeholder="ex. Pas de CDD, seulement des CDI."
+          maxLength={1000}
+        />
+        <div className="row">
+          <button type="submit" disabled={busy}>
+            Refuser
+          </button>
+          <button type="button" className="ghost" onClick={() => setRefusing(false)}>
+            Annuler
+          </button>
+        </div>
+      </form>
+    );
+  }
+  return (
+    <div className="row">
+      <button className="primary" disabled={busy} onClick={() => onDecide(true)}>
+        Accepter et exécuter
+      </button>
+      <button disabled={busy} onClick={() => (agent && agent.harness !== 'claude-code' ? setRefusing(true) : onDecide(false))}>
+        Refuser
+      </button>
+    </div>
+  );
+}
+
 export function ApprovalsPage({ onChange }: { onChange: () => void }) {
   const { data: approvals, error, reload } = useData(() => api.approvals(), [], 5000);
   const { data: questions, reload: reloadQuestions } = useData(() => api.questions('en_attente'), [], 5000);
@@ -175,11 +224,11 @@ export function ApprovalsPage({ onChange }: { onChange: () => void }) {
   const [busy, setBusy] = useState<number>();
   const [actionError, setActionError] = useState<string>();
 
-  async function decide(id: number, accept: boolean) {
+  async function decide(id: number, accept: boolean, motif?: string) {
     setBusy(id);
     setActionError(undefined);
     try {
-      await (accept ? api.accept(id) : api.reject(id));
+      await (accept ? api.accept(id) : api.reject(id, motif));
     } catch (e) {
       setActionError(e instanceof Error ? e.message : String(e));
     }
@@ -242,14 +291,7 @@ export function ApprovalsPage({ onChange }: { onChange: () => void }) {
           ) : (
             <Json value={a.input} />
           )}
-          <div className="row">
-            <button className="primary" disabled={busy === a.id} onClick={() => decide(a.id, true)}>
-              Accepter et exécuter
-            </button>
-            <button disabled={busy === a.id} onClick={() => decide(a.id, false)}>
-              Refuser
-            </button>
-          </div>
+          <Decision agent={agents?.find((ag) => ag.id === a.agent_id)} busy={busy === a.id} onDecide={(accept, motif) => decide(a.id, accept, motif)} />
         </article>
       ))}
 

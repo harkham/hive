@@ -299,7 +299,7 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     if (!run) throw notFound(`Exécution n°${id} introuvable`);
     const agent = getAgent(run.agent_id);
     if (!agent) throw notFound(`L’agent ${run.agent_id} n’existe plus.`);
-    return ajouterRetour({ agentId: agent.id, agentName: agent.def?.name ?? agent.id, runId: id, avis, texte });
+    return ajouterRetour({ agentId: agent.id, agentName: agent.def?.name ?? agent.id, runId: id, quoi: avis === 'bien' ? 'Bien' : 'À corriger', texte });
   });
 
   // ---- Carnet
@@ -363,8 +363,11 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     await acceptApproval(Id.parse(req.params).id);
     return { ok: true };
   });
+  // Un refus peut dire pourquoi : le motif va dans la note de retours de l'agent, qu'il relit à chaque exécution.
   app.post('/api/approvals/:id/reject', async (req) => {
-    rejectApproval(Id.parse(req.params).id);
+    const { id } = Id.parse(req.params);
+    const { motif } = z.object({ motif: z.string().trim().max(1000).optional() }).parse(req.body ?? {});
+    rejectApproval(id, motif || undefined);
     return { ok: true };
   });
 

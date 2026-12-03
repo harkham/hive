@@ -459,9 +459,12 @@ pour tous (choisir d'autres agents reste ta décision). Les notes écrites par u
 l'agent doit retenir : « trop long, trois lignes au plus »). Le premier crée la note « Retours pour <agent> »,
 épinglée et lue par cet agent seul ; les suivants y ajoutent une ligne datée, avec le numéro de l'exécution. L'agent
 la relit donc en entier à chaque exécution (les harnais modèle et chat mettent le carnet dans leur prompt ; Claude Code
-ne l'y met pas, et ses exécutions n'ont pas « Ton retour »). Tu la lis, la réécris ou la condenses dans le carnet comme les autres : son numéro est gardé dans l'état de
-l'agent (`retours_note`), si bien qu'une note renommée reçoit encore les retours suivants ; supprimée, le retour
-suivant en recrée une. C'est une note comme les autres : un agent qui a les outils du carnet peut aussi la modifier,
+ne l'y met pas, et ses exécutions n'ont pas « Ton retour »). **Un refus dans « À valider »** peut aussi dire pourquoi
+(« Refuser », puis un motif facultatif) : pour n'importe quel agent, le motif s'ajoute à la même note, avec l'outil
+refusé (`Refusé (mail_envoyer) : pas de CDD`), et figure dans le journal de l'exécution ; la ligne ne reprend pas le
+résumé de l'action, écrit par l'agent. Sans motif, rien ne change. Tu lis cette note, la réécris ou la condenses
+dans le carnet comme les autres : son numéro est gardé dans l'état de l'agent (`retours_note`), si bien qu'une note
+renommée reçoit encore les retours suivants ; supprimée, le retour suivant en recrée une. C'est une note comme les autres : un agent qui a les outils du carnet peut aussi la modifier,
 et elle compte dans les 20 000 caractères d'épinglées (`ajouterRetour`, `src/core/notes.ts`).
 
 Le harnais modèle met le carnet dans le prompt système, sans le laisser grossir avec lui :

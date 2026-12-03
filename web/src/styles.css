@@ -1529,6 +1529,11 @@ pre.plain {
   max-width: 75ch;
   font-size: 15px;
 }
+/* Le motif d'un refus (À valider) : la phrase, le champ, puis les boutons. */
+.refus {
+  display: grid;
+  gap: 8px;
+}
 /* Ton retour sur une exécution : l'avis, la phrase et le bouton, à la largeur d'une lecture. */
 .retour {
   display: grid;

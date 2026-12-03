@@ -303,7 +303,7 @@ export const api = {
   adoptNote: (id: number) => request<Note>('POST', `/api/notes/${id}/adopter`),
   approvals: (status?: Approval['status']) => request<Approval[]>('GET', `/api/approvals${status ? `?status=${status}` : ''}`),
   accept: (id: number) => request<{ ok: boolean }>('POST', `/api/approvals/${id}/accept`),
-  reject: (id: number) => request<{ ok: boolean }>('POST', `/api/approvals/${id}/reject`),
+  reject: (id: number, motif?: string) => request<{ ok: boolean }>('POST', `/api/approvals/${id}/reject`, motif ? { motif } : undefined),
   hook: (id: string) => request<{ hook: HookInfo | null }>('GET', `/api/agents/${id}/adresse`),
   createHook: (id: string) => request<{ token: string; hook: HookInfo }>('POST', `/api/agents/${id}/adresse`),
   deleteHook: (id: string) => request<{ hook: null }>('DELETE', `/api/agents/${id}/adresse`),

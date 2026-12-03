@@ -11,7 +11,7 @@ import { saveAttachments } from './attachments.ts';
 import { conversationFor, touchConversation } from './conversations.ts';
 import { recordEvent } from './journal.ts';
 import { askUser } from './questions.ts';
-import { notesFor } from './notes.ts';
+import { ajouterRetour, notesFor } from './notes.ts';
 import { getAgent, getReadyAgent } from './registry.ts';
 import { addUsage, finishRun, getRun, insertRun, type Run } from './runs.ts';
 import { getSettings } from './settings.ts';
@@ -308,12 +308,21 @@ export async function acceptApproval(id: number): Promise<void> {
   }
 }
 
-export function rejectApproval(id: number): void {
+/**
+ * Refuse une demande. Avec un motif, il s'ajoute à la note de retours de l'agent qui l'a faite, quel qu'il soit : il
+ * saura pourquoi la prochaine fois. La ligne garde l'outil et ton motif, pas le résumé de l'action : écrit par l'agent,
+ * il peut contenir du texte venu de l'extérieur (un mail, une page), qui n'a rien à faire dans une note épinglée.
+ */
+export function rejectApproval(id: number, motif?: string): void {
   const approval = getApproval(id);
   if (!approval || approval.status !== 'en_attente' || accepting.has(id)) throw new Error(`Demande n°${id} introuvable ou déjà traitée`);
   decideApproval(id, 'refusee', null);
+  const agent = getAgent(approval.agent_id);
+  if (motif && agent) {
+    ajouterRetour({ agentId: agent.id, agentName: agent.def?.name ?? agent.id, runId: approval.run_id, quoi: `Refusé (${approval.tool})`, texte: motif });
+  }
   if (approval.run_id !== null) {
-    recordEvent(approval.run_id, 'validation', `Demande n°${id} refusée`);
+    recordEvent(approval.run_id, 'validation', `Demande n°${id} refusée${motif ? ` : ${motif.replace(/\s+/g, ' ')}` : ''}`);
     purgeIfSettled(approval.run_id);
   }
 }

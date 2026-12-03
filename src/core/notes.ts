@@ -120,14 +120,16 @@ export function deleteNote(id: number): void {
 }
 
 /**
- * Ton retour sur une exécution : une ligne ajoutée à la note de retours de l'agent, épinglée et lue par lui seul, qu'il
- * relit donc en entier à chaque exécution. Tu la lis, la réécris ou la condenses dans le carnet comme les autres.
- * Son numéro est gardé dans l'état de l'agent, pour la retrouver même renommée ; supprimée, le retour suivant en recrée une.
+ * Ton retour sur une exécution (« Bien », « À corriger ») ou ton motif de refus d'une demande (« Refusé (mail_envoyer) ») :
+ * une ligne ajoutée à la note de retours de l'agent, épinglée et lue par lui seul, qu'il relit donc en entier à chaque
+ * exécution. Tu la lis, la réécris ou la condenses dans le carnet comme les autres. Son numéro est gardé dans l'état de
+ * l'agent, pour la retrouver même renommée ; supprimée, le retour suivant en recrée une.
  */
-export function ajouterRetour(input: { agentId: string; agentName: string; runId: number; avis: 'bien' | 'a_corriger'; texte: string }): Note {
+export function ajouterRetour(input: { agentId: string; agentName: string; runId: number | null; quoi: string; texte: string }): Note {
   const state = stateFor(input.agentId);
   // Une ligne par retour : un texte sur plusieurs lignes est remis sur la sienne.
-  const line = `- ${now().slice(0, 10)} · exécution ${input.runId} · ${input.avis === 'bien' ? 'Bien' : 'À corriger'} : ${input.texte.trim().replace(/\s+/g, ' ')}`;
+  const origine = input.runId === null ? '' : ` · exécution ${input.runId}`;
+  const line = `- ${now().slice(0, 10)}${origine} · ${input.quoi} : ${input.texte.trim().replace(/\s+/g, ' ')}`;
   const existing = getNote(state.get<number>('retours_note') ?? 0);
   if (existing) return updateNote(existing.id, { content: `${existing.content.trimEnd()}\n${line}` });
   const note = createNote({

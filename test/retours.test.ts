@@ -1,5 +1,5 @@
-// Tes retours sur une exécution : ajoutés à la note « Retours pour <agent> » du carnet, épinglée et lue par cet agent
-// seul, qu'il relit donc à chaque exécution. Faux Claude : rien de facturé.
+// Tes retours sur une exécution, et tes motifs de refus dans « À valider » : ajoutés à la note « Retours pour <agent> »
+// du carnet, épinglée et lue par cet agent seul, qu'il relit donc à chaque exécution. Faux Claude : rien de facturé.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -13,9 +13,11 @@ import type { BetaMessage, ClaudeParams } from '../src/core/types.ts';
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hive-retours-'));
 process.env.HIVE_VAULT_KEY = crypto.randomBytes(32).toString('base64');
 
-const { loadAgents } = await import('../src/core/registry.ts');
+const { createAgent, loadAgents } = await import('../src/core/registry.ts');
 const { startRun } = await import('../src/core/runner.ts');
 const { deleteNote, getNote, updateNote } = await import('../src/core/notes.ts');
+const { createApproval, getApproval } = await import('../src/core/approvals.ts');
+const { listEvents } = await import('../src/core/journal.ts');
 const { registerApi } = await import('../src/api.ts');
 
 const app = Fastify();
@@ -56,6 +58,8 @@ async function lancer(agentId: string): Promise<{ runId: number; system: string 
 
 before(async () => {
   await loadAgents();
+  // Un agent à lui, pour que ses retours ne se mêlent pas à ceux des autres tests.
+  await createAgent({ id: 'veille-test', name: 'Veille de test', description: 'Veille.', harness: 'modele', instructions: 'Tu fais une veille.' });
 });
 
 test('un retour crée la note « Retours pour Carnet », épinglée et lue par Carnet seul, qui la relit à l’exécution suivante', async () => {
@@ -109,4 +113,39 @@ test('retour refusé : texte vide ou trop long, avis inconnu, exécution inconnu
   assert.equal((await call(`/api/runs/${runId}/retour`, { avis: 'bien', texte: 'x'.repeat(1001) })).status, 400);
   assert.equal((await call(`/api/runs/${runId}/retour`, { avis: 'super', texte: 'Bien.' })).status, 400);
   assert.equal((await call('/api/runs/99999/retour', { avis: 'bien', texte: 'Bien.' })).status, 404);
+});
+
+test('refuser une demande en disant pourquoi : le motif s’ajoute à la note de retours de l’agent, qui le relit', async () => {
+  const { runId } = await lancer('veille-test');
+  const demande = createApproval({ runId, agentId: 'veille-test', tool: 'mail_envoyer', input: { a: ['x@exemple.fr'] }, summary: 'Envoyer un mail' });
+  assert.equal((await call(`/api/approvals/${demande.id}/reject`, { motif: '  Pas de CDD,\nseulement des CDI.  ' })).status, 200);
+  assert.equal(getApproval(demande.id)?.status, 'refusee');
+
+  // La note de l'agent qui a fait la demande, une ligne avec l'outil et ton motif (pas le résumé, écrit par l'agent).
+  const { system } = await lancer('veille-test');
+  assert.match(system, new RegExp(`Retours pour Veille de test`));
+  assert.match(system, new RegExp(`exécution ${runId} · Refusé \\(mail_envoyer\\) : Pas de CDD, seulement des CDI\\.`));
+  assert.doesNotMatch(system, /Envoyer un mail/);
+  // Le motif est aussi dans le journal de l'exécution qui avait fait la demande.
+  assert.ok(listEvents(runId).some((e) => e.title === `Demande n°${demande.id} refusée : Pas de CDD, seulement des CDI.`));
+
+  // Sans exécution d'origine : la ligne s'en passe.
+  const seule = createApproval({ runId: null, agentId: 'veille-test', tool: 'carnet_supprimer', input: {} });
+  assert.equal((await call(`/api/approvals/${seule.id}/reject`, { motif: 'Garde cette note.' })).status, 200);
+  assert.match((await lancer('veille-test')).system, /- \d{4}-\d{2}-\d{2} · Refusé \(carnet_supprimer\) : Garde cette note\./);
+});
+
+test('refuser sans motif ne touche pas au carnet ; un motif trop long est refusé et la demande attend toujours', async () => {
+  const { runId } = await lancer('carnet');
+  const avant = (await lancer('carnet')).system;
+  const sans = createApproval({ runId, agentId: 'carnet', tool: 'carnet_supprimer', input: {} });
+  assert.equal((await call(`/api/approvals/${sans.id}/reject`, undefined)).status, 200);
+  const vide = createApproval({ runId, agentId: 'carnet', tool: 'carnet_supprimer', input: {} });
+  assert.equal((await call(`/api/approvals/${vide.id}/reject`, { motif: '   ' })).status, 200);
+  assert.equal(getApproval(vide.id)?.status, 'refusee');
+  assert.equal((await lancer('carnet')).system, avant);
+
+  const long = createApproval({ runId, agentId: 'carnet', tool: 'carnet_supprimer', input: {} });
+  assert.equal((await call(`/api/approvals/${long.id}/reject`, { motif: 'x'.repeat(1001) })).status, 400);
+  assert.equal(getApproval(long.id)?.status, 'en_attente');
 });
