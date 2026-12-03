@@ -18,9 +18,9 @@ import { journalBus, type RunEvent } from './journal.ts';
 import { notify } from './push.ts';
 import { askUser } from './questions.ts';
 import { getAgent, type ReadyAgent } from './registry.ts';
-import { cancelRun, isAgentRunning, startRun, type ClaudeCall } from './runner.ts';
+import { cancelRun, isAgentRunning, rejectApproval, startRun, type ClaudeCall } from './runner.ts';
 import { getRun, type Run } from './runs.ts';
-import { filesOfRuns, grantRunFiles, purgeScenarioIfSettled, type RunFile } from './run-files.ts';
+import { filesKeptUntil, filesOfRuns, grantRunFiles, purgeScenarioIfSettled, type RunFile } from './run-files.ts';
 import { excerpt } from './notifications.ts';
 import {
   END,
@@ -497,21 +497,157 @@ export function startScenario(scenarioId: number, options: StartScenarioOptions)
   if (!scenario) throw new Error(`Scénario n°${scenarioId} introuvable`);
   if (isScenarioRunning(scenarioId)) throw new Error('Ce scénario est déjà en cours : attends la fin ou arrête-le.');
   if (scenario.steps.length === 0) throw new Error('Ce scénario n’a aucune étape.');
-  const dryRun = options.dryRun ?? false;
   const definition: ScenarioDefinition = { steps: scenario.steps, links: scenario.links };
-  const steps = scenario.steps;
-  const states: Record<string, StepState> = Object.fromEntries(steps.map((s) => [s.id, emptyState()]));
-  const trace: TraceEntry[] = [];
+  const states: Record<string, StepState> = Object.fromEntries(scenario.steps.map((s) => [s.id, emptyState()]));
   const { lastInsertRowid } = db()
     .prepare(
       `INSERT INTO scenario_runs (scenario_id, name, goal, definition, trigger, dry_run, status, max_cost, state, started_at)
        VALUES (?, ?, ?, ?, ?, ?, 'en_cours', ?, ?, ?)`,
     )
-    .run(scenario.id, scenario.name, scenario.goal, JSON.stringify(definition), options.trigger, dryRun ? 1 : 0, scenario.maxCost, JSON.stringify({ steps: states, trace }), now());
-  const id = Number(lastInsertRowid);
-  const entry = { scenarioId: scenario.id, cancelled: false, runs: new Set<number>(), waits: new Set<AbortController>() };
-  active.set(id, entry);
+    .run(
+      scenario.id,
+      scenario.name,
+      scenario.goal,
+      JSON.stringify(definition),
+      options.trigger,
+      options.dryRun ? 1 : 0,
+      scenario.maxCost,
+      JSON.stringify({ steps: states, trace: [] }),
+      now(),
+    );
+  return runScenario(Number(lastInsertRowid), states, [], options);
+}
+
+// ---- Reprendre une exécution en échec, arrêtée ou coupée
+
+export interface ResumePlan {
+  /** Pourquoi on ne peut pas la reprendre (null : on peut). */
+  refus: string | null;
+  /** Les étapes qui repartent de zéro : en échec, arrêtées ou coupées, et celles qui en dépendent. */
+  redo: string[];
+  /** Celles qui gardent leur résultat : elles ne sont pas relancées. */
+  kept: string[];
+  /** Les actions encore en attente des étapes qui repartent : refusées à la reprise (l'étape les refera). */
+  pendingApprovals: number;
+  /** Jusqu'à quand ses fichiers sont gardés pour la reprise (null : aucun fichier gardé). */
+  filesUntil: string | null;
+}
+
+export const RESUMABLE: ScenarioRunStatus[] = ['erreur', 'annule', 'interrompu'];
+
+const pendingApprovalIds = (runIds: number[]): number[] =>
+  runIds.length === 0
+    ? []
+    : (
+        db()
+          .prepare(`SELECT id FROM approvals WHERE status = 'en_attente' AND run_id IN (${runIds.map(() => '?').join(', ')}) ORDER BY id`)
+          .all(...runIds) as Array<{ id: number }>
+      ).map((r) => r.id);
+
+/** Ce que ferait une reprise : les étapes qui repartent, celles qui gardent leur résultat, ou pourquoi c'est impossible. */
+export function resumePlan(run: ScenarioRun): ResumePlan {
+  const plan: ResumePlan = { refus: null, redo: [], kept: [], pendingApprovals: 0, filesUntil: null };
+  const no = (refus: string): ResumePlan => ({ ...plan, refus });
+  if (active.has(run.id) || (run.scenario_id !== null && isScenarioRunning(run.scenario_id))) return no('Ce scénario est en cours : attends la fin.');
+  if (!RESUMABLE.includes(run.status)) return no('Seule une exécution en échec, arrêtée ou coupée se reprend.');
+  if (!run.state) return no('Exécution d’avant les liens entre étapes : relance le scénario.');
+  if (run.scenario_id === null) return no('Le scénario a été supprimé.');
+  const graph = buildGraph({ steps: run.steps, links: run.links });
+  const states = run.state.steps;
+  const statusOf = (id: string): StepStatus => states[id]?.status ?? 'attente';
+  // Gardée : une étape réussie, ou un échec rattrapé par sa suite « en cas d'échec » (le chemin prévu a été pris).
+  const keepable = (id: string) =>
+    statusOf(id) === 'termine' ||
+    (statusOf(id) === 'erreur' &&
+      (graph.outgoing.get(id) ?? []).some((l) => !graph.back.has(l) && isTaken(graph, l, { status: 'erreur', choice: states[id]!.choice })));
+  // Repartent : ce qui a échoué, a été arrêté ou coupé, et tout ce qui en dépend (qui recevra un nouveau résultat).
+  const reset = new Set<string>();
+  for (const step of run.steps) {
+    if (['erreur', 'annule', 'en_cours'].includes(statusOf(step.id)) && !keepable(step.id)) for (const id of downstream(graph, step.id)) reset.add(id);
+  }
+  plan.redo = run.steps.filter((s) => reset.has(s.id) && !['attente', 'ignoree'].includes(statusOf(s.id))).map((s) => s.id);
+  plan.kept = run.steps.filter((s) => !reset.has(s.id) && keepable(s.id)).map((s) => s.id);
+  // Rien ne repart et rien n'est prêt avec les résultats gardés (une boucle qui a fait ses tours sans aboutir) : la
+  // reprise ne lancerait rien, et finirait « terminée » en effaçant l'échec.
+  const outcome = (id: string) => ({ status: statusOf(id), choice: states[id]?.choice ?? null });
+  const ready = run.steps.some((s) => statusOf(s.id) === 'attente' && readiness(graph, s.id, outcome) === 'prete');
+  if (reset.size === 0 && !ready) return no('Rien à reprendre : aucune étape n’a échoué ni ne reste à faire. Relance le scénario.');
+  // Une étape gardée dont les fichiers ont été effacés ne peut plus les donner à une étape qui repart.
+  for (const id of plan.kept) {
+    const gone = filesOfRuns(states[id]!.passRunIds ?? []).some((f) => f.purged_at !== null);
+    if (gone && [...downstream(graph, id)].some((other) => other !== id && reset.has(other))) {
+      return no(`Les fichiers de ${stepLabel(run.steps, graph.byId.get(id)!)} ont été effacés : relance le scénario en entier.`);
+    }
+  }
+  plan.pendingApprovals = pendingApprovalIds(plan.redo.flatMap((id) => states[id]!.runIds)).length;
+  if (filesOfRuns(stepRuns(run.id).map((r) => r.id)).some((f) => f.purged_at === null)) plan.filesUntil = filesKeptUntil(run.status, run.ended_at);
+  return plan;
+}
+
+/**
+ * Reprend une exécution en échec, arrêtée ou coupée, dans la même exécution : les étapes gardées ne sont pas relancées,
+ * les autres repartent de zéro. La définition reste celle du lancement ; le plafond est relu dans le scénario (relevé,
+ * il vaut aussitôt) et compte toute l'exécution, essais compris.
+ */
+export function resumeScenarioRun(scenarioRunId: number, options: { claudeCall?: ClaudeCall } = {}): { scenarioRunId: number; done: Promise<ScenarioRun> } {
+  const run = getScenarioRun(scenarioRunId);
+  if (!run) throw new Error(`Exécution de scénario n°${scenarioRunId} introuvable`);
+  const plan = resumePlan(run);
+  if (plan.refus) throw new Error(plan.refus);
+  const old = run.state!.steps;
+  const kept = new Set(plan.kept);
+  const states: Record<string, StepState> = Object.fromEntries(
+    run.steps.map((s) => {
+      if (kept.has(s.id)) return [s.id, old[s.id]!];
+      // L'étape qui a échoué repart avec ce qu'un retour lui avait apporté (la remarque de la relecture, son tour).
+      const stopped = ['erreur', 'annule', 'en_cours'].includes(old[s.id]?.status ?? '');
+      return [s.id, { ...emptyState(), back: stopped ? (old[s.id]!.back ?? null) : null }];
+    }),
+  );
+  const names = (ids: string[]) => ids.map((id) => stepLabel(run.steps, run.steps.find((s) => s.id === id)!)).join(', ');
+  const plural = (ids: string[], one: string, many: string) => (ids.length > 1 ? many : one);
+  const trace: TraceEntry[] = [
+    ...run.state!.trace,
+    {
+      at: now(),
+      step: null,
+      text:
+        (plan.redo.length > 0 ? `Reprise : ${names(plan.redo)} ${plural(plan.redo, 'repart', 'repartent')}` : 'Reprise : la suite repart') +
+        (plan.kept.length > 0 ? ` ; ${names(plan.kept)} ${plural(plan.kept, 'garde', 'gardent')} son résultat` : '') +
+        '.',
+    },
+  ];
+  db()
+    .prepare("UPDATE scenario_runs SET status = 'en_cours', error = NULL, ended_at = NULL, max_cost = ?, state = ? WHERE id = ?")
+    .run(getScenario(run.scenario_id!)?.maxCost ?? null, JSON.stringify({ steps: states, trace }), run.id);
+  // Après le passage « en cours » (rien n'est effacé en route) : les actions en attente des étapes qui repartent sont
+  // refusées, l'étape les refera (sinon, un même mail pourrait partir deux fois).
+  let refused = 0;
+  for (const approvalId of pendingApprovalIds(plan.redo.flatMap((id) => old[id]!.runIds))) {
+    try {
+      rejectApproval(approvalId);
+      refused++;
+    } catch {
+      // En train d'être acceptée à cet instant : elle suit son cours.
+    }
+  }
+  if (refused > 0) trace.push({ at: now(), step: null, text: `${refused} action${refused > 1 ? 's' : ''} en attente refusée${refused > 1 ? 's' : ''} : leur étape repart.` });
+  return runScenario(run.id, states, trace, options);
+}
+
+/** Fait tourner une exécution de scénario enregistrée, à partir de l'état de ses étapes (tout neuf, ou repris). */
+function runScenario(
+  id: number,
+  states: Record<string, StepState>,
+  trace: TraceEntry[],
+  options: { claudeCall?: ClaudeCall },
+): { scenarioRunId: number; done: Promise<ScenarioRun> } {
   const run = getScenarioRun(id)!;
+  const dryRun = run.dry_run === 1;
+  const definition: ScenarioDefinition = { steps: run.steps, links: run.links };
+  const steps = run.steps;
+  const entry = { scenarioId: run.scenario_id, cancelled: false, runs: new Set<number>(), waits: new Set<AbortController>() };
+  active.set(id, entry);
   const graph = buildGraph(definition);
   const givers = listGivers(graph);
   const label = (step: ScenarioStep) => stepLabel(steps, step);
@@ -554,6 +690,12 @@ export function startScenario(scenarioId: number, options: StartScenarioOptions)
   /** Les agents occupés par une étape de ce scénario : une autre étape du même agent attend qu'il se libère. */
   const agentsInUse = new Set<string>();
   const loopCount = new Map<ScenarioLink, number>();
+  // Une reprise : les tours déjà faits par les boucles dont l'étape relancée a gardé son résultat.
+  for (const step of steps) {
+    const back = states[step.id]!.back;
+    const link = back && [...graph.back].find((l) => l.from === back.from && l.to === step.id);
+    if (back && link) loopCount.set(link, back.turn);
+  }
   const outcomeOf = (stepId: string) => ({ status: states[stepId]!.status, choice: states[stepId]!.choice });
 
   const kindOf = (source: ScenarioStep) => ({

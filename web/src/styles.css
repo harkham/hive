@@ -1540,6 +1540,13 @@ pre.plain {
   gap: 10px;
   max-width: 75ch;
 }
+/* Reprendre une exécution de scénario : ce qui repart, ce qui est gardé, puis le bouton. */
+.reprise ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 1.2em;
+}
 
 .timeline {
   display: grid;

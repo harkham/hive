@@ -1,7 +1,7 @@
 // Une exécution de scénario : sa carte (les étapes, colorées par leur état), puis chaque étape (ce qu'elle a choisi,
 // rendu, ce qui t'y attend), le résultat final et ce qui s'est passé, dans l'ordre.
 import { Suspense, lazy, useState } from 'react';
-import { api, END, type ScenarioRun, type StepRun, type StepState } from '../api';
+import { api, END, type ResumePlan, type ScenarioRun, type StepRun, type StepState } from '../api';
 import { Markdown } from '../markdown';
 import { dateTime, duration, ErrorBox, fileSize, Fold, Icon, StatusBadge, TRIGGER_LABEL, usd, useData } from '../lib';
 import { StepMarker, backLinks, isQuestion, stepLook, stepName } from '../scenario';
@@ -42,7 +42,7 @@ export function ScenarioRunPage({ id }: { id: number }) {
   if (error && !data) return <ErrorBox message={error} />;
   if (!data) return <p className="muted">Chargement…</p>;
 
-  const { run, cost, stepRuns, questions } = data;
+  const { run, cost, stepRuns, questions, resume } = data;
   const running = run.status === 'en_cours';
   const states = statesOf(run, stepRuns);
   const back = backLinks(run.steps, run.links);
@@ -117,6 +117,19 @@ export function ScenarioRunPage({ id }: { id: number }) {
       </dl>
 
       {run.error && <div className="error-box">{run.error}</div>}
+
+      {/* Sous l'erreur, pas à la place d'« Arrêter » : un clic tardif sur « Arrêter » ne relance rien. */}
+      {resume && (
+        <Reprise
+          run={run}
+          plan={resume}
+          name={(stepId) => {
+            const step = run.steps.find((s) => s.id === stepId)!;
+            return `étape ${run.steps.indexOf(step) + 1} (${stepName(step, agents)})`;
+          }}
+          onResumed={reload}
+        />
+      )}
 
       {run.steps.length > 1 && (
         <Suspense fallback={null}>
@@ -238,7 +251,70 @@ export function ScenarioRunPage({ id }: { id: number }) {
   );
 }
 
-/** Les fichiers du scénario : téléchargeables jusqu'à sa fin (ou jusqu'à ta dernière décision sur ses actions). */
+/**
+ * Reprendre une exécution en échec, arrêtée ou coupée : avant le clic, ce qui repart (et se paie, repose ses questions)
+ * et ce qui garde son résultat.
+ */
+function Reprise({ run, plan, name, onResumed }: { run: ScenarioRun; plan: ResumePlan; name: (stepId: string) => string; onResumed: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  if (plan.refus) return <p className="muted small">{plan.refus}</p>;
+  const list = (ids: string[]) => ids.map(name).join(', ');
+  const several = (ids: string[], one: string, many: string) => (ids.length > 1 ? many : one);
+  const resume = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.resumeScenarioRun(run.id);
+      onResumed();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="panel reprise">
+      <ul>
+        {plan.redo.length > 0 ? (
+          <li>
+            {several(plan.redo, 'Repart', 'Repartent')} de zéro : {list(plan.redo)}, puis la suite.
+          </li>
+        ) : (
+          <li>La suite repart.</li>
+        )}
+        {plan.kept.length > 0 && (
+          <li>
+            {several(plan.kept, 'Garde son résultat, sans être relancée', 'Gardent leur résultat, sans être relancées')} : {list(plan.kept)}.
+          </li>
+        )}
+        {plan.pendingApprovals > 0 && (
+          <li>
+            {plan.pendingApprovals} action{plan.pendingApprovals > 1 ? 's' : ''} en attente de ces étapes {plan.pendingApprovals > 1 ? 'seront refusées' : 'sera refusée'} : l’étape
+            les refera.
+          </li>
+        )}
+      </ul>
+      <p className="muted small">
+        Une étape qui repart est refaite en entier, même ce qu’elle avait déjà fait (un mail déjà envoyé repartirait). Les étapes gardent leur tâche du
+        lancement ; les agents ont leur rôle et leurs réglages d’aujourd’hui.
+        {plan.filesUntil && ` Ses fichiers sont gardés jusqu’au ${dateTime(plan.filesUntil)}.`}
+      </p>
+      <ErrorBox message={error} />
+      <div>
+        <button className="primary" onClick={() => void resume()} disabled={busy}>
+          <Icon name="play" size={16} />
+          {run.status === 'erreur' ? 'Reprendre à l’étape en échec' : 'Reprendre où il s’est arrêté'}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Les fichiers du scénario : téléchargeables jusqu'à sa fin (ou jusqu'à ta dernière décision sur ses actions), et
+ * 24 heures de plus s'il a échoué, été arrêté ou coupé (de quoi le reprendre).
+ */
 function ScenarioFiles({ id, refresh, label }: { id: number; refresh: string; label: (stepId: string) => string }) {
   const { data: files } = useData(() => api.scenarioRunFiles(id), [id, refresh]);
   if (!files || files.length === 0) return null;

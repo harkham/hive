@@ -163,9 +163,15 @@ flowchart RL
   pourquoi et te prévient s'il a été lancé par l'horaire. Garde-fous : un plafond en dollars par exécution, vérifié
   avant chaque requête à Claude de chaque étape et des tâches qu'elles confient (aussi en simulation), et 30
   exécutions d'étapes au plus. Un scénario
-  ne tourne pas deux fois à la fois, et il est figé au lancement. On le compose dans une liste (qui marche partout) ou
-  sur son schéma (React Flow) : on tire les liens, on les règle d'un clic, on déplace les étapes ; la page d'une
-  exécution montre le même schéma, coloré par l'état de chaque étape, et ce qui s'est passé.
+  ne tourne pas deux fois à la fois, et il est figé au lancement.
+  **Une exécution en échec, arrêtée ou coupée se reprend** (« Reprendre à l'étape en échec », sur sa page), dans la
+  même exécution : les étapes réussies gardent leur résultat (ni relancées ni repayées), comme un échec rattrapé par sa
+  suite « si échec » ; l'étape en échec et tout ce qui en dépend repartent de zéro, refaites en entier. Avant le clic,
+  la page dit ce qui repart et ce qui est gardé ; les actions encore en attente d'une étape qui repart sont refusées
+  (elle les refera, pas de mail envoyé deux fois). Les étapes gardent leur tâche du lancement ; le plafond est relu
+  dans le scénario (relevé, il vaut aussitôt) et compte toute l'exécution, essais compris. On le compose dans une
+  liste (qui marche partout) ou sur son schéma (React Flow) : on tire les liens, on les règle d'un clic, on déplace
+  les étapes ; la page d'une exécution montre le même schéma, coloré par l'état de chaque étape, et ce qui s'est passé.
 - **Hive confie des tâches à plusieurs agents en même temps** (deux au même agent restent l'une après l'autre).
 - **Un agent peut te poser une question** (outil `demander`, paquet Notifications) : tu la reçois en notification et
   dans « À valider », avec les réponses qu'il propose ; il attend (4 heures au plus), puis reprend avec ta réponse, ou
@@ -216,9 +222,12 @@ flowchart RL
   d'une exécution sont **éphémères et cloisonnés** : une exécution voit les siens, ceux déposés à son lancement et,
   dans un scénario, ceux du tour en cours des étapes reliées en amont par des liens pris (Lettre → Demander →
   Courrier) ; rien d'autre. Ils sont effacés à la fin de l'exécution ou du scénario, sauf tant qu'une demande
-  d'accord en attente peut encore en avoir besoin (un mail accepté plus tard garde sa pièce jointe). Ce qui doit
-  rester est déposé ailleurs par le scénario : un mail, Drive, le dossier partagé (`src/core/run-files.ts`). Les
-  fichiers d'une exécution sont listés sur sa page, téléchargeables tant qu'ils existent.
+  d'accord en attente peut encore en avoir besoin (un mail accepté plus tard garde sa pièce jointe). Un scénario en
+  échec, arrêté ou coupé les garde 24 heures, le temps de le reprendre sans refaire l'étape qui les a produits ; une
+  tâche horaire les efface ensuite (passé ce délai, la reprise est refusée si une étape gardée devait en donner). Ce
+  qui doit rester est déposé ailleurs par le scénario : un mail, Drive, le dossier partagé
+  (`src/core/run-files.ts`). Les fichiers d'une exécution sont listés sur sa page, téléchargeables tant qu'ils
+  existent.
   Le **dossier partagé** (`data/fichiers`, Carnet → Fichiers) est celui du serveur MCP Fichiers : tout agent qui en a
   les outils le voit. On y dépose, télécharge et supprime depuis l'interface ; un agent n'y écrase jamais un fichier, et
   aucun chemin n'en sort (ni `..`, ni lien symbolique vers l'extérieur ; `src/core/shared-files.ts`).

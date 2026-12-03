@@ -103,6 +103,15 @@ export interface StepState {
   attachRunId: number | null;
   back: { from: string; turn: number; max: number; result: string | null } | null;
 }
+/** Ce que ferait la reprise d'une exécution en échec, arrêtée ou coupée. */
+export interface ResumePlan {
+  refus: string | null;
+  redo: string[];
+  kept: string[];
+  pendingApprovals: number;
+  filesUntil: string | null;
+}
+
 export interface ScenarioRun {
   id: number;
   scenario_id: number | null;
@@ -315,8 +324,10 @@ export const api = {
   updateScenario: (id: number, scenario: ScenarioInput) => request<Scenario>('PUT', `/api/scenarios/${id}`, scenario),
   deleteScenario: (id: number) => request<{ ok: boolean }>('DELETE', `/api/scenarios/${id}`),
   startScenario: (id: number, dryRun: boolean) => request<{ scenarioRunId: number }>('POST', `/api/scenarios/${id}/runs`, { dryRun }),
-  scenarioRun: (id: number) => request<{ run: ScenarioRun; cost: number; stepRuns: StepRun[]; questions: Question[] }>('GET', `/api/scenario-runs/${id}`),
+  scenarioRun: (id: number) =>
+    request<{ run: ScenarioRun; cost: number; stepRuns: StepRun[]; questions: Question[]; resume: ResumePlan | null }>('GET', `/api/scenario-runs/${id}`),
   cancelScenarioRun: (id: number) => request<{ cancelled: boolean }>('POST', `/api/scenario-runs/${id}/cancel`),
+  resumeScenarioRun: (id: number) => request<{ scenarioRunId: number }>('POST', `/api/scenario-runs/${id}/resume`),
 };
 
 // ---- Outils : sources, catalogue, MCP, coffre, Google

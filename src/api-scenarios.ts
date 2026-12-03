@@ -14,6 +14,9 @@ import {
   lastScenarioRun,
   listScenarioRuns,
   listScenarios,
+  RESUMABLE,
+  resumePlan,
+  resumeScenarioRun,
   runningScenarioRun,
   scenarioRunCost,
   startScenario,
@@ -161,8 +164,20 @@ export async function registerScenariosApi(app: FastifyInstance): Promise<void> 
       stepRuns: runs.map((r) => ({ ...r, waiting: waiting.get(r.id) ?? { approvals: 0, questions: 0 } })),
       // Les questions des étapes « Demander » : on peut y répondre depuis la page de l'exécution.
       questions: scenarioQuestions(id),
+      // En échec, arrêtée ou coupée : ce que ferait une reprise (ou pourquoi elle est impossible).
+      resume: RESUMABLE.includes(run.status) ? resumePlan(run) : null,
     };
   });
 
   app.post('/api/scenario-runs/:id/cancel', async (req) => ({ cancelled: cancelScenarioRun(Id.parse(req.params).id) }));
+
+  app.post('/api/scenario-runs/:id/resume', async (req) => {
+    const { id } = Id.parse(req.params);
+    if (!getScenarioRun(id)) throw httpError(404, `Exécution de scénario n°${id} introuvable`);
+    try {
+      return { scenarioRunId: resumeScenarioRun(id).scenarioRunId };
+    } catch (error) {
+      throw httpError(409, error instanceof Error ? error.message : String(error));
+    }
+  });
 }

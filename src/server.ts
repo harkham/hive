@@ -19,8 +19,10 @@ import { definirAdressePont } from './core/pont-mcp.ts';
 db();
 markInterruptedRuns();
 markInterruptedScenarioRuns();
-// Les fichiers des exécutions coupées par le redémarrage : effacés, sauf si une demande d'accord les attend encore.
+// Les fichiers des exécutions coupées par le redémarrage : effacés, sauf si une demande d'accord les attend encore (ou,
+// pour un scénario, pendant les 24 heures où on peut le reprendre). Puis chaque heure, pour ceux dont ce délai est passé.
 purgeSettledFiles();
+new Cron('17 * * * *', { protect: true }, () => purgeSettledFiles());
 // Les questions restées sans réponse : le redémarrage a coupé l'exécution qui les attendait.
 expireOrphanQuestions();
 await loadAgents();

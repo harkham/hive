@@ -3,8 +3,9 @@
 // - une exécution voit ses fichiers et, dans un scénario, ceux des étapes en amont reliées à elle (fixé à son lancement,
 //   table run_file_access) ; rien d'autre ;
 // - leur contenu est effacé à la fin (fin de l'exécution, ou du scénario), sauf tant qu'une demande d'accord en attente
-//   concerne une de ces exécutions : un mail accepté plus tard doit encore trouver sa pièce jointe. Le nom, la taille et
-//   l'origine restent, pour l'historique.
+//   concerne une de ces exécutions : un mail accepté plus tard doit encore trouver sa pièce jointe. Un scénario en échec,
+//   arrêté ou coupé les garde 24 heures, de quoi le reprendre sans refaire l'étape qui les a produits ; une tâche horaire
+//   les efface ensuite. Le nom, la taille et l'origine restent, pour l'historique.
 // Pour garder un fichier, l'agent le dépose ailleurs (le dossier partagé de Hive, Drive, un mail).
 import { db, now } from './db.ts';
 
@@ -159,15 +160,34 @@ export function purgeIfSettled(runId: number): void {
   purge([run.id]);
 }
 
+/** Combien de temps un scénario qu'on peut reprendre garde ses fichiers après sa fin (les tests le raccourcissent). */
+let KEEP_FOR_RESUME_MS = 24 * 3600_000;
+export function setKeepForResume(ms: number): void {
+  KEEP_FOR_RESUME_MS = ms;
+}
+/** Jusqu'à quand un scénario fini de cette façon garde ses fichiers (null : effacés dès la fin). */
+export function filesKeptUntil(status: string, endedAt: string | null): string | null {
+  if (!['erreur', 'annule', 'interrompu'].includes(status) || !endedAt) return null;
+  return new Date(Date.parse(endedAt) + KEEP_FOR_RESUME_MS).toISOString();
+}
+
 export function purgeScenarioIfSettled(scenarioRunId: number): void {
-  const scenario = db().prepare('SELECT status FROM scenario_runs WHERE id = ?').get(scenarioRunId) as { status: string } | undefined;
+  const scenario = db().prepare('SELECT status, ended_at FROM scenario_runs WHERE id = ?').get(scenarioRunId) as
+    | { status: string; ended_at: string | null }
+    | undefined;
   if (!scenario || scenario.status === 'en_cours') return;
+  // En échec, arrêté ou coupé : gardés le temps de le reprendre (la lettre d'une étape réussie sert encore à la suite).
+  const until = filesKeptUntil(scenario.status, scenario.ended_at);
+  if (until && Date.now() < Date.parse(until)) return;
   const runIds = (db().prepare('SELECT id FROM runs WHERE scenario_run_id = ?').all(scenarioRunId) as Array<{ id: number }>).map((r) => r.id);
   if (pendingApprovals(runIds) > 0) return;
   purge(runIds);
 }
 
-/** Au démarrage : les exécutions coupées par un redémarrage ne finiront jamais ; leurs fichiers sont effacés si rien n'attend. */
+/**
+ * Au démarrage, puis chaque heure : les fichiers que plus rien n'attend sont effacés (exécutions coupées par un
+ * redémarrage, scénarios en échec dont les 24 heures de reprise sont passées).
+ */
 export function purgeSettledFiles(): void {
   const runs = db().prepare('SELECT DISTINCT run_id FROM run_files WHERE data IS NOT NULL').all() as Array<{ run_id: number }>;
   for (const { run_id } of runs) purgeIfSettled(run_id);
