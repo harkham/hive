@@ -36,8 +36,9 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
         consentement ni crédits demandés (l'usage en plus du forfait est désactivé sur le compte). Pas encore lancé par
         Hive sur un vrai ticket.
       - **L'accès complet d'un serveur** (sudo sans mot de passe) : testé face au faux serveur SSH (test de connexion,
-        ce que voit l'agent, la route), et la commande sudoers contrôlée par `visudo -cf` en local, sans l'installer.
-        Pas encore sur nipogi (encore en accès limité, sans fichier sudoers), ni vu dans un navigateur.
+        ce que voit l'agent, la route), et la commande sudoers contrôlée par `visudo -cf` en local. Installée sur nipogi
+        le 2026-12-03 (accès complet, mode automatique), « Tester la connexion » réussi ; pas encore utilisé par un agent
+        sur une vraie tâche.
 
 - [ ] **Aucun vrai appel à Claude pour l'instant** (pas de clé API sur le Mac au moment de l'écriture). Saisir la clé
       dans Réglages (le refus d'une fausse clé par l'API est vérifié), lancer `npm run agent -- carnet "Que sais-tu de moi ?"` et vérifier que l'API accepte les paramètres du harnais
@@ -87,6 +88,11 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
       boucles, « pour chaque », effacement, verrou du formulaire). Un scénario « Lettre (pdf_creer) → Courrier » :
       vérifier la mise en page du PDF, que Courrier joint le bon fichier sans inventer de destinataire, et en texte
       exact qu'il n'en change pas un mot. Un PDF du dossier partagé lu par `fichier_lire`.
+- [ ] **`tache_non_faite` avec le vrai modèle** : testé avec un faux Claude seulement (exécution en erreur, raison et
+      compte rendu, tâche confiée). Vérifier qu'un agent qui échoue vraiment l'appelle (Veille sans recherche web,
+      Offres sans CV lisible), et qu'un agent qui ne trouve simplement rien de nouveau ne l'appelle pas.
+- [ ] **Un vrai .docx du Drive** (`drive_lire`) : le texte est vérifié sur des fichiers faits par python-docx,
+      LibreOffice et pandoc, et le chemin Drive avec l'API simulée ; pas encore le CV de l'utilisateur par Offres.
 - [ ] Interface vérifiée seulement sur des captures (Chrome sans interface, 500 px de large minimum) : regarder sur
       un vrai téléphone.
 - [ ] Tarifs de `src/core/cost.ts` : estimation à recouper avec la facture sur platform.claude.com.
