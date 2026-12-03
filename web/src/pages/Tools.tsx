@@ -18,7 +18,7 @@ import { GoogleClientForm } from './GoogleClient';
 
 const TABS = [
   ['installes', 'Installés'],
-  ['catalogue', 'Catalogue'],
+  ['catalogue', 'Catalogue MCP'],
   ['coffre', 'Coffre'],
 ] as const;
 type Tab = (typeof TABS)[number][0];
@@ -418,6 +418,10 @@ function CatalogTab() {
 
   return (
     <>
+      <p className="muted intro">
+        Chaque entrée, paquet intégré à Hive ou serveur MCP, donne des outils à tes agents : elle n’ajoute pas d’agent. Pour créer un agent :{' '}
+        <a href="#/nouvel-agent">Agents → Nouvel agent</a>.
+      </p>
       <ErrorBox message={error} />
       <div className="row between section-title first">
         <h2>Sélection vérifiée</h2>
