@@ -2,6 +2,8 @@
 // propre paire de clés : la clé privée reste dans le coffre (secret « serveur.<id>.cle »), seule la publique se montre,
 // pour être ajoutée dans ~/.ssh/authorized_keys d'un utilisateur dédié du serveur (jamais ton compte personnel).
 // La clé du serveur est retenue à la première connexion : si elle change ensuite, Hive refuse de se connecter.
+// L'accès : limité (l'utilisateur n'a aucun droit particulier) ou complet (sudo sans mot de passe : l'agent administre
+// tout le serveur). C'est le serveur qui décide vraiment ; Hive le dit à l'agent et vérifie au test de connexion.
 import crypto from 'node:crypto';
 import ssh2 from 'ssh2';
 import { db, now } from './db.ts';
@@ -15,10 +17,14 @@ export interface Serveur {
   username: string;
   /** accord : chaque commande attend ta réponse ; auto : les commandes s'exécutent directement. */
   mode: 'accord' | 'auto';
+  /** limite : un utilisateur sans droits ; complet : sudo sans mot de passe. */
+  acces: Acces;
   public_key: string;
   host_key: string | null;
   created_at: string;
 }
+
+export type Acces = 'limite' | 'complet';
 
 export interface ServeurInput {
   name: string;
@@ -26,6 +32,8 @@ export interface ServeurInput {
   port: number;
   username: string;
   mode: 'accord' | 'auto';
+  /** Absent : limité à la création, inchangé à la modification. */
+  acces?: Acces;
 }
 
 const secretOf = (id: number) => `serveur.${id}.cle`;
@@ -53,8 +61,8 @@ export function createServeur(input: ServeurInput): Serveur {
   checkName(input.name);
   const keys = ssh2.utils.generateKeyPairSync('ed25519', { comment: `hive-${input.name.replace(/\s+/g, '-')}` });
   const { lastInsertRowid } = db()
-    .prepare('INSERT INTO dev_servers (name, host, port, username, mode, public_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(input.name.trim(), input.host.trim(), input.port, input.username.trim(), input.mode, keys.public, now());
+    .prepare('INSERT INTO dev_servers (name, host, port, username, mode, acces, public_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(input.name.trim(), input.host.trim(), input.port, input.username.trim(), input.mode, input.acces ?? 'limite', keys.public, now());
   const id = Number(lastInsertRowid);
   setSecret(secretOf(id), keys.private);
   return getServeur(id)!;
@@ -67,8 +75,8 @@ export function updateServeur(id: number, input: ServeurInput): Serveur {
   checkName(input.name, id);
   const moved = current.host !== input.host.trim() || current.port !== input.port;
   db()
-    .prepare('UPDATE dev_servers SET name = ?, host = ?, port = ?, username = ?, mode = ?, host_key = ? WHERE id = ?')
-    .run(input.name.trim(), input.host.trim(), input.port, input.username.trim(), input.mode, moved ? null : current.host_key, id);
+    .prepare('UPDATE dev_servers SET name = ?, host = ?, port = ?, username = ?, mode = ?, acces = ?, host_key = ? WHERE id = ?')
+    .run(input.name.trim(), input.host.trim(), input.port, input.username.trim(), input.mode, input.acces ?? current.acces, moved ? null : current.host_key, id);
   return getServeur(id)!;
 }
 
@@ -171,14 +179,24 @@ export function executer(serveur: Serveur, commande: string, options: { delaiMs?
   });
 }
 
-/** Une connexion d'essai : qui, où, depuis quand. */
+/** Une connexion d'essai : qui, où, depuis quand ; et si sudo marche sans mot de passe (ce que l'accès promet ou non). */
 export async function testerServeur(id: number): Promise<{ ok: boolean; message: string }> {
   const serveur = getServeur(id);
   if (!serveur) throw notFound(id);
   try {
     const sortie = await executer(serveur, 'echo "$(whoami)@$(hostname)" && uptime', { delaiMs: 20_000 });
     if (sortie.code !== 0) return { ok: false, message: sortie.stderr.trim() || `Code de sortie ${sortie.code}` };
-    return { ok: true, message: sortie.stdout.trim() };
+    const qui = sortie.stdout.trim();
+    const sudo = await executer(serveur, 'sudo -n true', { delaiMs: 20_000 });
+    if (serveur.acces === 'complet') {
+      if (sudo.code === 0) return { ok: true, message: `${qui}\nAccès complet : sudo sans mot de passe, vérifié.` };
+      const raison = sudo.stderr.trim().split('\n')[0] || `code de sortie ${sudo.code}`;
+      return {
+        ok: false,
+        message: `${qui}\nAccès complet choisi, mais sudo -n échoue (${raison}) : sur le serveur, crée /etc/sudoers.d/${serveur.username} (la commande est sur la carte du serveur).`,
+      };
+    }
+    return { ok: true, message: sudo.code === 0 ? `${qui}\nAttention : ${serveur.username} a sudo sans mot de passe : l’accès n’est pas limité.` : qui };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
   }

@@ -443,7 +443,14 @@ function ListeDepots({ view, onView, onDone }: { view: DevView; onView: SetView;
 
 // ---- Les serveurs
 
-const VIDE: DevServeurInput = { name: '', host: '', port: 22, username: '', mode: 'accord' };
+const VIDE: DevServeurInput = { name: '', host: '', port: 22, username: '', mode: 'accord', acces: 'limite' };
+
+/**
+ * Sur le serveur, une fois : sudo sans mot de passe pour l'utilisateur, vérifié par visudo avant d'être installé (un
+ * fichier temporaire à nom aléatoire, que personne d'autre ne peut remplacer entre la vérification et l'installation).
+ */
+const commandeSudoers = (user: string) =>
+  `f=$(mktemp) && echo '${user} ALL=(ALL) NOPASSWD: ALL' > "$f" && sudo visudo -cf "$f" && sudo install -m 440 -o root -g root "$f" /etc/sudoers.d/${user} && rm "$f"`;
 
 function Serveurs({ view, onView }: { view: DevView; onView: SetView }) {
   const [adding, setAdding] = useState(false);
@@ -522,6 +529,23 @@ function ServeurForm({ initial, submitLabel, onSubmit, onCancel }: { initial: De
         </label>
       </div>
       <fieldset className="dev-modes">
+        <legend>L’accès</legend>
+        <label className={`dev-mode${form.acces === 'limite' ? ' choisi' : ''}`}>
+          <input type="radio" name="acces" checked={form.acces === 'limite'} onChange={() => set('acces', 'limite')} />
+          <span>
+            <strong>Limité</strong>
+            <small>Un utilisateur sans sudo ni docker : l’agent regarde et agit dans ses droits, il ne peut pas casser le serveur.</small>
+          </span>
+        </label>
+        <label className={`dev-mode${form.acces === 'complet' ? ' choisi' : ''}`}>
+          <input type="radio" name="acces" checked={form.acces === 'complet'} onChange={() => set('acces', 'complet')} />
+          <span>
+            <strong>Complet</strong>
+            <small>sudo sans mot de passe : l’agent administre tout le serveur (conteneurs, services, paquets, fichiers).</small>
+          </span>
+        </label>
+      </fieldset>
+      <fieldset className="dev-modes">
         <legend>Les commandes</legend>
         <label className={`dev-mode${form.mode === 'accord' ? ' choisi' : ''}`}>
           <input type="radio" name="mode" checked={form.mode === 'accord'} onChange={() => set('mode', 'accord')} />
@@ -534,10 +558,16 @@ function ServeurForm({ initial, submitLabel, onSubmit, onCancel }: { initial: De
           <input type="radio" name="mode" checked={form.mode === 'auto'} onChange={() => set('mode', 'auto')} />
           <span>
             <strong>Automatique</strong>
-            <small>Les commandes s’exécutent directement. Seulement pour un utilisateur qui ne peut rien casser.</small>
+            <small>Les commandes s’exécutent directement, sans te demander.</small>
           </span>
         </label>
       </fieldset>
+      {form.acces === 'complet' && form.mode === 'auto' && (
+        <p className="muted small">
+          Accès complet en automatique : l’agent administre le serveur sans rien te demander. Ne donne le paquet Serveurs qu’à des agents qui ne lisent ni le
+          web ni tes mails : un texte piégé pourrait leur dicter des commandes.
+        </p>
+      )}
       {feedback}
       <div className="row">
         <button className="primary" disabled={busy}>
@@ -576,6 +606,7 @@ function ServeurRow({ serveur, onView, defaultOpen }: { serveur: DevServeur; onV
         <span className={`source-dot ${state}`} aria-hidden />
         <span className="source-name">{serveur.name}</span>
         <span className="source-info mono">{adresse}</span>
+        {serveur.acces === 'complet' && <span className="badge write">Accès complet</span>}
         <span className={`badge ${serveur.mode === 'accord' ? 'honey' : 'write'}`}>{serveur.mode === 'accord' ? 'Avec ton accord' : 'Automatique'}</span>
         <span className="source-chevron" aria-hidden />
       </button>
@@ -583,7 +614,7 @@ function ServeurRow({ serveur, onView, defaultOpen }: { serveur: DevServeur; onV
         <div className="source-body">
           {editing ? (
             <ServeurForm
-              initial={{ name: serveur.name, host: serveur.host, port: serveur.port, username: serveur.username, mode: serveur.mode }}
+              initial={{ name: serveur.name, host: serveur.host, port: serveur.port, username: serveur.username, mode: serveur.mode, acces: serveur.acces }}
               submitLabel="Enregistrer"
               onCancel={() => setEditing(false)}
               onSubmit={async (input) => {
@@ -596,7 +627,7 @@ function ServeurRow({ serveur, onView, defaultOpen }: { serveur: DevServeur; onV
               <div>
                 <p>
                   {serveur.host_key ? 'La clé de Hive pour ce serveur' : 'À faire une fois'} : sur le serveur, dans le <code>~/.ssh/authorized_keys</code> de{' '}
-                  <code>{serveur.username}</code> (un utilisateur sans sudo ni docker), ajoute cette ligne.
+                  <code>{serveur.username}</code> ({serveur.acces === 'complet' ? 'l’utilisateur dédié, à qui tu donnes sudo ci-dessous' : 'un utilisateur sans sudo ni docker'}), ajoute cette ligne.
                 </p>
                 <div className="copy-line">
                   <code>{ligne}</code>
@@ -612,6 +643,15 @@ function ServeurRow({ serveur, onView, defaultOpen }: { serveur: DevServeur; onV
                 </div>
                 <p className="muted small">« restrict » coupe le terminal interactif et les redirections de ports : la clé ne sert qu’à exécuter des commandes.</p>
               </div>
+              {serveur.acces === 'complet' && (
+                <div>
+                  <p>
+                    Accès complet : sur le serveur, une fois, donne à <code>{serveur.username}</code> sudo sans mot de passe (le fichier est vérifié par{' '}
+                    <code>visudo</code> avant d’être installé). « Tester la connexion » vérifie ensuite que sudo marche.
+                  </p>
+                  <LigneACopier texte={commandeSudoers(serveur.username)} />
+                </div>
+              )}
               <p className="muted small">
                 {serveur.host_key ? (
                   <>
@@ -649,6 +689,25 @@ function ServeurRow({ serveur, onView, defaultOpen }: { serveur: DevServeur; onV
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Une ligne à copier (une commande à lancer sur le serveur). */
+function LigneACopier({ texte }: { texte: string }) {
+  const [copiee, setCopiee] = useState(false);
+  return (
+    <div className="copy-line">
+      <code>{texte}</code>
+      <button
+        onClick={async () => {
+          await navigator.clipboard.writeText(texte).catch(() => undefined);
+          setCopiee(true);
+          setTimeout(() => setCopiee(false), 2000);
+        }}
+      >
+        {copiee ? 'Copiée' : 'Copier'}
+      </button>
     </div>
   );
 }

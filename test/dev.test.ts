@@ -16,7 +16,7 @@ const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sd
 const { registerDevApi } = await import('../src/api-dev.ts');
 const { definirAdressePont, ouvrirPont } = await import('../src/core/pont-mcp.ts');
 const { createServeur, executer, getServeur, listServeurs, testerServeur, updateServeur } = await import('../src/core/serveurs.ts');
-const { serveurCommande } = await import('../src/tools/serveurs.ts');
+const { serveurCommande, serveursListe } = await import('../src/tools/serveurs.ts');
 const { db } = await import('../src/core/db.ts');
 import type { AgentContext, ToolContext } from '../src/core/types.ts';
 
@@ -84,6 +84,8 @@ test('le pont : sans le bon secret, ou une fois fermé, rien ne passe', async ()
 
 let autorisee: ReturnType<typeof ssh2.utils.parseKey> | null = null;
 const recues: string[] = [];
+/** L'utilisateur du faux serveur a-t-il sudo sans mot de passe ? */
+let sudoSansMotDePasse = false;
 const sshd = new ssh2.Server({ hostKeys: [ssh2.utils.generateKeyPairSync('ed25519').private] }, (connexion) => {
   connexion.on('authentication', (auth) => {
     const cle = autorisee && !(autorisee instanceof Error) ? autorisee : null;
@@ -105,6 +107,11 @@ const sshd = new ssh2.Server({ hostKeys: [ssh2.utils.generateKeyPairSync('ed2551
           flux.exit(3);
           return flux.end();
         } else if (info.command === 'attente') return; // ne répond jamais
+        else if (info.command === 'sudo -n true' && !sudoSansMotDePasse) {
+          flux.stderr.write('sudo: a password is required\n');
+          flux.exit(1);
+          return flux.end();
+        }
         else if (info.command === 'bavard') for (let i = 0; i < 200; i++) flux.write(`${String(i).padStart(4, '0')} ${'x'.repeat(995)}\n`);
         flux.exit(0);
         flux.end();
@@ -181,4 +188,37 @@ test('serveur_commande : avec accord, la commande attend ta réponse ; refusée 
   updateServeur(serveur.id, { name: 'essai', host: '127.0.0.1', port, username: 'hive', mode: 'auto' });
   assert.match(String(await serveurCommande.run(input, fauxOutil())), /Code de sortie : 0/);
   await assert.rejects(Promise.resolve(serveurCommande.run({ ...input, serveur: 'inconnu' }, fauxOutil())), /Serveur inconnu/);
+});
+
+test('l’accès : limité par défaut ; complet, le test vérifie sudo sans mot de passe, et l’agent le sait', async () => {
+  const serveur = listServeurs().find((s) => s.name === 'essai')!;
+  const reglages = { name: 'essai', host: '127.0.0.1', port, username: 'hive', mode: 'auto' as const };
+  assert.equal(serveur.acces, 'limite', 'limité par défaut');
+  // Limité, sans sudo : le test dit comme avant.
+  sudoSansMotDePasse = false;
+  assert.deepEqual(await testerServeur(serveur.id), { ok: true, message: 'hive@essai\n up 3 days' });
+  // Limité, mais l'utilisateur a sudo sans mot de passe : le test le signale.
+  sudoSansMotDePasse = true;
+  const trompeur = await testerServeur(serveur.id);
+  assert.equal(trompeur.ok, true);
+  assert.match(trompeur.message, /a sudo sans mot de passe : l’accès n’est pas limité/);
+  // Complet : sudo marche, c'est dit ; s'il manque, le test échoue avec la marche à suivre.
+  updateServeur(serveur.id, { ...reglages, acces: 'complet' });
+  assert.match((await testerServeur(serveur.id)).message, /Accès complet : sudo sans mot de passe, vérifié\.$/);
+  sudoSansMotDePasse = false;
+  const sansSudo = await testerServeur(serveur.id);
+  assert.equal(sansSudo.ok, false);
+  assert.match(sansSudo.message, /\/etc\/sudoers\.d\/hive/);
+  // Une modification qui ne dit rien de l'accès le garde.
+  updateServeur(serveur.id, reglages);
+  assert.equal(getServeur(serveur.id)!.acces, 'complet');
+  assert.match(String(await serveursListe.run({}, fauxOutil())), /- essai : hive@127\.0\.0\.1:\d+ \(commandes directes ; accès complet : sudo -n, sans mot de passe\)/);
+  updateServeur(serveur.id, { ...reglages, acces: 'limite' });
+  assert.match(String(await serveursListe.run({}, fauxOutil())), /\(commandes directes ; accès limité : pas de sudo\)/);
+  // Par la route : l'accès se choisit à la création, et une valeur inconnue est refusée.
+  const cree = await app.inject({ method: 'POST', url: '/api/dev/serveurs', payload: { name: 'complet', host: '127.0.0.1', port, username: 'hive', acces: 'complet' } });
+  assert.equal(cree.statusCode, 200, cree.body);
+  assert.equal(getServeur(cree.json().id)!.acces, 'complet');
+  const refus = await app.inject({ method: 'POST', url: '/api/dev/serveurs', payload: { name: 'x', host: 'h', username: 'u', acces: 'root' } });
+  assert.ok(refus.statusCode >= 400);
 });

@@ -61,6 +61,8 @@ const ServeurInput = z.object({
   port: z.number().int().min(1).max(65535).default(22),
   username: z.string().trim().min(1).max(64),
   mode: z.enum(['accord', 'auto']).default('accord'),
+  // Absent : limité à la création, inchangé à la modification.
+  acces: z.enum(['limite', 'complet']).optional(),
 });
 
 /** La version de Claude Code (ici, ou dans le conteneur du lanceur) ; gardée une fois trouvée, redemandée sinon. */

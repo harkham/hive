@@ -369,6 +369,11 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
   `serveur_commande`) s'active sur n'importe quel agent. Chaque serveur a son mode : **avec ton accord** (chaque
   commande t'arrive en question, avec sa raison, et l'agent attend ta réponse ; impossible dans le chat et pour une
   tâche confiée, où la commande est refusée) ou **automatique** (`src/core/serveurs.ts`, `src/tools/serveurs.ts`).
+  Et son accès : **limité** (l'utilisateur dédié n'a aucun droit particulier) ou **complet** (sudo sans mot de passe,
+  par un fichier `/etc/sudoers.d/<utilisateur>` dont la carte du serveur donne la commande : l'agent administre tout
+  le serveur). L'agent le voit dans `serveurs_liste` ; « Tester la connexion » vérifie que `sudo -n` marche (accès
+  complet), ou signale qu'il marche alors que l'accès est dit limité. Accès complet en automatique : ne donne le paquet
+  Serveurs qu'à des agents qui ne lisent ni le web ni tes mails, qu'un texte piégé pourrait mener.
 - **GitHub** : un jeton « fine-grained » limité aux dépôts choisis, avec Contents et Pull requests en écriture (et
   surtout pas Workflows), vérifié puis rangé dans le coffre (`src/core/github.ts`). Hive lance git avec les hooks
   neutralisés, la configuration globale ignorée, et le jeton dans l'environnement de la commande seulement.

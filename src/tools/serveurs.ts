@@ -2,20 +2,25 @@
 // Chaque serveur a son mode. « Avec ton accord » : chaque commande t'est posée en question (notification et « À
 // valider »), l'agent attend ta réponse puis reçoit la sortie. Impossible là où personne ne peut attendre (le chat, une
 // tâche confiée) : la commande est alors refusée. « Automatique » : elle s'exécute directement.
-// En simulation, rien ne s'exécute (niveau « écriture »).
+// En simulation, rien ne s'exécute (niveau « écriture »). L'accès de chaque serveur (limité, ou complet avec sudo sans
+// mot de passe) est dit à l'agent dans serveurs_liste.
 import { executer, listServeurs, serveurNomme } from '../core/serveurs.ts';
 import { defineTool, z } from '../sdk.ts';
 
 export const serveursListe = defineTool({
   name: 'serveurs_liste',
-  description: 'Liste les serveurs joignables en SSH (nom, adresse, utilisateur, et si chaque commande demande l’accord de l’utilisateur).',
+  description:
+    'Liste les serveurs joignables en SSH (nom, adresse, utilisateur, si chaque commande demande l’accord de l’utilisateur, et l’accès : limité, ou complet avec sudo sans mot de passe).',
   input: z.object({}),
   access: 'lecture',
   run: () => {
     const serveurs = listServeurs();
     if (serveurs.length === 0) return 'Aucun serveur : l’utilisateur peut en ajouter dans Développement.';
     return serveurs
-      .map((s) => `- ${s.name} : ${s.username}@${s.host}${s.port === 22 ? '' : `:${s.port}`} (${s.mode === 'accord' ? 'chaque commande demande son accord' : 'commandes directes'})`)
+      .map(
+        (s) =>
+          `- ${s.name} : ${s.username}@${s.host}${s.port === 22 ? '' : `:${s.port}`} (${s.mode === 'accord' ? 'chaque commande demande son accord' : 'commandes directes'} ; ${s.acces === 'complet' ? 'accès complet : sudo -n, sans mot de passe' : 'accès limité : pas de sudo'})`,
+      )
       .join('\n');
   },
 });
@@ -24,7 +29,8 @@ export const serveurCommande = defineTool({
   name: 'serveur_commande',
   description:
     'Exécute une commande shell sur un serveur en SSH et renvoie sa sortie (code de sortie, stdout, stderr). ' +
-    'Une commande à la fois, non interactive (pas de sudo qui demande un mot de passe, pas d’éditeur). ' +
+    'Une commande à la fois, non interactive (pas d’éditeur, rien qui attende une saisie). ' +
+    'Sur un serveur en accès complet (voir serveurs_liste), préfixe par sudo -n ce qui demande les droits root ; en accès limité, pas de sudo. ' +
     'Sur un serveur « avec accord », l’utilisateur reçoit la commande et ta raison, et décide : sois précis et explique pourquoi.',
   input: z.object({
     serveur: z.string().min(1).describe('Le nom du serveur (voir serveurs_liste)'),

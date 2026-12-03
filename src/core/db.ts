@@ -403,6 +403,10 @@ const migrations: string[] = [
   `
   ALTER TABLE dev_tickets ADD COLUMN verification TEXT; -- JSON : commande, réussie ou non, code, durée, fin de la sortie
   `,
+  // 23 : l'accès d'un serveur SSH : limité (un utilisateur sans droits) ou complet (sudo sans mot de passe).
+  `
+  ALTER TABLE dev_servers ADD COLUMN acces TEXT NOT NULL DEFAULT 'limite'; -- limite | complet
+  `,
 ];
 
 let database: DatabaseSync | undefined;

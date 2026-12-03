@@ -691,11 +691,13 @@ export interface DevServeur {
   port: number;
   username: string;
   mode: 'accord' | 'auto';
+  /** limite : un utilisateur sans droits ; complet : sudo sans mot de passe. */
+  acces: 'limite' | 'complet';
   public_key: string;
   host_key: string | null;
   created_at: string;
 }
-export type DevServeurInput = Pick<DevServeur, 'name' | 'host' | 'port' | 'username' | 'mode'>;
+export type DevServeurInput = Pick<DevServeur, 'name' | 'host' | 'port' | 'username' | 'mode' | 'acces'>;
 export interface GithubRepo {
   fullName: string;
   description: string | null;
