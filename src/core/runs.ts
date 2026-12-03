@@ -76,7 +76,8 @@ export function finishRun(id: number, status: RunStatus, result: string | null, 
   db().prepare('UPDATE runs SET status = ?, result = ?, error = ?, ended_at = ? WHERE id = ?').run(status, result, error, now(), id);
 }
 
-export function addUsage(id: number, model: string, usage: Usage): void {
+/** cost : 0 pour ce que consomme l'abonnement de Claude Code, qui n'est pas facturé au token. */
+export function addUsage(id: number, model: string, usage: Usage, cost = costUsd(model, usage)): void {
   db()
     .prepare(
       `UPDATE runs SET input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cache_read_tokens = cache_read_tokens + ?,
@@ -87,7 +88,7 @@ export function addUsage(id: number, model: string, usage: Usage): void {
       usage.output_tokens,
       usage.cache_read_input_tokens ?? 0,
       usage.cache_creation_input_tokens ?? 0,
-      costUsd(model, usage),
+      cost,
       id,
     );
 }

@@ -82,7 +82,13 @@ process.stdin.on('data', (d) => (task += d)).on('end', () => {
       enfant.unref();
       require('fs').writeFileSync(require('path').join(__dirname, 'enfant.pid'), String(enfant.pid));
     }
-    out({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, result: task.includes('secret') ? 'voici ' + process.env.CLAUDE_CODE_OAUTH_TOKEN : 'Fait.' });
+    // Comme après le réveil par une tâche de fond : un premier résultat, puis un second, aux tokens cumulés.
+    if (task.includes('deux-resultats')) out({ type: 'result', subtype: 'success', is_error: false, num_turns: 3, result: 'Presque.', modelUsage: { 'claude-sonnet-5-5': { inputTokens: 4, outputTokens: 8, cacheReadInputTokens: 100, cacheCreationInputTokens: 10 } } });
+    out({
+      type: 'result', subtype: 'success', is_error: false, num_turns: 1, total_cost_usd: 0.5,
+      result: task.includes('secret') ? 'voici ' + process.env.CLAUDE_CODE_OAUTH_TOKEN : 'Fait.',
+      modelUsage: { 'claude-sonnet-5-5': { inputTokens: 10, outputTokens: 20, cacheReadInputTokens: 300, cacheCreationInputTokens: 40, costUSD: 0.4 }, 'claude-fable-5-2': { inputTokens: 1, outputTokens: 2, costUSD: 0.1 } },
+    });
   })();
 });
 `,
@@ -120,6 +126,15 @@ export function testsCommuns(): void {
     const run = await (await lancer('normal')).done;
     assert.equal(run.status, 'termine', run.error ?? '');
     assert.match(run.result ?? '', /^Fait\.\n\nBranche hive\/execution-\d+ : 1 commit \(dont le travail en cours, commité par Hive\)\.$/);
+  });
+
+  test('les tokens de Claude Code (tous ses modèles) comptés une fois, d’après son dernier résultat, sans coût : c’est l’abonnement', async () => {
+    const run = await (await lancer('deux-resultats')).done;
+    assert.equal(run.status, 'termine', run.error ?? '');
+    assert.deepEqual(
+      { lus: run.input_tokens, ecrits: run.output_tokens, cache: run.cache_read_tokens, misEnCache: run.cache_write_tokens, cout: run.cost_usd },
+      { lus: 11, ecrits: 22, cache: 300, misEnCache: 40, cout: 0 },
+    );
   });
 
   test('l’advisor du projet : coché, Claude Code reçoit --advisor fable (la consultation au journal) ; décoché, rien', async () => {

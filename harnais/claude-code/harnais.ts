@@ -27,6 +27,7 @@ import { ouvrirPont, outilsPont } from '../../src/core/pont-mcp.ts';
 import { advisorDe, depotDe, verificationDe } from '../../src/core/projets.ts';
 import { decrireVerification, verifier, type Verification } from '../../src/core/verification.ts';
 import { recordEvent } from '../../src/core/journal.ts';
+import { addUsage } from '../../src/core/runs.ts';
 import { sendPush } from '../../src/core/push.ts';
 import { askUser } from '../../src/core/questions.ts';
 import { isRunning } from '../../src/core/runner.ts';
@@ -88,6 +89,21 @@ const NAVIGATEUR = {
 };
 
 // ---- Ce que dit Claude Code (une ligne de --output-format stream-json), traduit pour le journal
+
+/**
+ * Les tokens de Claude Code, par modèle (le modelUsage de son résultat), ajoutés à ceux de l'exécution. Sans coût : c'est
+ * l'abonnement (son équivalent au tarif de l'API reste dans le bilan). Arrêté avant tout résultat, rien n'est compté.
+ */
+function compterTokens(runId: number, modeles: unknown): void {
+  for (const [modele, u] of Object.entries((modeles ?? {}) as Record<string, Record<string, number | undefined>>)) {
+    addUsage(
+      runId,
+      modele,
+      { input_tokens: u.inputTokens ?? 0, output_tokens: u.outputTokens ?? 0, cache_read_input_tokens: u.cacheReadInputTokens ?? 0, cache_creation_input_tokens: u.cacheCreationInputTokens ?? 0 },
+      0,
+    );
+  }
+}
 
 /** Ce que le harnais fait d'un message : l'écrire au journal, arrêter Claude Code, ou retenir son résultat. */
 export type Suite =
@@ -718,11 +734,16 @@ function lancer(
     }, SONDE_MIN * 60_000);
     const surAbandon = () => processus?.arreter();
     ctx.signal.addEventListener('abort', surAbandon, { once: true });
+    // Appelé une fois, quand Claude Code a fini ou que la connexion au lanceur est coupée.
     const finirSuivi = () => {
       clearTimeout(minuteur);
       clearInterval(sonde);
       clearInterval(veille);
       ctx.signal.removeEventListener('abort', surAbandon);
+      // Réveillé par une tâche de fond, Claude Code envoie un résultat de plus : ses tokens y sont cumulés depuis son
+      // démarrage. Seul le dernier compte.
+      const dernier = resultat as Extract<Suite, { type: 'resultat' }> | null;
+      if (dernier) compterTokens(ctx.run.id, dernier.data.modeles);
     };
 
     processus = lancerClaude(
