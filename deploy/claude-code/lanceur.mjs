@@ -9,9 +9,12 @@
 //   désigne.
 // - Répond une enveloppe JSON par ligne : {t:'out',d} (sortie standard, ligne par ligne), {t:'err',d}, {t:'ping'}
 //   toutes les 30 s (une connexion muette serait coupée), puis {t:'fin',code} ou {t:'echec',erreur}.
-// - Connexion fermée par Hive (« Arrêter ») : Claude Code et ses enfants sont tués.
+// - « Arrêter » : POST /arreter/<id> (l'id arrive dans la première enveloppe, {t:'debut',id}). Claude Code et ses
+//   enfants reçoivent SIGTERM, puis SIGKILL 5 s après ; la réponse ne se termine ({t:'fin'}) qu'une fois le process
+//   mort : Hive ne range l'espace de travail qu'ensuite. Une connexion fermée par Hive arrête tout de même façon.
 // - Ne journalise jamais le corps des requêtes : il contient le token de l'abonnement.
 import { execFile, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -24,13 +27,21 @@ fs.mkdirSync(ESPACES_DIR, { recursive: true });
 const ESPACES = fs.realpathSync(ESPACES_DIR);
 const MAX_CORPS = 2 * 1024 * 1024;
 const groupes = new Set();
+const lancements = new Map();
 
-const tuer = (enfant) => {
+const signaler = (enfant, signal) => {
   try {
-    process.kill(-enfant.pid, 'SIGTERM');
+    process.kill(-enfant.pid, signal);
   } catch {
     // déjà fini
   }
+};
+/** SIGTERM au groupe (Claude Code et ce qu'il a lancé), puis SIGKILL s'il vit encore 5 s après. */
+const tuer = (enfant) => {
+  signaler(enfant, 'SIGTERM');
+  setTimeout(() => {
+    if (groupes.has(enfant)) signaler(enfant, 'SIGKILL');
+  }, 5000).unref();
 };
 
 function lire(req) {
@@ -89,7 +100,10 @@ async function lancer(req, res) {
     res.end();
   };
   const battement = setInterval(() => envoyer({ t: 'ping' }), 30_000);
+  // Hive a déjà raccroché (arrêté entre-temps) : on ne lance rien.
+  if (res.destroyed) return terminer({ t: 'fin', code: null });
 
+  const id = crypto.randomUUID();
   const enfant = spawn('claude', args.map((a) => a.replaceAll('{{prive}}', prive)), {
     cwd: dossier,
     env: { ...Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === 'string')), PATH: process.env.PATH, HOME: home },
@@ -97,20 +111,25 @@ async function lancer(req, res) {
     detached: true,
   });
   groupes.add(enfant);
+  lancements.set(id, enfant);
+  envoyer({ t: 'debut', id });
   enfant.on('error', (error) => {
     groupes.delete(enfant);
+    lancements.delete(id);
     terminer({ t: 'echec', erreur: error.code ?? error.message });
   });
   enfant.stderr.on('data', (chunk) => envoyer({ t: 'err', d: chunk.toString() }));
   readline.createInterface({ input: enfant.stdout }).on('line', (d) => envoyer({ t: 'out', d }));
   enfant.on('close', (code) => {
     groupes.delete(enfant);
+    lancements.delete(id);
     terminer({ t: 'fin', code });
   });
-  // Hive a fermé la connexion (« Arrêter », ou Hive redémarre) : on arrête tout.
+  // Hive a fermé la connexion (Hive redémarre, ou l'arrêt demandé n'a pas abouti) : on arrête tout.
   res.on('close', () => {
     if (!fini) tuer(enfant);
   });
+  if (res.destroyed) tuer(enfant);
   enfant.stdin.on('error', () => undefined);
   enfant.stdin.end(typeof stdin === 'string' ? stdin : '');
 }
@@ -121,6 +140,10 @@ const serveur = http.createServer((req, res) => {
       if (!res.headersSent) res.writeHead(500).end(String(error?.message ?? error));
       else res.end();
     });
+  } else if (req.method === 'POST' && req.url?.startsWith('/arreter/')) {
+    const enfant = lancements.get(req.url.slice('/arreter/'.length));
+    if (enfant) tuer(enfant);
+    res.writeHead(enfant ? 204 : 404).end();
   } else if (req.method === 'GET' && req.url === '/version') {
     execFile('claude', ['--version'], { timeout: 15_000 }, (error, stdout) => {
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ version: error ? null : stdout.trim() }));

@@ -45,12 +45,19 @@ export function lancerClaude(lancement: Lancement, suivi: Suivi): { arreter(): v
 
 const enfants = new Set<ChildProcess>();
 let sortieSurveillee = false;
-const tuer = (enfant: ChildProcess) => {
+const signaler = (enfant: ChildProcess, signal: NodeJS.Signals) => {
   try {
-    if (enfant.pid) process.kill(-enfant.pid, 'SIGTERM');
+    if (enfant.pid) process.kill(-enfant.pid, signal);
   } catch {
     // déjà fini
   }
+};
+/** SIGTERM au groupe (Claude Code et ce qu'il a lancé), puis SIGKILL s'il vit encore 5 s après. */
+const tuer = (enfant: ChildProcess) => {
+  signaler(enfant, 'SIGTERM');
+  setTimeout(() => {
+    if (enfants.has(enfant)) signaler(enfant, 'SIGKILL');
+  }, 5000).unref();
 };
 
 function enLocal(lancement: Lancement, suivi: Suivi): { arreter(): void } {
@@ -62,7 +69,7 @@ function enLocal(lancement: Lancement, suivi: Suivi): { arreter(): void } {
   // Détachés, ils survivraient à Hive : arrêtés avec lui.
   if (!sortieSurveillee) {
     sortieSurveillee = true;
-    process.on('exit', () => enfants.forEach(tuer));
+    process.on('exit', () => enfants.forEach((e) => signaler(e, 'SIGKILL')));
   }
   const racine = path.join(config.dataDir, 'lancements');
   fs.mkdirSync(racine, { recursive: true, mode: 0o700 });
@@ -104,8 +111,21 @@ function enLocal(lancement: Lancement, suivi: Suivi): { arreter(): void } {
 
 // ---- Par le lanceur de son conteneur (une enveloppe JSON par ligne, un battement toutes les 30 s)
 
+/**
+ * « Arrêter » passe par une demande au lanceur (POST /arreter/<id>) : la connexion reste ouverte jusqu'à ce que
+ * Claude Code soit vraiment mort ({t:'fin'}), pour que Hive ne range l'espace de travail qu'ensuite. Si la demande
+ * échoue, ou si rien ne vient en 20 s, Hive raccroche (le lanceur tue alors tout de même).
+ */
 function parLanceur(base: string, lancement: Lancement, suivi: Suivi): { arreter(): void } {
   const abandon = new AbortController();
+  let id: string | null = null;
+  let arretDemande = false;
+  const demanderArret = () => {
+    arretDemande = true;
+    if (!id) return; // envoyé dès que l'id arrive
+    fetch(`${base}/arreter/${id}`, { method: 'POST', signal: AbortSignal.timeout(5000) }).catch(() => abandon.abort());
+    setTimeout(() => abandon.abort(), 20_000).unref();
+  };
   let fini = false;
   const terminer = (fn: () => void) => {
     if (fini) return;
@@ -131,7 +151,10 @@ function parLanceur(base: string, lancement: Lancement, suivi: Suivi): { arreter
           reste = reste.slice(n + 1);
           if (!ligne) continue;
           const enveloppe = JSON.parse(ligne) as { t: string; d?: string; code?: number | null; erreur?: string };
-          if (enveloppe.t === 'out') suivi.ligne(enveloppe.d ?? '');
+          if (enveloppe.t === 'debut') {
+            id = enveloppe.d ?? (enveloppe as { id?: string }).id ?? null;
+            if (arretDemande) demanderArret();
+          } else if (enveloppe.t === 'out') suivi.ligne(enveloppe.d ?? '');
           else if (enveloppe.t === 'err') suivi.erreur(enveloppe.d ?? '');
           else if (enveloppe.t === 'echec') return terminer(() => suivi.echec(new Error(enveloppe.erreur === 'ENOENT' ? PAS_INSTALLE : `Lancement impossible : ${enveloppe.erreur}`)));
           else if (enveloppe.t === 'fin') return terminer(() => suivi.fin(enveloppe.code ?? null));
@@ -144,7 +167,7 @@ function parLanceur(base: string, lancement: Lancement, suivi: Suivi): { arreter
       terminer(() => suivi.echec(new Error(`Le lanceur de Claude Code ne répond pas (${error instanceof Error ? error.message : String(error)}).`)));
     }
   })();
-  return { arreter: () => abandon.abort() };
+  return { arreter: demanderArret };
 }
 
 /** La version de Claude Code (« 2.1.334 (Claude Code) »), ou null s'il n'est pas là (ni le lanceur). */

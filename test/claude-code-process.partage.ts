@@ -10,6 +10,18 @@ import { test } from 'node:test';
 
 export const TOKEN = `sk-ant-oat01-${'a'.repeat(40)}`;
 
+let dossierFaux = '';
+/** Le dernier faux « claude » lancé est-il encore en vie ? */
+function fauxEnVie(): boolean {
+  const pid = Number(fs.readFileSync(path.join(dossierFaux, 'dernier.pid'), 'utf8'));
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Un dossier avec un faux « claude », à mettre en tête du PATH. */
 export function fauxClaude(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hive-faux-claude-'));
@@ -17,6 +29,7 @@ export function fauxClaude(): string {
     path.join(dir, 'claude'),
     `#!/usr/bin/env node
 if (process.argv.includes('--version')) { console.log('0.0.0 (faux Claude Code)'); process.exit(0); }
+require('fs').writeFileSync(require('path').join(__dirname, 'dernier.pid'), String(process.pid));
 let task = '';
 process.stdin.on('data', (d) => (task += d)).on('end', () => {
   const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
@@ -29,6 +42,7 @@ process.stdin.on('data', (d) => (task += d)).on('end', () => {
 `,
     { mode: 0o755 },
   );
+  dossierFaux = dir;
   return dir;
 }
 
@@ -76,6 +90,7 @@ export function testsCommuns(): void {
     setTimeout(() => cancelRun(runId), 600);
     const run = await done;
     assert.equal(run.status, 'annule');
+    assert.equal(fauxEnVie(), false, 'Claude Code est mort avant que l’exécution soit déclarée finie');
   });
 
   test('le token affiché par une commande est masqué dans le résultat', async () => {
@@ -90,6 +105,7 @@ export function testsCommuns(): void {
     const run = await (await lancer('seuil')).done;
     assert.equal(run.status, 'termine', run.error ?? '');
     assert.match(run.result ?? '', /^Seuil atteint : la semaine de l’abonnement en est à 90 %/);
+    assert.equal(fauxEnVie(), false, 'Claude Code est mort avant que l’exécution soit déclarée finie');
     const suivante = await (await lancer('normal')).done;
     assert.match(suivante.result ?? '', /^Rien lancé : la semaine/);
     db().prepare("DELETE FROM dev_settings WHERE key = 'claude-code.usage'").run();

@@ -63,6 +63,11 @@ pod hive
   (`/mcp/execution`) : le reste de son API refuse les connexions venues de 127.0.0.1. De l'extérieur, le pont
   n'existe pas (404). Un dépôt piégé pourrait encore envoyer ailleurs le token de l'abonnement (Claude Code en a
   besoin) : ne connecte que des dépôts dont tu connais le code.
+- **Les projets ne sont pas cloisonnés entre eux** : dans le conteneur, tout tourne sous le même utilisateur. Le code
+  d'un dépôt peut lire le clone d'un autre projet, et le secret du pont d'une exécution en cours. Si c'est un problème,
+  ne fais tourner qu'un projet à la fois.
+- **SSH vers le réseau local** (nipoji lui-même, 192.168.…) : bloqué par la NetworkPolicy, qui exclut les adresses
+  privées de la sortie vers Internet. Il faut une règle dans ta configuration.
 - **Le déploiement** : `deploy.sh` construit l'image quand son dossier change, vérifie `claude --version` et le lanceur
   avant de la déployer (un conteneur qui ne démarre pas rendrait tout le pod indisponible, Hive compris), puis
   l'envoie au registre. Si un déploiement tourne mal : `kubectl -n site rollout undo deploy/hive`.
