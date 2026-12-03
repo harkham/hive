@@ -8,6 +8,7 @@ import { ApprovalsPage } from './pages/Approvals';
 import { LoginPage } from './pages/Login';
 import { ChatPage } from './pages/Chat';
 import { DevPage } from './pages/Dev';
+import { DevProjetPage } from './pages/DevProjet';
 import { HistoryPage } from './pages/History';
 import { NotesPage } from './pages/Notes';
 import { SharedFilesPage } from './pages/SharedFiles';
@@ -95,6 +96,7 @@ function Shell() {
   else if (section === 'chat' && param === 'rapport' && sub) page = <ChatPage aboutRunId={Number(sub)} overview={overview} />;
   else if (section === 'chat') page = <ChatPage id={param ? Number(param) : undefined} overview={overview} />;
   else if (section === 'outils') page = <ToolsPage param={param} message={sub} />;
+  else if (section === 'dev' && param) page = <DevProjetPage id={param} />;
   else if (section === 'dev') page = <DevPage />;
   else if (section === 'historique') page = <HistoryPage />;
   else if (section === 'reglages') page = <SettingsPage onChange={reload} />;

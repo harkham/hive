@@ -719,3 +719,36 @@ export const devApi = {
   deleteServer: (id: number) => request<DevView>('DELETE', `/api/dev/serveurs/${id}`),
   testServer: (id: number) => request<{ ok: boolean; message: string }>('POST', `/api/dev/serveurs/${id}/tester`),
 };
+
+// ---- La page d'un projet (Développement)
+export interface VueDepot {
+  pret: boolean;
+  principale: string | null;
+  base: string | null;
+  /** null pendant que Claude Code travaille. */
+  modifications: string[] | null;
+  branches: Array<{ nom: string; date: string; sujet: string; commits: number }>;
+  commits: Array<{ sha: string; date: string; auteur: string; sujet: string }>;
+}
+export interface DevProjetDetail {
+  id: string;
+  name: string;
+  depot: { repo: string; defaultBranch: string; connectedAt: string } | null;
+  running: boolean;
+  lastRun: Run | null;
+  nextRun: string | null;
+  vue: VueDepot;
+}
+export interface EtatPullRequest {
+  numero: number;
+  url: string;
+  branche: string;
+  etat: 'ouverte' | 'fusionnee' | 'fermee';
+  titre: string;
+}
+
+export const projetApi = {
+  projet: (id: string) => request<DevProjetDetail>('GET', `/api/dev/projets/${encodeURIComponent(id)}`),
+  github: (id: string) => request<{ branches: string[]; prs: EtatPullRequest[] }>('GET', `/api/dev/projets/${encodeURIComponent(id)}/github`),
+  publier: (id: string, branche: string) => request<{ number: number; url: string }>('POST', `/api/dev/projets/${encodeURIComponent(id)}/publier`, { branche }),
+};

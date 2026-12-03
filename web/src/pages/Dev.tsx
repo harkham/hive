@@ -273,7 +273,7 @@ function ProjetRow({ projet, onView }: { projet: DevProjet; onView: SetView }) {
       <div className="dev-projet-id">
         <HexGlyph state={state} size={20} />
         <div>
-          <a className="dev-projet-nom" href={`#/agents/${projet.agentId}`}>
+          <a className="dev-projet-nom" href={`#/dev/${projet.agentId}`}>
             {projet.name}
           </a>
           <span className="mono dev-projet-repo">{repo ?? (projet.espace.ready ? 'projet local, sans GitHub' : 'pas encore de dépôt')}</span>

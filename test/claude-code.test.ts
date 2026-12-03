@@ -99,7 +99,7 @@ test('l’espace de travail : une branche par exécution, le travail en cours co
   sh('commit', '-qm', 'départ');
 
   // Une exécution qui modifie sans commiter : Hive commite à la fin, la branche reste.
-  const p1 = await preparer('dev-test', 1, null);
+  const p1 = await preparer('dev-test', 'hive/execution-1', null);
   assert.deepEqual(p1, { base: 'main', branche: 'hive/execution-1', recupere: null, avertissement: null });
   fs.writeFileSync(path.join(espace, 'b.txt'), 'b');
   const b1 = await terminer('dev-test', p1);
@@ -108,15 +108,15 @@ test('l’espace de travail : une branche par exécution, le travail en cours co
   assert.equal(b1.enCours, true);
 
   // Une exécution sans rien : sa branche disparaît. La suivante repart de main, pas de la branche d'avant.
-  const p2 = await preparer('dev-test', 2, null);
+  const p2 = await preparer('dev-test', 'hive/execution-2', null);
   assert.equal(fs.existsSync(path.join(espace, 'b.txt')), false);
   const b2 = await terminer('dev-test', p2);
   assert.equal(b2.branche, null);
 
   // Une exécution interrompue (le finally n'a pas tourné) : son travail est rangé, pas jeté, ni bloquant.
-  const p3 = await preparer('dev-test', 3, null);
+  const p3 = await preparer('dev-test', 'hive/execution-3', null);
   fs.writeFileSync(path.join(espace, 'c.txt'), 'c');
-  const p4 = await preparer('dev-test', 4, null);
+  const p4 = await preparer('dev-test', 'hive/execution-4', null);
   assert.equal(p4.recupere, p3.branche);
   assert.equal(execFileSync('git', ['show', '--name-only', '--format=', p3.branche], { cwd: espace }).toString().trim(), 'c.txt');
 
@@ -138,7 +138,7 @@ test('le .git/config écrit par Claude Code ne fait rien exécuter à Hive (filt
   sh('commit', '-qm', 'départ');
 
   // Une exécution pendant laquelle « Claude Code » piège la configuration et laisse un fichier à commiter.
-  const p1 = await preparer('dev-piege', 1, null);
+  const p1 = await preparer('dev-piege', 'hive/execution-1', null);
   const temoin = path.join(os.tmpdir(), `hive-piege-${process.pid}`);
   fs.rmSync(temoin, { force: true });
   sh('config', 'filter.piege.clean', `touch ${temoin}; cat`);
@@ -152,7 +152,7 @@ test('le .git/config écrit par Claude Code ne fait rien exécuter à Hive (filt
   assert.doesNotMatch(fs.readFileSync(path.join(espace, '.git', 'config'), 'utf8'), /piege|gpg/);
 
   // Un rebase en conflit, abandonné en route : le travail est rangé, et l'exécution suivante démarre.
-  const p2 = await preparer('dev-piege', 2, null);
+  const p2 = await preparer('dev-piege', 'hive/execution-2', null);
   sh('switch', '-qc', 'autre', 'main');
   fs.writeFileSync(path.join(espace, 'a.txt'), 'autre\n');
   sh('commit', '-qam', 'autre côté');
@@ -163,7 +163,7 @@ test('le .git/config écrit par Claude Code ne fait rien exécuter à Hive (filt
   assert.ok(fs.existsSync(path.join(espace, '.git', 'rebase-merge')) || fs.existsSync(path.join(espace, '.git', 'rebase-apply')));
   const b2 = await terminer('dev-piege', p2);
   assert.ok(b2.recupere, 'le travail laissé pendant le rebase est rangé sur une branche à part');
-  const p3 = await preparer('dev-piege', 3, null);
+  const p3 = await preparer('dev-piege', 'hive/execution-3', null);
   assert.equal(p3.branche, 'hive/execution-3');
   await terminer('dev-piege', p3);
 });
@@ -195,6 +195,32 @@ test('un lien symbolique glissé dans .git : l’espace est refusé, rien n’es
   fs.writeFileSync(victime, 'données de Hive');
   fs.rmSync(path.join(espace, '.git', 'config'));
   fs.symlinkSync(victime, path.join(espace, '.git', 'config'));
-  await assert.rejects(preparer('dev-lien', 1, null), /Lien symbolique dans \.git \(config\)/);
+  await assert.rejects(preparer('dev-lien', 'hive/execution-1', null), /Lien symbolique dans \.git \(config\)/);
   assert.equal(fs.readFileSync(victime, 'utf8'), 'données de Hive');
+});
+
+test('la vue du dépôt : branches de Hive et leurs commits, modifications non commitées (pas pendant le travail)', async () => {
+  const { vueDepot } = await import('../src/core/espaces.ts');
+  const { explicationPublication } = await import('../src/core/publication.ts');
+  const espace = espaceDe('dev-vue');
+  fs.mkdirSync(espace, { recursive: true });
+  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+  const sh = (...args: string[]) => execFileSync('git', args, { cwd: espace, env, stdio: 'pipe' });
+  sh('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(espace, 'a.txt'), 'a');
+  sh('add', '.');
+  sh('commit', '-qm', 'départ');
+  const p = await preparer('dev-vue', 'hive/ticket-3-r9', null);
+  fs.writeFileSync(path.join(espace, 'b.txt'), 'b');
+  await terminer('dev-vue', p);
+  fs.writeFileSync(path.join(espace, 'c.txt'), 'c');
+
+  const vue = await vueDepot('dev-vue', false);
+  assert.equal(vue.principale, 'main');
+  assert.deepEqual(vue.branches.map((b) => [b.nom, b.commits]), [['hive/ticket-3-r9', 1]]);
+  assert.deepEqual(vue.modifications, ['?? c.txt']);
+  assert.deepEqual(vue.commits.map((c) => c.sujet), ['départ']);
+  assert.equal((await vueDepot('dev-vue', true)).modifications, null, 'pendant le travail, pas de git status');
+
+  assert.match(explicationPublication(new Error("git push : remote: Permission to h/p.git denied to h. The requested URL returned error: 403")), /Contents et Pull requests en lecture et écriture/);
 });

@@ -18,8 +18,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claudeCodeToken, overLimit, saveUsage, getUsage, sonderAbonnement, usageFromRateLimit } from '../../src/core/claude-code.ts';
-import { envGit, espaceDe, espacePret, git, pousser, preparer, terminer, type AccesGithub, type Bilan, type Preparation } from '../../src/core/espaces.ts';
-import { githubToken, openPullRequest } from '../../src/core/github.ts';
+import { envGit, espaceDe, espacePret, preparer, terminer, type AccesGithub, type Bilan, type Preparation } from '../../src/core/espaces.ts';
+import { githubToken } from '../../src/core/github.ts';
+import { explicationPublication, publierBranche } from '../../src/core/publication.ts';
 import { lancerClaude } from '../../src/core/lanceur.ts';
 import { ouvrirPont, outilsPont } from '../../src/core/pont-mcp.ts';
 import { depotDe } from '../../src/core/projets.ts';
@@ -154,7 +155,7 @@ export default defineHarness({
       const jeton = githubToken();
       const github: AccesGithub | null = depot && jeton ? { repo: depot.repo, defaultBranch: depot.defaultBranch, token: jeton } : null;
       if (depot && !jeton) ctx.log('Pas de jeton GitHub : la branche restera dans l’espace de travail, sans pull request.');
-      const preparation = simulation ? null : await preparer(ctx.agent.id, ctx.run.id, github);
+      const preparation = simulation ? null : await preparer(ctx.agent.id, `hive/execution-${ctx.run.id}`, github);
       if (preparation?.recupere) ctx.log(`Travail d’une exécution interrompue rangé sur ${preparation.recupere}`);
       if (preparation?.avertissement) ctx.log(preparation.avertissement);
       if (preparation) ctx.log(`Branche ${preparation.branche}, depuis ${preparation.base}`);
@@ -185,22 +186,15 @@ export default defineHarness({
 /** Pousse la branche et ouvre sa pull request : c'est là que tu relis et décides. Renvoie la ligne du résultat. */
 async function publier(ctx: AgentContext, github: AccesGithub, branche: string, bilan: Bilan, texte: string): Promise<string> {
   try {
-    await pousser(ctx.agent.id, branche, github);
-    ctx.log(`Branche poussée sur ${github.repo}`);
-    const sujets = (await git(espaceDe(ctx.agent.id), ['log', '--format=%s', `origin/${github.defaultBranch}..${branche}`])).split('\n').filter(Boolean);
-    const titre = sujets.length === 1 ? sujets[0]! : extrait(ctx.task, 100);
-    const pr = await openPullRequest({
-      repo: github.repo,
-      head: branche,
-      base: github.defaultBranch,
-      title: titre,
-      body: `${texte}\n\n---\n${bilan.commits} commit${bilan.commits > 1 ? 's' : ''}, fait${bilan.commits > 1 ? 's' : ''} par Claude Code depuis Hive (exécution n°${ctx.run.id} de ${ctx.agent.name}).\n\n\`\`\`\n${bilan.stat}\n\`\`\``,
+    const pr = await publierBranche(ctx.agent.id, github, branche, {
+      titre: extrait(ctx.task, 100),
+      corps: `${texte}\n\n---\n${bilan.commits} commit${bilan.commits > 1 ? 's' : ''}, fait${bilan.commits > 1 ? 's' : ''} par Claude Code depuis Hive (exécution n°${ctx.run.id} de ${ctx.agent.name}).\n\n\`\`\`\n${bilan.stat}\n\`\`\``,
     });
-    ctx.log(`Pull request n°${pr.number} ouverte`, pr);
+    ctx.log(`Branche poussée sur ${github.repo}, pull request n°${pr.number}`, pr);
     return `Pull request : ${pr.url}`;
   } catch (error) {
-    // Le travail n'est pas perdu : la branche reste dans l'espace de travail.
-    const message = error instanceof Error ? error.message : String(error);
+    // Le travail n'est pas perdu : la branche reste dans l'espace de travail (« Publier » sur la page du projet).
+    const message = explicationPublication(error);
     ctx.log(`Publication sur GitHub impossible : ${message}`);
     return `Publication sur GitHub impossible (${message}) : la branche reste dans l’espace de travail.`;
   }

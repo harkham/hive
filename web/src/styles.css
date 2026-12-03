@@ -4417,3 +4417,107 @@ label.file-button.primary:hover {
 .palette-nuancier > span + span {
   margin-left: -8px;
 }
+
+/* ---- La page d'un projet : la vue du dépôt */
+.depot-etat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 80ch;
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+.depot-etat::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.depot-etat.honey::before {
+  background: var(--honey-fill);
+}
+.depot-etat.info::before {
+  background: var(--claude);
+}
+.depot-modifs {
+  max-height: 220px;
+  margin-bottom: 12px;
+}
+.depot-sous-titre {
+  margin: 22px 0 10px;
+}
+.depot-liste {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.depot-branche {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(9rem, auto);
+  align-items: center;
+  gap: 6px 16px;
+  padding: 10px 16px;
+}
+.depot-branche + .depot-branche {
+  border-top: 1px solid var(--line);
+}
+.depot-branche > span:first-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.depot-branche small {
+  overflow: hidden;
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.depot-branche-etat {
+  justify-self: end;
+}
+.depot-branche-etat a.badge {
+  text-decoration: none;
+}
+.depot-message {
+  grid-column: 1 / -1;
+}
+.depot-commits {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  list-style: none;
+  overflow: hidden;
+}
+.depot-commits li {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 16px;
+}
+.depot-commits li + li {
+  border-top: 1px solid var(--line);
+}
+.depot-commit-sujet {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (max-width: 600px) {
+  .depot-branche {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .depot-branche > span:nth-child(2) {
+    display: none;
+  }
+  .depot-commits li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}

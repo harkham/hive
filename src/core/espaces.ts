@@ -195,7 +195,7 @@ export const espacePret = (agentId: string) => exists(espaceDe(agentId));
  * n'est jeté), récupère la branche principale à jour, et crée la branche. Avec GitHub, la branche principale vient de
  * l'adresse retenue à la connexion du projet, pas du remote du clone.
  */
-export async function preparer(agentId: string, runId: number, github: AccesGithub | null): Promise<Preparation> {
+export async function preparer(agentId: string, branche: string, github: AccesGithub | null): Promise<Preparation> {
   const espace = espaceDe(agentId);
   if (!exists(espace)) throw new Error(`Pas de projet pour cet agent : connecte un dépôt dans Développement (dossier attendu : ${espace}).`);
   await assainir(espace);
@@ -204,7 +204,7 @@ export async function preparer(agentId: string, runId: number, github: AccesGith
   if (await sale(espace)) {
     const current = await git(espace, ['branch', '--show-current']);
     if (!current.startsWith('hive/')) {
-      recupere = `hive/recupere-${runId}`;
+      recupere = `hive/recupere-${branche.replace(/^hive\//, '')}`;
       await git(espace, ['switch', '-c', recupere]);
     } else recupere = current;
     await git(espace, ['add', '-A']);
@@ -228,7 +228,6 @@ export async function preparer(agentId: string, runId: number, github: AccesGith
       if (await git(espace, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${principale}`]).catch(() => '')) base = `origin/${principale}`;
     }
   }
-  const branche = `hive/execution-${runId}`;
   await git(espace, ['switch', '-C', branche, base]);
   return { base, branche, recupere, avertissement };
 }
@@ -286,4 +285,58 @@ export async function pousser(agentId: string, branche: string, github: AccesGit
   const espace = espaceDe(agentId);
   await assainir(espace);
   await git(espace, [...HTTPS_SEUL, 'push', urlGithub(github.repo), `${branche}:refs/heads/${branche}`], authGithub(github.token));
+}
+
+// ---- La vue du dépôt (page du projet)
+
+export interface VueDepot {
+  pret: boolean;
+  principale: string | null;
+  /** Ce dont partent les branches : origin/main, ou main sans remote. */
+  base: string | null;
+  /** git status --porcelain ; null pendant que Claude Code travaille (Hive n'y lit rien qui puisse le gêner). */
+  modifications: string[] | null;
+  /** Les branches de Hive, les plus récentes d'abord, et leur nombre de commits depuis la base. */
+  branches: Array<{ nom: string; date: string; sujet: string; commits: number }>;
+  /** Les derniers commits de la branche principale (telle que connue localement). */
+  commits: Array<{ sha: string; date: string; auteur: string; sujet: string }>;
+}
+
+/**
+ * L'état du dépôt, pour la page du projet. Rien n'y est écrit : lectures seulement, sans verrou optionnel (un git
+ * status ne doit pas faire échouer un commit de Claude Code). Pendant qu'il travaille, ni configuration réécrite ni
+ * git status (qui pourrait exécuter un filtre déclaré par le dépôt) : seulement les références et l'historique.
+ */
+export async function vueDepot(agentId: string, enCours: boolean): Promise<VueDepot> {
+  const espace = espaceDe(agentId);
+  if (!exists(espace)) return { pret: false, principale: null, base: null, modifications: null, branches: [], commits: [] };
+  const lire = (args: string[]) => git(espace, args, { GIT_OPTIONAL_LOCKS: '0' }).catch(() => '');
+  let modifications: string[] | null = null;
+  if (!enCours) {
+    await assainir(espace);
+    modifications = (await lire(['status', '--porcelain'])).split('\n').filter(Boolean);
+  }
+  const remote = await lire(['remote', 'get-url', 'origin']);
+  const principale = await defaultBranch(espace, remote !== '').catch(() => null);
+  const base = principale && remote && (await lire(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${principale}`])) ? `origin/${principale}` : principale;
+  const lignes = (await lire(['for-each-ref', 'refs/heads/hive/', '--sort=-committerdate', '--count=20', '--format=%(refname:short)%09%(committerdate:iso-strict)%09%(subject)']))
+    .split('\n')
+    .filter(Boolean);
+  const branches = await Promise.all(
+    lignes.map(async (ligne) => {
+      const [nom = '', date = '', sujet = ''] = ligne.split('\t');
+      const commits = base ? Number(await lire(['rev-list', '--count', `${base}..${nom}`])) || 0 : 0;
+      return { nom, date, sujet, commits };
+    }),
+  );
+  const commits = base
+    ? (await lire(['log', '-8', '--format=%h%x09%cI%x09%an%x09%s', base]))
+        .split('\n')
+        .filter(Boolean)
+        .map((ligne) => {
+          const [sha = '', date = '', auteur = '', sujet = ''] = ligne.split('\t');
+          return { sha, date, auteur, sujet };
+        })
+    : [];
+  return { pret: true, principale, base, modifications, branches, commits };
 }

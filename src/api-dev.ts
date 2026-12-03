@@ -16,11 +16,13 @@ import {
   saveClaudeCodeToken,
   sonderAbonnement,
 } from './core/claude-code.ts';
-import { forgetGithubToken, githubAccount, githubToken, listGithubRepos, saveGithubToken } from './core/github.ts';
+import { branchesHiveSurGithub, forgetGithubToken, githubAccount, githubToken, listGithubRepos, pullRequestsHive, saveGithubToken } from './core/github.ts';
+import { espacePret, vueDepot } from './core/espaces.ts';
+import { explicationPublication, publierBranche } from './core/publication.ts';
 import { deLaBoucleLocale } from './api-auth.ts';
 import { contenuMcp, pontPour } from './core/pont-mcp.ts';
 import { versionClaude } from './core/lanceur.ts';
-import { connecterDepot, listProjets, oublierEspace } from './core/projets.ts';
+import { connecterDepot, depotDe, listProjets, oublierEspace } from './core/projets.ts';
 import { deleteAgent, getAgent } from './core/registry.ts';
 import { isAgentRunning } from './core/runner.ts';
 import { lastRun } from './core/runs.ts';
@@ -28,6 +30,14 @@ import { nextRunOf } from './core/scheduler.ts';
 import { createServeur, deleteServeur, listServeurs, testerServeur, updateServeur } from './core/serveurs.ts';
 
 const Id = z.object({ id: z.coerce.number().int() });
+
+/** Un agent au harnais « Claude Code », ou une 404. */
+function projetOu404(id: string) {
+  const agent = getAgent(id);
+  if (!agent?.def || agent.harness !== 'claude-code') throw Object.assign(new Error(`Pas un projet : ${id}`), { statusCode: 404 });
+  return agent;
+}
+
 const AgentId = z.object({ id: z.string().min(1) });
 
 const ServeurInput = z.object({
@@ -109,6 +119,47 @@ export async function registerDevApi(app: FastifyInstance): Promise<void> {
     const id = await connecterDepot(input);
     return { id, ...(await vue()) };
   });
+  // La page d'un projet : l'agent, son dépôt, l'état de son espace de travail. Rien ici n'appelle GitHub (relu souvent).
+  app.get('/api/dev/projets/:id', async (req) => {
+    const projet = projetOu404(AgentId.parse(req.params).id);
+    const running = isAgentRunning(projet.id);
+    return {
+      id: projet.id,
+      name: projet.def!.name,
+      depot: depotDe(projet.id),
+      running,
+      lastRun: lastRun(projet.id) ?? null,
+      nextRun: nextRunOf(projet.id),
+      vue: await vueDepot(projet.id, running),
+    };
+  });
+  // Ce que GitHub sait des branches de Hive : publiées ou non, et leurs pull requests. Sur demande.
+  app.get('/api/dev/projets/:id/github', async (req) => {
+    const projet = projetOu404(AgentId.parse(req.params).id);
+    const depot = depotDe(projet.id);
+    if (!depot) return { branches: [], prs: [] };
+    const [branches, prs] = await Promise.all([branchesHiveSurGithub(depot.repo), pullRequestsHive(depot.repo)]);
+    return { branches, prs };
+  });
+  // Publier une branche restée dans l'espace de travail (une publication ratée, un jeton corrigé depuis).
+  app.post('/api/dev/projets/:id/publier', async (req) => {
+    const projet = projetOu404(AgentId.parse(req.params).id);
+    const { branche } = z.object({ branche: z.string().regex(/^hive\/[\w.\/-]+$/, 'Seulement une branche de Hive (hive/…)') }).parse(req.body);
+    if (isAgentRunning(projet.id)) throw Object.assign(new Error('Claude Code travaille sur ce projet : réessaie quand il aura fini.'), { statusCode: 409 });
+    const depot = depotDe(projet.id);
+    const jeton = githubToken();
+    if (!depot || !jeton) throw Object.assign(new Error(depot ? 'Ajoute d’abord ton jeton GitHub.' : 'Ce projet n’est pas relié à GitHub.'), { statusCode: 400 });
+    if (!espacePret(projet.id)) throw Object.assign(new Error('Pas d’espace de travail pour ce projet.'), { statusCode: 400 });
+    try {
+      return await publierBranche(projet.id, { repo: depot.repo, defaultBranch: depot.defaultBranch, token: jeton }, branche, {
+        titre: branche,
+        corps: `Branche ${branche}, publiée depuis Hive (projet ${projet.def!.name}).`,
+      });
+    } catch (error) {
+      throw Object.assign(new Error(explicationPublication(error)), { statusCode: 400 });
+    }
+  });
+
   // Retire le projet : l'agent, ses réglages et son espace de travail (les branches non poussées avec). GitHub n'est pas touché.
   app.delete('/api/dev/projets/:id', async (req) => {
     const { id } = AgentId.parse(req.params);

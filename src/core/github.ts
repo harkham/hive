@@ -105,3 +105,34 @@ export async function openPullRequest(input: { repo: string; head: string; base:
     return { number: existing.number, url: existing.html_url };
   }
 }
+
+export interface EtatPullRequest {
+  numero: number;
+  url: string;
+  branche: string;
+  etat: 'ouverte' | 'fusionnee' | 'fermee';
+  titre: string;
+}
+
+/** Les pull requests des branches de Hive (hive/…), ouvertes ou non, les plus récentes d'abord (100 au plus). */
+export async function pullRequestsHive(repo: string): Promise<EtatPullRequest[]> {
+  const token = githubToken();
+  if (!token) throw Object.assign(new Error('Pas de jeton GitHub.'), { statusCode: 400 });
+  const prs = await call<Array<Record<string, any>>>('GET', `/repos/${repo}/pulls?state=all&per_page=100&sort=created&direction=desc`, token);
+  return prs
+    .filter((pr) => String(pr.head?.ref ?? '').startsWith('hive/'))
+    .map((pr) => ({ numero: pr.number, url: pr.html_url, branche: pr.head.ref, etat: pr.merged_at ? 'fusionnee' : pr.state === 'open' ? 'ouverte' : 'fermee', titre: pr.title }));
+}
+
+/** Les branches de Hive (hive/…) présentes sur GitHub (300 au plus). */
+export async function branchesHiveSurGithub(repo: string): Promise<string[]> {
+  const token = githubToken();
+  if (!token) throw Object.assign(new Error('Pas de jeton GitHub.'), { statusCode: 400 });
+  const noms: string[] = [];
+  for (let page = 1; page <= 3; page++) {
+    const lot = await call<Array<{ name: string }>>('GET', `/repos/${repo}/branches?per_page=100&page=${page}`, token);
+    noms.push(...lot.map((b) => b.name).filter((n) => n.startsWith('hive/')));
+    if (lot.length < 100) break;
+  }
+  return noms;
+}
