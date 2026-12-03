@@ -4669,16 +4669,6 @@ label.file-button.primary:hover {
 .tableau-onglet .tableau-compte {
   margin-left: 4px;
 }
-.ticket-form,
-.ticket-detail {
-  margin-top: 12px;
-}
-.ticket-detail h3 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-}
 .ticket-question {
   display: grid;
   gap: 8px;
@@ -4772,11 +4762,6 @@ label.file-button.primary:hover {
   padding: 0;
   border: 0;
 }
-.mode-fusion legend {
-  margin-bottom: 8px;
-  padding: 0;
-  font-weight: 620;
-}
 .mode-fusion-choix {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -4805,14 +4790,239 @@ label.file-button.primary:hover {
   color: var(--muted);
   font-size: 12.5px;
 }
-.mode-fusion > p {
-  margin-top: 8px;
-}
 @media (max-width: 860px) {
   .mode-fusion-choix {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* La page d'un projet : les onglets, et à droite les actions de l'onglet Tickets. */
+.projet-onglets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 16px;
+  /* La même hauteur avec ou sans les actions : rien ne bouge d'un onglet à l'autre. */
+  min-height: 49px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.projet-onglets .tabs {
+  margin-bottom: -1px;
+  border-bottom: 0;
+}
+.projet-actions {
+  display: flex;
+  align-self: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+/* Le nombre de tickets qui attendent ton geste (une question, un travail à relire). */
+.projet-attente {
+  display: inline-block;
+  min-width: 20px;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--honey-fill);
+  color: var(--honey-ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  text-align: center;
+}
+button.link {
+  display: inline;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--honey);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+button.link:hover:not(:disabled) {
+  background: none;
+  color: var(--honey);
+}
+
+/* Le panneau à droite, par-dessus la page : un ticket, un nouveau ticket. Tout l'écran sur téléphone. */
+.panneau-fond {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgb(4 9 18 / 0.38);
+}
+.panneau {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
+  width: min(580px, 100vw);
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: -20px 0 50px rgb(4 9 18 / 0.22);
+  outline: none;
+  animation: panneau-entree 0.2s ease-out;
+}
+@keyframes panneau-entree {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .panneau {
+    animation: none;
+  }
+}
+.panneau-tete {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 8px 12px 8px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.panneau-nom {
+  font-weight: 640;
+}
+.panneau-fermer {
+  margin-left: auto;
+}
+.panneau-corps {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 16px;
+  padding: 18px 24px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.panneau-formulaire {
+  display: grid;
+  gap: 14px;
+}
+/* Le titre du ticket se modifie sur place : un champ qui a l'air d'un titre, encadré au survol et au focus. */
+.panneau-titre {
+  min-height: 0;
+  margin: 0 -8px;
+  overflow: hidden;
+  resize: none;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 21px;
+  font-weight: 660;
+  line-height: 1.3;
+}
+.panneau-titre:hover:not(:disabled) {
+  border-color: var(--line);
+}
+.panneau-titre:focus {
+  border-color: var(--honey);
+}
+.panneau-titre:disabled {
+  opacity: 1;
+}
+.panneau-pied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 24px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.panneau-pied-fin {
+  margin-left: auto;
+}
+.ticket-liens {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+@media (max-width: 860px) {
+  .panneau-tete {
+    padding-left: 16px;
+  }
+  .panneau-corps,
+  .panneau-pied {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+}
+
+/* Les réglages du projet : une ligne par réglage, ce qu'il fait à gauche, le choix à droite. */
+.projet-reglages {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.reglage-projet {
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+  gap: 10px 36px;
+  padding: 22px 24px;
+}
+.reglage-projet + .reglage-projet {
+  border-top: 1px solid var(--line);
+}
+.reglage-projet h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.reglage-projet-titre p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.reglage-projet-corps {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+}
+.reglage-projet-corps p {
+  margin: 0;
+}
+.reglage-projet-corps input.mono {
+  font-size: 13px;
+}
+.reglage-projet-corps > .button {
+  justify-self: start;
+}
+@media (max-width: 860px) {
+  .reglage-projet {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 18px 16px;
+  }
+}
+
+/* Le dépôt : son état, et à côté de quoi redemander celui de GitHub. */
+.depot-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+.depot-tete .depot-etat {
+  margin-bottom: 0;
+}
+
 /* Une exécution en cours : sa dernière étape, et depuis quand rien n'a bougé. */
 .run-activite {
   margin-top: 8px;
@@ -4827,21 +5037,6 @@ label.file-button.primary:hover {
 }
 .run-activite.calme {
   color: var(--honey);
-}
-.verification-projet {
-  margin-bottom: 18px;
-}
-.verification-projet input {
-  font-size: 13px;
-}
-.verification-projet > p {
-  margin-top: 6px;
-}
-.advisor-projet {
-  margin-bottom: 18px;
-}
-.advisor-projet > p {
-  margin-top: 6px;
 }
 .carte-verification {
   font-size: 12px;

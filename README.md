@@ -298,8 +298,11 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
   HOME neuf, effacé ensuite : ni le dépôt ni une exécution précédente ne peuvent lui ajouter des hooks ou des
   permissions, ou envoyer le token ailleurs. Le token et le secret du pont sont masqués dans le journal, le résultat et
   la pull request.
-- **Un tableau de tickets par projet** (page du projet, depuis Développement) : cinq colonnes, À faire, En cours,
-  Bloqué, À valider et Fini. Tu écris les tickets (un titre, ce que Claude Code doit savoir) et tu les ordonnes ;
+- **Un tableau de tickets par projet** (page du projet, depuis Développement) : la page a trois onglets, **Tickets**
+  (le tableau, ouvert par défaut ; le nombre de tickets qui attendent ton geste, bloqués ou à valider, sur l'onglet),
+  **Dépôt** et **Réglages** (vérification, mode de fusion, advisor). Un ticket s'ouvre dans un panneau à droite,
+  par-dessus le tableau (tout l'écran sur téléphone). Cinq colonnes, À faire, En cours, Bloqué, À valider et Fini.
+  Tu écris les tickets (un titre, ce que Claude Code doit savoir) et tu les ordonnes ;
   « Traiter… » lance le premier, les N premiers, ceux que tu coches, ou tous. La tâche s'écrit en clair (« Traiter
   les tickets : tous », « Traiter les tickets : 3 premiers », « Traiter le ticket n°12 ») : un horaire ou une étape
   de scénario peut donner la même, et c'est la tâche par défaut d'un projet. Chaque ticket a sa branche
@@ -312,14 +315,14 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
   - une erreur : **Bloqué**, avec ce qui s'est passé, et le traitement s'arrête (un échec ne revient jamais seul à
     faire : un horaire le retenterait chaque soir) ; « Arrêter » ou le seuil de l'abonnement : remis **À faire**.
 
-  **Le mode de fusion**, choisi par projet sur sa page : **pull request** (par défaut : tu relis et fusionnes),
+  **Le mode de fusion**, choisi dans les réglages du projet : **pull request** (par défaut : tu relis et fusionnes),
   **fusion automatique** (Hive ouvre la pull request et la fusionne lui-même, en un commit ; si GitHub refuse, elle
   attend ta décision) ou **directement sur main** (Hive pousse sur la branche principale, sans pull request ; jamais
   en forçant : si elle a bougé, une pull request à la place). Avec les deux derniers, le ticket passe tout de suite
   **Fini** ; sans relecture, une erreur arrive dans la branche principale : à réserver aux projets qui ont des tests.
   « Publier » une branche restée dans l'espace de travail ouvre toujours une pull request.
 
-  **La vérification** : sur la page du projet, une commande (par exemple `pnpm install --frozen-lockfile && pnpm
+  **La vérification** : dans les réglages du projet, une commande (par exemple `pnpm install --frozen-lockfile && pnpm
   typecheck && pnpm test`) que **Hive lance lui-même** après chaque travail qui a produit des commits, sur sa branche,
   toujours de la même façon : l'entrée fermée (rien ne peut attendre le clavier), `CI=true`, 10 minutes au plus puis
   tout est tué, et l'espace remis au propre ensuite (`src/core/verification.ts`). Son résultat (avec la fin de sa
@@ -327,7 +330,7 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
   request attend ta décision. Claude Code n'a alors pas à la lancer en entier : il installe ce qu'il faut et lance des
   commandes ciblées.
 
-  **L'advisor Fable** : une case sur la page du projet (décochée par défaut). Cochée, Hive lance Claude Code avec
+  **L'advisor Fable** : un interrupteur dans les réglages du projet (désactivé par défaut). Cochée, Hive lance Claude Code avec
   `--advisor fable` : il demande l'avis de Fable, un modèle plus fort, quand il le juge utile (en général avant de se
   lancer et avant de conclure). Le journal montre chaque consultation ; l'avis lui-même arrive chiffré. Chaque
   consultation relit toute la conversation, sans cache : elle compte dans la semaine de l'abonnement.
@@ -340,7 +343,7 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
   qu'un outil de Hive attend ta réponse ne compte pas. Pendant une exécution, sa page dit depuis quand rien n'a bougé.
 
   Une notification à la fin (« 2 à valider, 1 bloqué »). Chaque ticket part de la branche principale : traités ensemble,
-  ils donnent des pull requests indépendantes, qui peuvent se contredire. La page du projet montre aussi son dépôt :
+  ils donnent des pull requests indépendantes, qui peuvent se contredire. L'onglet Dépôt du projet montre :
   les branches de Hive (publiées ou non, avec « Publier » pour une publication ratée, et l'état de leur pull
   request), les derniers commits et les modifications non commitées (`src/core/tickets.ts`).
 - **Une branche par tâche** : chaque exécution part de la branche principale à jour, travaille sur

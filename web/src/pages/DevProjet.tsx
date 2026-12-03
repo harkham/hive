@@ -1,12 +1,36 @@
-// La page d'un projet de la section Développement : son tableau de tickets (ce que Claude Code doit faire) et la vue
-// de son dépôt (branches de Hive, pull requests, derniers commits, modifications non commitées).
-import { useEffect, useRef, useState } from 'react';
+// La page d'un projet de la section Développement, en trois onglets. Les tickets d'abord : ce que Claude Code doit
+// faire, la raison d'être de la page. Puis le dépôt (branches de Hive, pull requests, derniers commits) et les
+// réglages du projet. Un ticket, ou un nouveau ticket, s'ouvre dans un panneau à droite, par-dessus le tableau.
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { projetApi, ticketApi, type DevProjetDetail, type EtatPullRequest, type ModePublication, type StatutTicket, type Ticket, type Verification } from '../api';
 import { Markdown } from '../markdown';
-import { ago, dateTime, ErrorBox, Fold, Icon, useData } from '../lib';
+import { ago, dateTime, ErrorBox, Fold, go, Icon, useData } from '../lib';
 
-export function DevProjetPage({ id }: { id: string }) {
+const ONGLETS = [
+  ['tickets', 'Tickets'],
+  ['depot', 'Dépôt'],
+  ['reglages', 'Réglages'],
+] as const;
+type Onglet = (typeof ONGLETS)[number][0];
+
+type Github = { branches: string[]; prs: EtatPullRequest[]; disponible: boolean };
+const SANS_GITHUB: Github = { branches: [], prs: [], disponible: false };
+
+/** Ce qui est ouvert dans le panneau : un ticket, un nouveau ticket, ou rien. */
+type Ouvert = number | 'nouveau' | null;
+
+export function DevProjetPage({ id, onglet: demande }: { id: string; onglet?: string }) {
   const { data: projet, error, reload } = useData(() => projetApi.projet(id), [id], 8000);
+  const avecDepot = !!projet?.depot;
+  // Toutes les minutes, quel que soit l'onglet : une pull request fusionnée fait passer son ticket « Fini ».
+  const github = useData(() => (avecDepot ? projetApi.github(id) : Promise.resolve(SANS_GITHUB)), [id, avecDepot], 60_000);
+  const onglet: Onglet = ONGLETS.some(([cle]) => cle === demande) ? (demande as Onglet) : 'tickets';
+  const montrer = (cle: Onglet) => go(`/dev/${id}${cle === 'tickets' ? '' : `/${cle}`}`);
+  const [ouvert, setOuvert] = useState<Ouvert>(null);
+  const [traitement, setTraitement] = useState(false);
+  // Ce qui demande ton geste : une question de Claude Code, un travail à relire.
+  const attendent = projet?.tickets.filter((t) => t.statut === 'bloque' || t.statut === 'a_valider').length ?? 0;
+  const enCours = projet?.tickets.find((t) => t.statut === 'en_cours');
 
   return (
     <>
@@ -31,42 +55,157 @@ export function DevProjetPage({ id }: { id: string }) {
               ) : (
                 'Projet local, sans GitHub.'
               )}{' '}
-              {projet.lastRun ? (
+              {projet.running && enCours ? (
+                <>
+                  Claude Code travaille sur le{' '}
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      montrer('tickets');
+                      setOuvert(enCours.id);
+                    }}
+                  >
+                    ticket n°{enCours.id}
+                  </button>
+                  .
+                </>
+              ) : projet.lastRun ? (
                 <>
                   Dernière exécution{' '}
                   <a href={`#/runs/${projet.lastRun.id}`} title={dateTime(projet.lastRun.started_at)}>
                     {ago(projet.lastRun.started_at)}
                   </a>
-                  .
+                  {projet.nextRun ? <>, prochain passage {ago(projet.nextRun)}</> : null}.
                 </>
               ) : null}
             </p>
           )}
         </div>
-        <div className="head-actions">
-          <a className="button ghost" href={`#/agents/${id}/reglages`}>
-            Réglages de l’agent
-          </a>
-        </div>
       </header>
       <ErrorBox message={error} />
-      {projet && <VerificationProjet projet={projet} onChange={reload} />}
-      {projet && <AdvisorProjet projet={projet} onChange={reload} />}
-      {projet?.depot && <ModeFusion projet={projet} onChange={reload} />}
-      {projet && <Tickets projet={projet} onChange={reload} />}
-      {projet && <Depot projet={projet} onChange={reload} />}
+
+      <div className="projet-onglets">
+        <div className="tabs" role="tablist" aria-label="Le projet">
+          {ONGLETS.map(([cle, label]) => (
+            <button key={cle} role="tab" aria-selected={onglet === cle} className={onglet === cle ? 'active' : ''} onClick={() => montrer(cle)}>
+              {label}
+              {cle === 'tickets' && attendent > 0 && (
+                <span className="projet-attente" title="Une question de Claude Code, ou un travail à relire">
+                  {attendent}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+        {onglet === 'tickets' && projet && (
+          <div className="projet-actions">
+            {!traitement && (
+              <button
+                disabled={projet.running || !projet.tickets.some((t) => t.statut === 'a_faire')}
+                onClick={() => setTraitement(true)}
+                title={projet.running ? 'Claude Code travaille déjà sur ce projet' : undefined}
+              >
+                <Icon name="play" /> Traiter…
+              </button>
+            )}
+            <button className="primary" onClick={() => setOuvert('nouveau')}>
+              <Icon name="plus" /> Nouveau ticket
+            </button>
+          </div>
+        )}
+      </div>
+
+      {projet && onglet === 'tickets' && (
+        <Tickets projet={projet} onChange={reload} ouvert={ouvert} onOuvrir={setOuvert} traitement={traitement} onTraitement={setTraitement} />
+      )}
+      {projet && onglet === 'depot' && <Depot projet={projet} github={github} onChange={reload} />}
+      {projet && onglet === 'reglages' && <Reglages projet={projet} onChange={reload} />}
     </>
   );
 }
 
-// ---- La vérification : la commande que Hive lance lui-même après le travail
+// ---- Le panneau à droite (tout l'écran sur téléphone)
+
+/** Par-dessus la page : Échap, un clic à côté ou la croix le ferment, et le focus revient où il était. */
+function Panneau({ label, tete, pied, onClose, children }: { label: string; tete: ReactNode; pied?: ReactNode; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  const fermer = useRef(onClose);
+  fermer.current = onClose;
+  // Lu au premier rendu, avant qu'un champ du panneau ne prenne le focus : le bouton ou la carte qui l'a ouvert.
+  const [avant] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
+  useEffect(() => {
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
+    const touche = (e: KeyboardEvent) => {
+      // Pas depuis une zone de texte : on y perdrait une description en cours d'écriture.
+      if (e.key === 'Escape' && !(e.target instanceof HTMLTextAreaElement)) fermer.current();
+    };
+    window.addEventListener('keydown', touche);
+    return () => {
+      window.removeEventListener('keydown', touche);
+      avant?.focus();
+    };
+  }, [avant]);
+  return (
+    <>
+      <div className="panneau-fond" onClick={() => fermer.current()} aria-hidden />
+      <aside ref={ref} className="panneau" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
+        <header className="panneau-tete">
+          {tete}
+          <button className="ghost panneau-fermer" onClick={() => fermer.current()} aria-label="Fermer">
+            <Icon name="close" />
+          </button>
+        </header>
+        <div className="panneau-corps">{children}</div>
+        {pied && <footer className="panneau-pied">{pied}</footer>}
+      </aside>
+    </>
+  );
+}
+
+// ---- Les réglages du projet : une ligne par réglage, ce qu'il fait à gauche, le choix à droite
+
+function Reglages({ projet, onChange }: { projet: DevProjetDetail; onChange: () => void }) {
+  return (
+    <div className="projet-reglages">
+      <Reglage titre="Vérification" detail="Une commande que Hive lance lui-même après chaque ticket : l’entrée fermée, avec CI=true, 10 minutes au plus.">
+        <VerificationProjet projet={projet} onChange={onChange} />
+      </Reglage>
+      {projet.depot && (
+        <Reglage titre="Après chaque ticket" detail="Ce que Hive fait du travail de Claude Code, une fois vérifié.">
+          <ModeFusion projet={projet} onChange={onChange} />
+        </Reglage>
+      )}
+      <Reglage titre="Advisor Fable" detail="Claude Code demande l’avis d’un modèle plus fort, quand il le juge utile.">
+        <AdvisorProjet projet={projet} onChange={onChange} />
+      </Reglage>
+      <Reglage titre="Horaire, modèle et plafond" detail="Ils se règlent avec l’agent du projet, comme pour les autres agents.">
+        <a className="button" href={`#/agents/${projet.id}/reglages`}>
+          Réglages de l’agent
+        </a>
+      </Reglage>
+    </div>
+  );
+}
+
+function Reglage({ titre, detail, children }: { titre: string; detail: string; children: ReactNode }) {
+  return (
+    <section className="reglage-projet">
+      <div className="reglage-projet-titre">
+        <h2>{titre}</h2>
+        <p>{detail}</p>
+      </div>
+      <div className="reglage-projet-corps">{children}</div>
+    </section>
+  );
+}
 
 function VerificationProjet({ projet, onChange }: { projet: DevProjetDetail; onChange: () => void }) {
   const [commande, setCommande] = useState(projet.verification ?? '');
   const { busy, run, erreur } = useAction();
   const modifiee = commande.trim() !== (projet.verification ?? '');
   return (
-    <section className="verification-projet" aria-labelledby="verification-titre">
+    <>
       <form
         className="row form-pair with-action"
         onSubmit={(e) => {
@@ -75,7 +214,7 @@ function VerificationProjet({ projet, onChange }: { projet: DevProjetDetail; onC
         }}
       >
         <label className="field">
-          <span id="verification-titre">Vérification, lancée par Hive après chaque travail</span>
+          <span className="sr-only">Commande de vérification</span>
           <input className="mono" value={commande} onChange={(e) => setCommande(e.target.value)} placeholder="pnpm install --frozen-lockfile && pnpm typecheck && pnpm test" />
         </label>
         {modifiee && (
@@ -85,35 +224,31 @@ function VerificationProjet({ projet, onChange }: { projet: DevProjetDetail; onC
         )}
       </form>
       <p className="muted small">
-        Toujours de la même façon : l’entrée fermée, <code>CI=true</code>, 10 minutes au plus. Le résultat va sur le ticket et dans la pull request ;
-        ratée, pas de fusion automatique. Vide : aucune vérification (Claude Code vérifie seul, comme il peut).
+        Le résultat va sur le ticket et dans la pull request ; ratée, pas de fusion automatique. Vide : aucune vérification (Claude Code vérifie seul,
+        comme il peut).
       </p>
       <ErrorBox message={erreur} />
-    </section>
+    </>
   );
 }
-
-// ---- L'advisor : Claude Code consulte Fable, un modèle plus fort, quand il le juge utile
 
 function AdvisorProjet({ projet, onChange }: { projet: DevProjetDetail; onChange: () => void }) {
   const { busy, run, erreur } = useAction();
   return (
-    <section className="advisor-projet" aria-labelledby="advisor-titre">
+    <>
       <label className="switch">
         <input type="checkbox" checked={projet.advisor} disabled={busy} onChange={(e) => void run(() => projetApi.advisor(projet.id, e.target.checked)).then((ok) => ok && onChange())} />
         <span className="switch-track" aria-hidden />
-        <span id="advisor-titre">Advisor Fable : Claude Code demande l’avis d’un modèle plus fort</span>
+        <span>{projet.advisor ? 'Activé' : 'Désactivé'}</span>
       </label>
       <p className="muted small">
-        Claude Code le consulte quand il le juge utile, en général avant de se lancer et avant de conclure ; le journal montre chaque consultation. Chacune relit
-        toute la conversation : elle compte dans la semaine de l’abonnement, et le seuil s’atteint plus vite.
+        En général avant de se lancer et avant de conclure ; le journal montre chaque consultation. Chacune relit toute la conversation : elle compte dans
+        la semaine de l’abonnement, et le seuil s’atteint plus vite.
       </p>
       <ErrorBox message={erreur} />
-    </section>
+    </>
   );
 }
-
-// ---- Après le travail : le mode de fusion
 
 const MODES: Array<{ mode: ModePublication; titre: string; detail: (principale: string) => string }> = [
   { mode: 'pr', titre: 'Pull request', detail: () => 'Hive ouvre une pull request ; tu relis et tu fusionnes. Le ticket attend dans « À valider ».' },
@@ -134,12 +269,9 @@ function ModeFusion({ projet, onChange }: { projet: DevProjetDetail; onChange: (
   const principale = projet.vue.principale ?? projet.depot?.defaultBranch ?? 'main';
   const { busy, run, erreur } = useAction();
   return (
-    <section className="mode-fusion" aria-labelledby="fusion-titre">
-      <h2 id="fusion-titre" className="sr-only">
-        Après le travail
-      </h2>
+    <div className="mode-fusion">
       <fieldset>
-        <legend>Après chaque travail</legend>
+        <legend className="sr-only">Après chaque ticket</legend>
         <div className="mode-fusion-choix">
           {MODES.map((m) => (
             <label key={m.mode} className={actuel === m.mode ? 'choisi' : undefined}>
@@ -154,8 +286,17 @@ function ModeFusion({ projet, onChange }: { projet: DevProjetDetail; onChange: (
       </fieldset>
       {actuel !== 'pr' && <p className="muted small">Sans relecture, une erreur de Claude Code arrive dans {principale} : à réserver aux projets qui ont des tests.</p>}
       <ErrorBox message={erreur} />
-    </section>
+    </div>
   );
+}
+
+/** Ce que Hive fait de chaque ticket, en une phrase : rappelé au moment de lancer le traitement. */
+function ensuite(projet: DevProjetDetail): string {
+  const principale = projet.vue.principale ?? projet.depot?.defaultBranch ?? 'main';
+  const publication = !projet.depot
+    ? 'gardé sur sa branche'
+    : { pr: 'publié en pull request à relire', fusion: 'fusionné automatiquement', main: `poussé directement sur ${principale}` }[projet.depot.publication ?? 'pr'];
+  return projet.verification ? `Chaque ticket est vérifié par Hive, puis ${publication}.` : `Chaque ticket est ${publication}, sans vérification par Hive.`;
 }
 
 // ---- Les tickets
@@ -167,64 +308,50 @@ const COLONNES: Array<{ statut: StatutTicket; titre: string; ton: string; vide: 
   { statut: 'a_valider', titre: 'À valider', ton: 'write', vide: 'Rien à relire.' },
   { statut: 'fini', titre: 'Fini', ton: 'ok', vide: 'Rien de fini pour l’instant.' },
 ];
-const TITRE = Object.fromEntries(COLONNES.map((c) => [c.statut, c.titre])) as Record<StatutTicket, string>;
 
-function Tickets({ projet, onChange }: { projet: DevProjetDetail; onChange: () => void }) {
-  const [choisi, setChoisi] = useState<number | null>(null);
-  const [creation, setCreation] = useState(false);
-  const [traitement, setTraitement] = useState(false);
+function Tickets({
+  projet,
+  onChange,
+  ouvert,
+  onOuvrir,
+  traitement,
+  onTraitement,
+}: {
+  projet: DevProjetDetail;
+  onChange: () => void;
+  ouvert: Ouvert;
+  onOuvrir: (ouvert: Ouvert) => void;
+  traitement: boolean;
+  onTraitement: (actif: boolean) => void;
+}) {
   // Les tickets cochés, pour « ceux que je coche ».
   const [coches, setCoches] = useState<number[]>([]);
   const [cocher, setCocher] = useState(false);
   // Sur téléphone, une colonne à la fois.
   const [colonne, setColonne] = useState<StatutTicket>('a_faire');
-  const ticket = projet.tickets.find((t) => t.id === choisi) ?? null;
+  const ticket = typeof ouvert === 'number' ? (projet.tickets.find((t) => t.id === ouvert) ?? null) : null;
   const parStatut = (statut: StatutTicket) => projet.tickets.filter((t) => t.statut === statut);
+  const fermerTraitement = () => {
+    onTraitement(false);
+    setCocher(false);
+    setCoches([]);
+  };
 
   return (
     <section aria-labelledby="tickets-titre">
-      <div className="row between dev-section-head">
-        <h2 id="tickets-titre">Tickets</h2>
-        <div className="row">
-          {!traitement && (
-            <button disabled={projet.running || !parStatut('a_faire').length} onClick={() => setTraitement(true)} title={projet.running ? 'Claude Code travaille déjà sur ce projet' : undefined}>
-              <Icon name="play" /> Traiter…
-            </button>
-          )}
-          {!creation && (
-            <button className="primary" onClick={() => setCreation(true)}>
-              <Icon name="plus" /> Ticket
-            </button>
-          )}
-        </div>
-      </div>
+      <h2 id="tickets-titre" className="sr-only">
+        Tickets
+      </h2>
       {traitement && (
         <Traitement
           projet={projet}
           coches={coches}
           onCocher={setCocher}
           onDone={() => {
-            setTraitement(false);
-            setCocher(false);
-            setCoches([]);
+            fermerTraitement();
             onChange();
           }}
-          onCancel={() => {
-            setTraitement(false);
-            setCocher(false);
-          }}
-        />
-      )}
-      {creation && (
-        <NouveauTicket
-          projet={projet.id}
-          onDone={(cree) => {
-            setCreation(false);
-            if (cree) {
-              setChoisi(null);
-              onChange();
-            }
-          }}
+          onCancel={fermerTraitement}
         />
       )}
       <div className="tableau-onglets" role="tablist" aria-label="Colonnes">
@@ -256,7 +383,7 @@ function Tickets({ projet, onChange }: { projet: DevProjetDetail; onChange: () =
                           onChange={(e) => setCoches(e.target.checked ? [...coches, t.id] : coches.filter((id) => id !== t.id))}
                         />
                       )}
-                      <button className={`carte${choisi === t.id ? ' choisie' : ''}`} aria-pressed={choisi === t.id} onClick={() => setChoisi(choisi === t.id ? null : t.id)}>
+                      <button className={`carte${ouvert === t.id ? ' choisie' : ''}`} aria-pressed={ouvert === t.id} onClick={() => onOuvrir(t.id)}>
                         <span className="carte-numero">n°{t.id}</span>
                         <strong className="carte-titre">{t.titre}</strong>
                         {t.statut === 'bloque' && t.question && <span className="carte-question">{t.question}</span>}
@@ -277,7 +404,16 @@ function Tickets({ projet, onChange }: { projet: DevProjetDetail; onChange: () =
           );
         })}
       </div>
-      {ticket && <DetailTicket key={ticket.id} ticket={ticket} running={projet.running} onChange={onChange} onClose={() => setChoisi(null)} />}
+      {ticket && <DetailTicket key={ticket.id} ticket={ticket} running={projet.running} onChange={onChange} onClose={() => onOuvrir(null)} />}
+      {ouvert === 'nouveau' && (
+        <NouveauTicket
+          projet={projet.id}
+          onDone={(cree) => {
+            onOuvrir(null);
+            if (cree) onChange();
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -360,8 +496,8 @@ function Traitement({
         </label>
       </fieldset>
       <p className="muted small">
-        Dans l’ordre de « À faire ». Chaque ticket a sa branche, partie de la branche principale, et sa pull request. Hive s’arrête au seuil de
-        l’abonnement, sur « Arrêter » ou après une erreur.
+        Dans l’ordre de « À faire », chacun sur sa branche. {ensuite(projet)} <a href={`#/dev/${projet.id}/reglages`}>Réglages du projet</a>. Hive
+        s’arrête au seuil de l’abonnement, sur « Arrêter » ou après une erreur.
       </p>
       <ErrorBox message={erreur} />
       <div className="row">
@@ -425,31 +561,40 @@ function NouveauTicket({ projet, onDone }: { projet: string; onDone: (cree: bool
   const [description, setDescription] = useState('');
   const { busy, run, erreur } = useAction();
   return (
-    <form
-      className="panel form ticket-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void run(() => ticketApi.creer(projet, { titre, description })).then((ok) => ok && onDone(true));
-      }}
+    <Panneau
+      label="Nouveau ticket"
+      tete={<strong className="panneau-nom">Nouveau ticket</strong>}
+      onClose={() => onDone(false)}
+      pied={
+        <>
+          <button className="primary" form="nouveau-ticket" disabled={busy || !titre.trim()}>
+            Ajouter à « À faire »
+          </button>
+          <button type="button" className="ghost" onClick={() => onDone(false)}>
+            Annuler
+          </button>
+        </>
+      }
     >
-      <label className="field">
-        <span>Titre</span>
-        <input autoFocus value={titre} onChange={(e) => setTitre(e.target.value)} placeholder="Harmoniser les frais de port en Belgique" maxLength={200} required />
-      </label>
-      <label className="field">
-        <span>Ce que Claude Code doit savoir (facultatif)</span>
-        <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Le contexte, ce qui est attendu, ce qu’il ne faut pas toucher, comment vérifier." />
-      </label>
-      <ErrorBox message={erreur} />
-      <div className="row">
-        <button className="primary" disabled={busy || !titre.trim()}>
-          Ajouter à « À faire »
-        </button>
-        <button type="button" className="ghost" onClick={() => onDone(false)}>
-          Annuler
-        </button>
-      </div>
-    </form>
+      <form
+        id="nouveau-ticket"
+        className="panneau-formulaire"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(() => ticketApi.creer(projet, { titre, description })).then((ok) => ok && onDone(true));
+        }}
+      >
+        <label className="field">
+          <span>Titre</span>
+          <input autoFocus value={titre} onChange={(e) => setTitre(e.target.value)} placeholder="Harmoniser les frais de port en Belgique" maxLength={200} required />
+        </label>
+        <label className="field">
+          <span>Ce que Claude Code doit savoir (facultatif)</span>
+          <textarea rows={10} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Le contexte, ce qui est attendu, ce qu’il ne faut pas toucher, comment vérifier." />
+        </label>
+        <ErrorBox message={erreur} />
+      </form>
+    </Panneau>
   );
 }
 
@@ -459,12 +604,18 @@ function DetailTicket({ ticket, running, onChange, onClose }: { ticket: Ticket; 
   const [reponse, setReponse] = useState('');
   const [confirmer, setConfirmer] = useState(false);
   const { busy, run, erreur } = useAction();
-  const ref = useRef<HTMLElement>(null);
-  useEffect(() => {
-    ref.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, []);
   const enCours = ticket.statut === 'en_cours';
   const modifie = titre !== ticket.titre || description !== ticket.description;
+  const colonne = COLONNES.find((c) => c.statut === ticket.statut)!;
+  const verification = lireVerification(ticket);
+  // Le titre sur autant de lignes qu'il lui faut : un long titre se lit en entier.
+  const titreRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const champ = titreRef.current;
+    if (!champ) return;
+    champ.style.height = 'auto';
+    champ.style.height = `${champ.scrollHeight}px`;
+  }, [titre]);
   const agir = (action: () => Promise<unknown>, fermer = false) =>
     run(action).then((ok) => {
       if (ok) {
@@ -474,15 +625,70 @@ function DetailTicket({ ticket, running, onChange, onClose }: { ticket: Ticket; 
     });
 
   return (
-    <section ref={ref} className="panel ticket-detail" aria-label={`Ticket n°${ticket.id}`}>
-      <div className="row between">
-        <h3>
-          Ticket n°{ticket.id} <span className="badge muted">{TITRE[ticket.statut]}</span>
-        </h3>
-        <button className="ghost" onClick={onClose} aria-label="Fermer">
-          <Icon name="close" />
-        </button>
-      </div>
+    <Panneau
+      label={`Ticket n°${ticket.id}`}
+      tete={
+        <>
+          <span className="panneau-nom">Ticket n°{ticket.id}</span>
+          <span className={`badge ${colonne.ton === 'neutre' ? 'muted' : colonne.ton}`}>{colonne.titre}</span>
+        </>
+      }
+      onClose={onClose}
+      pied={
+        enCours ? undefined : (
+          <>
+            {modifie && (
+              <button className="primary" disabled={busy || !titre.trim()} onClick={() => agir(() => ticketApi.modifier(ticket.id, { titre, description }))}>
+                Enregistrer
+              </button>
+            )}
+            <label className="ticket-deplacer">
+              <span className="sr-only">Déplacer vers</span>
+              <select
+                value=""
+                onChange={(e) => {
+                  const statut = e.target.value as StatutTicket;
+                  if (statut) void agir(() => ticketApi.deplacer(ticket.id, statut));
+                }}
+              >
+                <option value="">Déplacer vers…</option>
+                {COLONNES.filter((c) => c.statut !== 'en_cours' && c.statut !== ticket.statut).map((c) => (
+                  <option key={c.statut} value={c.statut}>
+                    {c.titre}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="ghost" disabled={busy} onClick={() => agir(() => ticketApi.ordonner(ticket.id, 'haut'))} title="Monter dans la colonne" aria-label="Monter dans la colonne">
+              <Icon name="up" />
+            </button>
+            <button className="ghost" disabled={busy} onClick={() => agir(() => ticketApi.ordonner(ticket.id, 'bas'))} title="Descendre dans la colonne" aria-label="Descendre dans la colonne">
+              <Icon name="down" />
+            </button>
+            {confirmer ? (
+              <button className="danger panneau-pied-fin" disabled={busy} onClick={() => agir(() => ticketApi.supprimer(ticket.id), true)}>
+                Supprimer le ticket
+              </button>
+            ) : (
+              <button className="ghost panneau-pied-fin" onClick={() => setConfirmer(true)}>
+                Supprimer
+              </button>
+            )}
+          </>
+        )
+      }
+    >
+      <textarea
+        ref={titreRef}
+        className="panneau-titre"
+        aria-label="Titre"
+        rows={1}
+        value={titre}
+        onChange={(e) => setTitre(e.target.value.replace(/\n/g, ' '))}
+        onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
+        disabled={enCours}
+        maxLength={200}
+      />
 
       {ticket.statut === 'bloque' && (
         <div className="ticket-question">
@@ -517,105 +723,59 @@ function DetailTicket({ ticket, running, onChange, onClose }: { ticket: Ticket; 
           <Markdown text={ticket.bilan} />
         </div>
       )}
-      {lireVerification(ticket) && <ResultatVerification v={lireVerification(ticket)!} />}
+      {verification && <ResultatVerification v={verification} />}
       {(ticket.pr_url || ticket.branche) && (
-        <p className="small">
+        <div className="ticket-liens">
           {ticket.pr_url && (
-            <a href={ticket.pr_url} target="_blank" rel="noreferrer">
-              Pull request n°{ticket.pr_numero} <Icon name="external" size={13} />
+            // À valider, la relire est ce qu'il reste à faire : le bouton principal.
+            <a className={`button${ticket.statut === 'a_valider' ? ' primary' : ''}`} href={ticket.pr_url} target="_blank" rel="noreferrer">
+              Ouvrir la pull request n°{ticket.pr_numero} <Icon name="external" size={14} />
             </a>
           )}
-          {ticket.pr_url && ticket.branche ? ', branche ' : ticket.branche ? 'Branche ' : ''}
-          {ticket.branche && <code>{ticket.branche}</code>}
-        </p>
-      )}
-
-      <label className="field">
-        <span>Titre</span>
-        <input value={titre} onChange={(e) => setTitre(e.target.value)} disabled={enCours} maxLength={200} />
-      </label>
-      <label className="field">
-        <span>Description</span>
-        <textarea rows={6} value={description} onChange={(e) => setDescription(e.target.value)} disabled={enCours} />
-      </label>
-      <ErrorBox message={erreur} />
-      {enCours ? (
-        <p className="muted small">Claude Code travaille sur ce ticket : il se modifie à la fin du passage (ou en arrêtant l’exécution).</p>
-      ) : (
-        <div className="row ticket-actions">
-          {modifie && (
-            <button className="primary" disabled={busy || !titre.trim()} onClick={() => agir(() => ticketApi.modifier(ticket.id, { titre, description }))}>
-              Enregistrer
-            </button>
-          )}
-          <label className="ticket-deplacer">
-            <span className="sr-only">Déplacer vers</span>
-            <select
-              value=""
-              onChange={(e) => {
-                const statut = e.target.value as StatutTicket;
-                if (statut) void agir(() => ticketApi.deplacer(ticket.id, statut));
-              }}
-            >
-              <option value="">Déplacer vers…</option>
-              {COLONNES.filter((c) => c.statut !== 'en_cours' && c.statut !== ticket.statut).map((c) => (
-                <option key={c.statut} value={c.statut}>
-                  {c.titre}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button className="ghost" disabled={busy} onClick={() => agir(() => ticketApi.ordonner(ticket.id, 'haut'))} title="Monter dans la colonne">
-            <Icon name="up" /> Monter
-          </button>
-          <button className="ghost" disabled={busy} onClick={() => agir(() => ticketApi.ordonner(ticket.id, 'bas'))} title="Descendre dans la colonne">
-            <Icon name="down" /> Descendre
-          </button>
-          {confirmer ? (
-            <button className="danger" disabled={busy} onClick={() => agir(() => ticketApi.supprimer(ticket.id), true)}>
-              Supprimer le ticket
-            </button>
-          ) : (
-            <button className="ghost" onClick={() => setConfirmer(true)}>
-              Supprimer
-            </button>
+          {ticket.branche && (
+            <span className="muted small">
+              Branche <code>{ticket.branche}</code>
+            </span>
           )}
         </div>
       )}
+
+      <label className="field">
+        <span>Description</span>
+        <textarea rows={8} value={description} onChange={(e) => setDescription(e.target.value)} disabled={enCours} />
+      </label>
+      <ErrorBox message={erreur} />
+      {enCours && <p className="muted small">Claude Code travaille sur ce ticket : il se modifie à la fin du passage (ou en arrêtant l’exécution).</p>}
       {running && !enCours && <p className="muted small">Claude Code travaille sur un autre ticket de ce projet.</p>}
-    </section>
+    </Panneau>
   );
 }
 
 // ---- Le dépôt
 
-function Depot({ projet, onChange }: { projet: DevProjetDetail; onChange: () => void }) {
+function Depot({ projet, github, onChange }: { projet: DevProjetDetail; github: { data?: Github; error?: string; reload: () => Promise<void> }; onChange: () => void }) {
   const { vue } = projet;
-  // Toutes les minutes : une pull request fusionnée fait passer son ticket « Fini ».
-  const github = useData(() => (projet.depot ? projetApi.github(projet.id) : Promise.resolve({ branches: [], prs: [], disponible: false })), [projet.id], 60_000);
   const prDe = (branche: string): EtatPullRequest | undefined => github.data?.prs.find((pr) => pr.branche === branche);
 
   if (!vue.pret) {
     return <ErrorBox message="Pas d’espace de travail pour ce projet : reconnecte son dépôt depuis la page Développement." />;
   }
   return (
-    <section aria-labelledby="depot-titre">
-      <div className="row between dev-section-head">
-        <h2 id="depot-titre">Dépôt</h2>
+    <section aria-label="Dépôt">
+      <div className="depot-tete">
+        <p className={`depot-etat ${vue.modifications === null ? 'info' : vue.modifications.length ? 'honey' : 'ok'}`}>
+          {vue.modifications === null
+            ? 'Claude Code travaille : l’état des fichiers sera lu à la fin.'
+            : vue.modifications.length
+              ? `${vue.modifications.length} modification${vue.modifications.length > 1 ? 's' : ''} non commitée${vue.modifications.length > 1 ? 's' : ''} : une exécution a été interrompue, la prochaine les rangera sur une branche à part.`
+              : 'Propre : rien à commiter en dehors des branches.'}
+        </p>
         {projet.depot && (
           <button className="ghost" onClick={() => github.reload()} title="Redemander à GitHub l’état des branches et des pull requests">
             Actualiser l’état GitHub
           </button>
         )}
       </div>
-
-      <p className={`depot-etat ${vue.modifications === null ? 'info' : vue.modifications.length ? 'honey' : 'ok'}`}>
-        {vue.modifications === null
-          ? 'Claude Code travaille : l’état des fichiers sera lu à la fin.'
-          : vue.modifications.length
-            ? `${vue.modifications.length} modification${vue.modifications.length > 1 ? 's' : ''} non commitée${vue.modifications.length > 1 ? 's' : ''} : une exécution a été interrompue, la prochaine les rangera sur une branche à part.`
-            : 'Propre : rien à commiter en dehors des branches.'}
-      </p>
       {vue.modifications && vue.modifications.length > 0 && (
         <pre className="code depot-modifs">
           <code>{vue.modifications.slice(0, 30).join('\n')}</code>
@@ -637,7 +797,7 @@ function Depot({ projet, onChange }: { projet: DevProjetDetail; onChange: () => 
               publiee={github.data?.disponible ? github.data.branches.includes(b.nom) : null}
               pr={prDe(b.nom)}
               onPublished={() => {
-                github.reload();
+                void github.reload();
                 onChange();
               }}
             />
