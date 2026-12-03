@@ -494,6 +494,10 @@ son harnais est lisible et modifiable, son rôle se modifie sur sa page.
   conversation ne garde que cette référence, les messages suivants peuvent encore s'y rapporter. Un fichier envoyé
   ne peut pas être retéléchargé ; il est supprimé chez Anthropic avec la conversation. Hive les lit lui-même : une
   tâche confiée à un autre agent ne reçoit que le texte de la tâche, pas les fichiers.
+- **Renommer une conversation** : le titre vient du premier message (70 caractères au plus), puis « Renommer cette
+  conversation », à côté de « Supprimer », le rend modifiable dans la barre : Entrée enregistre, Échap annule. Côté
+  serveur, `PATCH /api/conversations/:id` avec `{ title }` (un titre vide est refusé, une conversation inconnue
+  répond 404).
 - **Discuter d'un rapport** : sur la page d'une exécution terminée (le rapport des dépenses reçu en notification…),
   « Discuter » ouvre une conversation avec Hive, qui a le rapport sous les yeux (joint au message comme un document,
   `ctx.conversation.about` dans le harnais) et peut redemander des précisions à l'agent qui l'a écrit.

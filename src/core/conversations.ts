@@ -19,7 +19,7 @@ const COLUMNS = 'id, agent_id, title, about_run_id, created_at, updated_at';
 export function createConversation(agentId: string, firstMessage: string, aboutRunId?: number): Conversation {
   // Le titre : le début du premier message, sur une ligne.
   const line = firstMessage.replace(/\s+/g, ' ').trim();
-  const title = line.length > 70 ? `${line.slice(0, 69)}…` : line;
+  const title = line.length > TITLE_MAX ? `${line.slice(0, TITLE_MAX - 1)}…` : line;
   const at = now();
   const { lastInsertRowid } = db()
     .prepare('INSERT INTO conversations (agent_id, title, about_run_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
@@ -39,6 +39,16 @@ export function deleteConversation(id: number): void {
   // Les exécutions restent dans l'Historique (conversation_id passe à NULL).
   const { changes } = db().prepare('DELETE FROM conversations WHERE id = ?').run(id);
   if (!changes) throw new Error(`Conversation n°${id} introuvable`);
+}
+
+/** Longueur maximale d'un titre, celle du titre automatique. */
+export const TITLE_MAX = 70;
+
+/** Change le titre (sans toucher à `updated_at` : renommer ne remonte pas la conversation dans la liste). */
+export function renameConversation(id: number, title: string): Conversation {
+  const { changes } = db().prepare('UPDATE conversations SET title = ? WHERE id = ?').run(title, id);
+  if (!changes) throw new Error(`Conversation n°${id} introuvable`);
+  return getConversation(id)!;
 }
 
 export function touchConversation(id: number): void {
