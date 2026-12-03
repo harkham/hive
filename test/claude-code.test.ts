@@ -282,3 +282,28 @@ test('la consigne « Traiter les tickets » et la décision après un passage', 
   assert.equal(muet.statut, 'bloque');
   assert.equal(muet.stop, undefined, 'un ticket inactif ne coupe pas les suivants');
 });
+
+test('la vérification : entrée fermée (rien n’attend le clavier), CI=true, délai, espace remis au propre', async () => {
+  const { verifier } = await import('../src/core/verification.ts');
+  const espace = espaceDe('dev-verif');
+  fs.mkdirSync(espace, { recursive: true });
+  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: espace, env });
+  fs.writeFileSync(path.join(espace, 'a.txt'), 'a');
+  execFileSync('git', ['add', '.'], { cwd: espace, env });
+  execFileSync('git', ['commit', '-qm', 'départ'], { cwd: espace, env });
+
+  const lu = await verifier('dev-verif', 'read x; echo "lu:[$x] CI=$CI"');
+  assert.equal(lu.ok, true);
+  assert.equal(lu.sortie, 'lu:[] CI=true', 'la lecture du clavier reçoit tout de suite la fin de l’entrée');
+
+  const rate = await verifier('dev-verif', 'touch artefact.txt; echo "1 test en échec" >&2; exit 3');
+  assert.deepEqual([rate.ok, rate.code, rate.delai], [false, 3, false]);
+  assert.match(rate.sortie, /1 test en échec/);
+  assert.equal(fs.existsSync(path.join(espace, 'artefact.txt')), false, 'ce que la vérification a laissé est effacé');
+
+  const debut = Date.now();
+  const longue = await verifier('dev-verif', 'sleep 30', undefined, 300);
+  assert.deepEqual([longue.ok, longue.code, longue.delai], [false, null, true]);
+  assert.ok(Date.now() - debut < 5000, 'tuée au délai');
+});

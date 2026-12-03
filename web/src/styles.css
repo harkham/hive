@@ -4811,3 +4811,36 @@ label.file-button.primary:hover {
 .run-activite.calme {
   color: var(--honey);
 }
+.verification-projet {
+  margin-bottom: 18px;
+}
+.verification-projet input {
+  font-size: 13px;
+}
+.verification-projet > p {
+  margin-top: 6px;
+}
+.carte-verification {
+  font-size: 12px;
+  font-weight: 560;
+}
+.carte-verification.ok {
+  color: var(--ok);
+}
+.carte-verification.bad {
+  color: var(--bad);
+}
+.ticket-verification {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--ok);
+  border-radius: 10px;
+  background: var(--raised);
+}
+.ticket-verification.bad {
+  border-left-color: var(--bad);
+}
+.ticket-verification > code {
+  justify-self: start;
+}

@@ -27,6 +27,9 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
         traité, rangé « À valider » par Claude Code lui-même). Pas encore : sur le serveur, la pull request d'un ticket
         sur un vrai dépôt, et le passage « Fini » quand elle est fusionnée. Les modes « fusion automatique » et
         « directement sur main » n'ont jamais parlé à GitHub (fusion par l'API, push sans forcer).
+      - **La vérification du projet** (lancée par Hive) : testée en local et par le lanceur (entrée fermée, CI=true,
+        délai, espace remis au propre), pas encore sur un vrai projet du serveur (parcoursIA : `pnpm typecheck && pnpm
+        check:all`).
 
 - [ ] **Aucun vrai appel à Claude pour l'instant** (pas de clé API sur le Mac au moment de l'écriture). Saisir la clé
       dans Réglages (le refus d'une fausse clé par l'API est vérifié), lancer `npm run agent -- carnet "Que sais-tu de moi ?"` et vérifier que l'API accepte les paramètres du harnais

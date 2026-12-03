@@ -12,6 +12,8 @@
 // - « Arrêter » : POST /arreter/<id> (l'id arrive dans la première enveloppe, {t:'debut',id}). Claude Code et ses
 //   enfants reçoivent SIGTERM, puis SIGKILL 5 s après ; la réponse ne se termine ({t:'fin'}) qu'une fois le process
 //   mort : Hive ne range l'espace de travail qu'ensuite. Une connexion fermée par Hive arrête tout de même façon.
+// - POST /commande : la commande de vérification d'un projet (choisie par toi dans Hive), lancée par sh, l'entrée
+//   fermée (rien ne peut attendre le clavier), avec un délai au-delà duquel tout est tué ({t:'fin',code:null,delai:true}).
 // - Ne journalise jamais le corps des requêtes : il contient le token de l'abonnement.
 import { execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -67,7 +69,8 @@ function dansEspaces(cwd) {
   }
 }
 
-async function lancer(req, res) {
+/** POST /lancer : Claude Code, sa tâche sur l'entrée standard. POST /commande : sh -c, entrée fermée, avec un délai. */
+async function lancer(req, res, commande) {
   let demande;
   try {
     demande = JSON.parse(await lire(req));
@@ -75,7 +78,8 @@ async function lancer(req, res) {
     res.writeHead(400).end('Requête illisible');
     return;
   }
-  const { args, cwd, env, stdin, fichiers } = demande ?? {};
+  const { cwd, env, stdin, fichiers, delaiMs } = demande ?? {};
+  const args = commande ? ['-c', demande?.commande] : demande?.args;
   const dossier = typeof cwd === 'string' ? dansEspaces(cwd) : null;
   if (!Array.isArray(args) || !args.every((a) => typeof a === 'string') || !dossier || typeof env !== 'object' || env === null) {
     res.writeHead(400).end('Lancement refusé : arguments ou dossier invalides');
@@ -104,12 +108,14 @@ async function lancer(req, res) {
   if (res.destroyed) return terminer({ t: 'fin', code: null });
 
   const id = crypto.randomUUID();
-  const enfant = spawn('claude', args.map((a) => a.replaceAll('{{prive}}', prive)), {
+  const enfant = spawn(commande ? 'sh' : 'claude', args.map((a) => a.replaceAll('{{prive}}', prive)), {
     cwd: dossier,
     env: { ...Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === 'string')), PATH: process.env.PATH, HOME: home },
-    stdio: ['pipe', 'pipe', 'pipe'],
+    stdio: [commande ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     detached: true,
   });
+  let delaiDepasse = false;
+  const minuteur = typeof delaiMs === 'number' ? setTimeout(() => ((delaiDepasse = true), tuer(enfant)), delaiMs) : null;
   groupes.add(enfant);
   lancements.set(id, enfant);
   envoyer({ t: 'debut', id });
@@ -121,22 +127,25 @@ async function lancer(req, res) {
   enfant.stderr.on('data', (chunk) => envoyer({ t: 'err', d: chunk.toString() }));
   readline.createInterface({ input: enfant.stdout }).on('line', (d) => envoyer({ t: 'out', d }));
   enfant.on('close', (code) => {
+    if (minuteur) clearTimeout(minuteur);
     groupes.delete(enfant);
     lancements.delete(id);
-    terminer({ t: 'fin', code });
+    terminer({ t: 'fin', code, ...(delaiDepasse ? { delai: true } : {}) });
   });
   // Hive a fermé la connexion (Hive redémarre, ou l'arrêt demandé n'a pas abouti) : on arrête tout.
   res.on('close', () => {
     if (!fini) tuer(enfant);
   });
   if (res.destroyed) tuer(enfant);
-  enfant.stdin.on('error', () => undefined);
-  enfant.stdin.end(typeof stdin === 'string' ? stdin : '');
+  if (enfant.stdin) {
+    enfant.stdin.on('error', () => undefined);
+    enfant.stdin.end(typeof stdin === 'string' ? stdin : '');
+  }
 }
 
 const serveur = http.createServer((req, res) => {
-  if (req.method === 'POST' && req.url === '/lancer') {
-    lancer(req, res).catch((error) => {
+  if (req.method === 'POST' && (req.url === '/lancer' || req.url === '/commande')) {
+    lancer(req, res, req.url === '/commande').catch((error) => {
       if (!res.headersSent) res.writeHead(500).end(String(error?.message ?? error));
       else res.end();
     });

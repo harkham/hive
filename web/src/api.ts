@@ -737,6 +737,8 @@ export interface DevProjetDetail {
   id: string;
   name: string;
   depot: { repo: string; defaultBranch: string; connectedAt: string; publication?: ModePublication } | null;
+  /** La commande de vérification du projet, lancée par Hive après le travail (null : aucune). */
+  verification: string | null;
   running: boolean;
   lastRun: Run | null;
   nextRun: string | null;
@@ -757,6 +759,7 @@ export const projetApi = {
   github: (id: string) => request<{ branches: string[]; prs: EtatPullRequest[]; disponible: boolean }>('GET', `/api/dev/projets/${encodeURIComponent(id)}/github`),
   publier: (id: string, branche: string) => request<{ number: number; url: string }>('POST', `/api/dev/projets/${encodeURIComponent(id)}/publier`, { branche }),
   publication: (id: string, mode: ModePublication) => request<unknown>('PUT', `/api/dev/projets/${encodeURIComponent(id)}/publication`, { mode }),
+  verification: (id: string, commande: string | null) => request<{ verification: string | null }>('PUT', `/api/dev/projets/${encodeURIComponent(id)}/verification`, { commande }),
   traiter: (id: string, choix: { mode: 'tous' } | { mode: 'nombre'; nombre: number } | { mode: 'liste'; ids: number[] }) =>
     request<{ runId: number }>('POST', `/api/dev/projets/${encodeURIComponent(id)}/traiter`, choix),
 };
@@ -776,8 +779,18 @@ export interface Ticket {
   pr_url: string | null;
   pr_numero: number | null;
   run_id: number | null;
+  /** JSON : { commande, ok, code, delai, duree_s, sortie }. */
+  verification: string | null;
   created_at: string;
   updated_at: string;
+}
+export interface Verification {
+  commande: string;
+  ok: boolean;
+  code: number | null;
+  delai: boolean;
+  duree_s: number;
+  sortie: string;
 }
 
 export const ticketApi = {

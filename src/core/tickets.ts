@@ -20,6 +20,8 @@ export interface Ticket {
   pr_url: string | null;
   pr_numero: number | null;
   run_id: number | null;
+  /** Le résultat de la vérification du projet, au dernier passage (JSON, voir src/core/verification.ts). */
+  verification: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -166,14 +168,22 @@ export function prendreTicket(id: number, runId: number): boolean {
 export function finirTicket(
   id: number,
   runId: number,
-  fin: { statut: Exclude<Statut, 'en_cours'>; question?: string | null; bilan?: string | null; branche?: string | null; pr_url?: string | null; pr_numero?: number | null },
+  fin: {
+    statut: Exclude<Statut, 'en_cours'>;
+    question?: string | null;
+    bilan?: string | null;
+    branche?: string | null;
+    pr_url?: string | null;
+    pr_numero?: number | null;
+    verification?: string | null;
+  },
 ): boolean {
   const ticket = getTicket(id);
   if (!ticket || ticket.statut !== 'en_cours' || ticket.run_id !== runId) return false;
   const { changes } = db()
     .prepare(
       `UPDATE dev_tickets SET statut = ?, position = ?, question = ?, bilan = COALESCE(?, bilan), branche = COALESCE(?, branche),
-         pr_url = COALESCE(?, pr_url), pr_numero = COALESCE(?, pr_numero), updated_at = ?
+         pr_url = COALESCE(?, pr_url), pr_numero = COALESCE(?, pr_numero), verification = ?, updated_at = ?
        WHERE id = ? AND statut = 'en_cours' AND run_id = ?`,
     )
     .run(
@@ -184,6 +194,7 @@ export function finirTicket(
       fin.branche ?? null,
       fin.pr_url ?? null,
       fin.pr_numero ?? null,
+      fin.verification ?? null,
       now(),
       id,
       runId,

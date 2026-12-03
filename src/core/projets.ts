@@ -139,3 +139,25 @@ export async function listProjets(): Promise<Projet[]> {
     }),
   );
 }
+
+// ---- La vérification d'un projet : la commande que Hive lance lui-même après le travail de Claude Code
+
+function verifications(): Record<string, string> {
+  const row = db().prepare("SELECT value FROM dev_settings WHERE key = 'verifications'").get() as { value: string } | undefined;
+  return parseJson<Record<string, string>>(row?.value) ?? {};
+}
+
+/** La commande de vérification du projet (« pnpm typecheck && pnpm test »), ou null. */
+export function verificationDe(agentId: string): string | null {
+  return verifications()[agentId] ?? null;
+}
+
+export function choisirVerification(agentId: string, commande: string | null): string | null {
+  const all = verifications();
+  if (commande?.trim()) all[agentId] = commande.trim();
+  else delete all[agentId];
+  db()
+    .prepare("INSERT INTO dev_settings (key, value, updated_at) VALUES ('verifications', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+    .run(JSON.stringify(all), now());
+  return all[agentId] ?? null;
+}

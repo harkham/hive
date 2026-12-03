@@ -1,9 +1,9 @@
 // La page d'un projet de la section Développement : son tableau de tickets (ce que Claude Code doit faire) et la vue
 // de son dépôt (branches de Hive, pull requests, derniers commits, modifications non commitées).
 import { useEffect, useRef, useState } from 'react';
-import { projetApi, ticketApi, type DevProjetDetail, type EtatPullRequest, type ModePublication, type StatutTicket, type Ticket } from '../api';
+import { projetApi, ticketApi, type DevProjetDetail, type EtatPullRequest, type ModePublication, type StatutTicket, type Ticket, type Verification } from '../api';
 import { Markdown } from '../markdown';
-import { ago, dateTime, ErrorBox, Icon, useData } from '../lib';
+import { ago, dateTime, ErrorBox, Fold, Icon, useData } from '../lib';
 
 export function DevProjetPage({ id }: { id: string }) {
   const { data: projet, error, reload } = useData(() => projetApi.projet(id), [id], 8000);
@@ -50,10 +50,45 @@ export function DevProjetPage({ id }: { id: string }) {
         </div>
       </header>
       <ErrorBox message={error} />
+      {projet && <VerificationProjet projet={projet} onChange={reload} />}
       {projet?.depot && <ModeFusion projet={projet} onChange={reload} />}
       {projet && <Tickets projet={projet} onChange={reload} />}
       {projet && <Depot projet={projet} onChange={reload} />}
     </>
+  );
+}
+
+// ---- La vérification : la commande que Hive lance lui-même après le travail
+
+function VerificationProjet({ projet, onChange }: { projet: DevProjetDetail; onChange: () => void }) {
+  const [commande, setCommande] = useState(projet.verification ?? '');
+  const { busy, run, erreur } = useAction();
+  const modifiee = commande.trim() !== (projet.verification ?? '');
+  return (
+    <section className="verification-projet" aria-labelledby="verification-titre">
+      <form
+        className="row form-pair with-action"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(() => projetApi.verification(projet.id, commande.trim() || null)).then((ok) => ok && onChange());
+        }}
+      >
+        <label className="field">
+          <span id="verification-titre">Vérification, lancée par Hive après chaque travail</span>
+          <input className="mono" value={commande} onChange={(e) => setCommande(e.target.value)} placeholder="pnpm install --frozen-lockfile && pnpm typecheck && pnpm test" />
+        </label>
+        {modifiee && (
+          <button className="primary" disabled={busy}>
+            Enregistrer
+          </button>
+        )}
+      </form>
+      <p className="muted small">
+        Toujours de la même façon : l’entrée fermée, <code>CI=true</code>, 10 minutes au plus. Le résultat va sur le ticket et dans la pull request ;
+        ratée, pas de fusion automatique. Vide : aucune vérification (Claude Code vérifie seul, comme il peut).
+      </p>
+      <ErrorBox message={erreur} />
+    </section>
   );
 }
 
@@ -207,6 +242,9 @@ function Tickets({ projet, onChange }: { projet: DevProjetDetail; onChange: () =
                         {t.statut !== 'bloque' && t.description && <span className="carte-extrait">{t.description.replace(/\*\*|`/g, '')}</span>}
                         {t.statut === 'en_cours' && <span className="carte-pied info">Claude Code y travaille</span>}
                         {t.pr_numero && <span className="carte-pied">PR n°{t.pr_numero}</span>}
+                        {lireVerification(t) && (
+                          <span className={`carte-verification ${lireVerification(t)!.ok ? 'ok' : 'bad'}`}>{lireVerification(t)!.ok ? 'Vérifié' : 'Vérification ratée'}</span>
+                        )}
                       </button>
                     </li>
                   ))}
@@ -313,6 +351,31 @@ function Traitement({
           Annuler
         </button>
       </div>
+    </div>
+  );
+}
+
+function lireVerification(t: Ticket): Verification | null {
+  try {
+    return t.verification ? (JSON.parse(t.verification) as Verification) : null;
+  } catch {
+    return null;
+  }
+}
+
+function ResultatVerification({ v }: { v: Verification }) {
+  const resume = v.delai ? 'arrêtée au bout de 10 min' : v.ok ? `réussie en ${v.duree_s} s` : `échouée (code ${v.code ?? 'aucun'}, ${v.duree_s} s)`;
+  return (
+    <div className={`ticket-verification ${v.ok ? 'ok' : 'bad'}`}>
+      <strong>Vérification {resume}</strong>
+      <code>{v.commande}</code>
+      {v.sortie && (
+        <Fold summary="La fin de sa sortie" open={!v.ok}>
+          <pre className="code">
+            <code>{v.sortie.slice(-4000)}</code>
+          </pre>
+        </Fold>
+      )}
     </div>
   );
 }
@@ -433,6 +496,7 @@ function DetailTicket({ ticket, running, onChange, onClose }: { ticket: Ticket; 
           <Markdown text={ticket.bilan} />
         </div>
       )}
+      {lireVerification(ticket) && <ResultatVerification v={lireVerification(ticket)!} />}
       {(ticket.pr_url || ticket.branche) && (
         <p className="small">
           {ticket.pr_url && (

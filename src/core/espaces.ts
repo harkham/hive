@@ -290,6 +290,18 @@ export async function pousserSurPrincipale(agentId: string, branche: string, git
   await git(espace, [...HTTPS_SEUL, 'push', urlGithub(github.repo), `${branche}:refs/heads/${github.defaultBranch}`], authGithub(github.token));
 }
 
+/**
+ * Après la vérification : ce qu'elle a laissé (un build, des fichiers de rapport) est effacé, les commits ne bougent pas.
+ * Les fichiers ignorés par git (node_modules…) restent.
+ */
+export async function remettreAuPropre(agentId: string): Promise<void> {
+  const espace = espaceDe(agentId);
+  await assainir(espace);
+  if (!(await sale(espace))) return;
+  await git(espace, ['reset', '--hard', '-q']);
+  await git(espace, ['clean', '-fdq']);
+}
+
 /** Pousse la branche sur GitHub, à l'adresse retenue à la connexion du projet. */
 export async function pousser(agentId: string, branche: string, github: AccesGithub): Promise<void> {
   const espace = espaceDe(agentId);

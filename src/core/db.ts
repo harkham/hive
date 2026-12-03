@@ -399,6 +399,10 @@ const migrations: string[] = [
   );
   CREATE INDEX dev_tickets_projet ON dev_tickets(agent_id, statut, position);
   `,
+  // 22 : le résultat de la vérification du projet (lancée par Hive après le travail), sur le ticket.
+  `
+  ALTER TABLE dev_tickets ADD COLUMN verification TEXT; -- JSON : commande, réussie ou non, code, durée, fin de la sortie
+  `,
 ];
 
 let database: DatabaseSync | undefined;

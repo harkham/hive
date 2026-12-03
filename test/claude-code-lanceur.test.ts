@@ -88,6 +88,15 @@ test('les tickets par le lanceur : rangés d’après ce que Claude Code dit par
   }
 });
 
+test('la vérification par le lanceur : entrée fermée, CI=true, délai', async () => {
+  const { verifier } = await import('../src/core/verification.ts');
+  const lu = await verifier('projet', 'read x; echo "lu:[$x] CI=$CI"');
+  assert.equal(lu.ok, true, lu.sortie);
+  assert.equal(lu.sortie, 'lu:[] CI=true');
+  const longue = await verifier('projet', 'sleep 30', undefined, 300);
+  assert.deepEqual([longue.ok, longue.code, longue.delai], [false, null, true]);
+});
+
 test('depuis le pod, Hive ne répond qu’au pont ; de l’extérieur, le pont n’existe pas', async () => {
   const { buildApp } = await import('../src/app.ts');
   const app = await buildApp();

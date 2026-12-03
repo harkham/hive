@@ -22,7 +22,7 @@ import { explicationPublication, publierBranche } from './core/publication.ts';
 import { deLaBoucleLocale } from './api-auth.ts';
 import { contenuMcp, pontPour } from './core/pont-mcp.ts';
 import { versionClaude } from './core/lanceur.ts';
-import { choisirPublication, connecterDepot, depotDe, listProjets, oublierEspace } from './core/projets.ts';
+import { choisirPublication, choisirVerification, connecterDepot, depotDe, listProjets, oublierEspace, verificationDe } from './core/projets.ts';
 import { deleteAgent, getAgent } from './core/registry.ts';
 import { isAgentRunning, isRunning, startRun } from './core/runner.ts';
 import {
@@ -149,6 +149,7 @@ export async function registerDevApi(app: FastifyInstance): Promise<void> {
       id: projet.id,
       name: projet.def!.name,
       depot: depotDe(projet.id),
+      verification: verificationDe(projet.id),
       running,
       lastRun: lastRun(projet.id) ?? null,
       nextRun: nextRunOf(projet.id),
@@ -210,6 +211,12 @@ export async function registerDevApi(app: FastifyInstance): Promise<void> {
     const projet = projetOu404(AgentId.parse(req.params).id);
     const { mode } = z.object({ mode: z.enum(['pr', 'fusion', 'main']) }).parse(req.body);
     return choisirPublication(projet.id, mode);
+  });
+  // La vérification du projet : la commande que Hive lance lui-même après le travail (vide : aucune).
+  app.put('/api/dev/projets/:id/verification', async (req) => {
+    const projet = projetOu404(AgentId.parse(req.params).id);
+    const { commande } = z.object({ commande: z.string().max(1000).nullable() }).parse(req.body);
+    return { verification: choisirVerification(projet.id, commande) };
   });
   // Ce que GitHub sait des branches de Hive : publiées ou non, et leurs pull requests. Sur demande.
   app.get('/api/dev/projets/:id/github', async (req) => {

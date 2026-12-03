@@ -23,7 +23,8 @@ import { githubToken } from '../../src/core/github.ts';
 import { explicationPublication, publierTravail, type ModePublication, type Publication } from '../../src/core/publication.ts';
 import { lancerClaude } from '../../src/core/lanceur.ts';
 import { ouvrirPont, outilsPont } from '../../src/core/pont-mcp.ts';
-import { depotDe } from '../../src/core/projets.ts';
+import { depotDe, verificationDe } from '../../src/core/projets.ts';
+import { decrireVerification, verifier, type Verification } from '../../src/core/verification.ts';
 import { sendPush } from '../../src/core/push.ts';
 import { askUser } from '../../src/core/questions.ts';
 import { isRunning } from '../../src/core/runner.ts';
@@ -303,7 +304,9 @@ async function travailLibre(ctx: AgentContext, token: string, github: AccesGithu
   if (bilan?.recupere) lignes.push(`Du travail laissé hors de la branche a été rangé sur ${bilan.recupere} (dans l’espace de travail).`);
   if (bilan?.branche) {
     lignes.push(`Branche ${bilan.branche} : ${bilan.commits} commit${bilan.commits > 1 ? 's' : ''}${bilan.enCours ? ' (dont le travail en cours, commité par Hive)' : ''}.`);
-    if (github) lignes.push(await publier(ctx, github, mode, bilan.branche, bilan, texte));
+    const verif = await verifierTravail(ctx);
+    if (verif) lignes.push(`Vérification (\`${verif.commande}\`) : ${decrireVerification(verif)}.`);
+    if (github) lignes.push(await publier(ctx, github, verif && !verif.ok ? 'pr' : mode, bilan.branche, bilan, `${texte}${sectionVerification(verif)}`));
   }
   return lignes.join('\n\n');
 }
@@ -444,14 +447,18 @@ async function traiterUnTicket(
     bilan: passage.bilan,
     question: passage.question,
   });
+  // La vérification du projet, lancée par Hive (toujours de la même façon) : son résultat va sur le ticket et dans la
+  // pull request. Ratée, elle interdit la fusion automatique et le push direct : une pull request attend ta décision.
+  const verif = issue.statut === 'a_valider' && bilanGit?.branche ? await verifierTravail(ctx) : null;
   let publication: Publication | null = null;
   if (issue.statut === 'a_valider' && github && bilanGit?.branche) {
     try {
       publication = await publierTravail(ctx.agent.id, github, bilanGit.branche, {
         titre: ticket.titre,
-        corps: `${issue.bilan ?? ''}\n\n---\nTicket n°${ticket.id} « ${ticket.titre} », traité par Claude Code depuis Hive (exécution n°${ctx.run.id} de ${ctx.agent.name}).\n\n\`\`\`\n${bilanGit.stat}\n\`\`\``,
-        mode,
+        corps: `${issue.bilan ?? ''}\n\n---\nTicket n°${ticket.id} « ${ticket.titre} », traité par Claude Code depuis Hive (exécution n°${ctx.run.id} de ${ctx.agent.name}).\n\n\`\`\`\n${bilanGit.stat}\n\`\`\`${sectionVerification(verif)}`,
+        mode: verif && !verif.ok ? 'pr' : mode,
       });
+      if (verif && !verif.ok && mode !== 'pr') publication = { ...publication, note: 'Vérification ratée : pull request à relire, sans fusion.' };
       // Le travail est dans la branche principale (pull request fusionnée, ou poussé directement) : le ticket est fini.
       if (publication.etat !== 'pr') issue = { ...issue, statut: 'fini' };
       if (publication.note) issue = { ...issue, bilan: `${issue.bilan ?? ''}\n\n${publication.note}`.trim() };
@@ -467,11 +474,29 @@ async function traiterUnTicket(
     branche: bilanGit?.branche ?? null,
     pr_url: publication?.pr?.url ?? null,
     pr_numero: publication?.pr?.number ?? null,
+    verification: verif ? JSON.stringify(verif) : null,
   });
   if (!range) ctx.log(`Ticket n°${ticket.id} déplacé ou supprimé pendant le travail : laissé tel quel.`);
   ctx.log(`Ticket n°${ticket.id} : ${LIBELLE[issue.statut]}`, issue);
   const detail = publication && github ? decrirePublication(publication, github) : issue.statut === 'bloque' ? extrait(issue.question ?? '', 120) : null;
   return { statut: issue.statut, detail, ...(issue.stop ? { stop: issue.stop } : {}), ...(issue.panne ? { panne: issue.panne } : {}) };
+}
+
+/** La vérification du projet, si elle est réglée (et l'exécution pas arrêtée) ; null sinon. */
+async function verifierTravail(ctx: AgentContext): Promise<Verification | null> {
+  const commande = verificationDe(ctx.agent.id);
+  if (!commande || ctx.signal.aborted) return null;
+  ctx.log(`Vérification : ${commande}`);
+  const verif = await verifier(ctx.agent.id, commande, ctx.signal);
+  ctx.log(`Vérification ${decrireVerification(verif)}`, verif);
+  return verif;
+}
+
+/** Le résultat de la vérification, pour la pull request (avec la fin de sa sortie si elle a échoué). */
+function sectionVerification(v: Verification | null): string {
+  if (!v) return '';
+  const fin = v.ok ? '' : `\n\n\`\`\`\n${v.sortie.slice(-3000)}\n\`\`\``;
+  return `\n\n**Vérification** (\`${v.commande}\`) : ${decrireVerification(v)}.${fin}`;
 }
 
 /** « PR n°4 », « PR n°4 fusionnée », « poussé sur main » : ce que la publication a donné. */
@@ -525,6 +550,9 @@ function lancer(
     ctx.instructions().trim(),
     projet ? `Les instructions du projet (son CLAUDE.md, lu pour toi par Hive) :\n\n${projet}` : null,
     travail.consignes?.(pont !== null) ?? null,
+    verificationDe(ctx.agent.id)
+      ? `Quand tu auras fini, Hive lancera lui-même la vérification du projet (\`${verificationDe(ctx.agent.id)}\`) : ne la lance pas en entier. Pour avancer, une commande ciblée suffit (un test précis, un typecheck). Les installations de dépendances (npm, pnpm) restent à toi.`
+      : null,
     'Tu travailles pour Hive, sans personne pour te répondre en direct : ne pose pas de question, fais au mieux et dis-le dans ta réponse finale.',
     'Personne ne peut taper au clavier : ne lance aucune commande interactive, et ferme l’entrée de celles qui pourraient en attendre une (`commande < /dev/null`). N’attends pas sans fin une commande ou une tâche de fond : si elle ne finit pas, arrête-la et dis-le.',
     preparation
@@ -636,6 +664,11 @@ function lancer(
           DISABLE_AUTOUPDATER: '1',
           // Un outil de Hive peut attendre ta réponse (une commande sur un serveur « avec ton accord ») : 4 h au plus.
           MCP_TOOL_TIMEOUT: String(ATTENTE_OUTIL_MS),
+          // Personne au clavier : la convention des outils (npm, pnpm, les tests…), qui ne posent alors plus de question.
+          CI: 'true',
+          // Ses commandes : 3 min par défaut, 10 au plus (une installation) ; rien ne tourne indéfiniment.
+          BASH_DEFAULT_TIMEOUT_MS: String(3 * 60_000),
+          BASH_MAX_TIMEOUT_MS: String(10 * 60_000),
         }),
         stdin: travail.tache,
         ...(configMcp ? { fichiers: { 'mcp.json': configMcp } } : {}),

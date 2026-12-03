@@ -319,8 +319,17 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
   **Fini** ; sans relecture, une erreur arrive dans la branche principale : à réserver aux projets qui ont des tests.
   « Publier » une branche restée dans l'espace de travail ouvre toujours une pull request.
 
-  **Personne au clavier** : Claude Code a pour consigne de ne lancer aucune commande interactive (entrée fermée par
-  `< /dev/null`). S'il ne fait plus rien depuis 10 minutes (une commande qui attend une saisie, une attente sans fin),
+  **La vérification** : sur la page du projet, une commande (par exemple `pnpm install --frozen-lockfile && pnpm
+  typecheck && pnpm test`) que **Hive lance lui-même** après chaque travail qui a produit des commits, sur sa branche,
+  toujours de la même façon : l'entrée fermée (rien ne peut attendre le clavier), `CI=true`, 10 minutes au plus puis
+  tout est tué, et l'espace remis au propre ensuite (`src/core/verification.ts`). Son résultat (avec la fin de sa
+  sortie) va sur le ticket et dans la pull request ; ratée, pas de fusion automatique ni de push direct : une pull
+  request attend ta décision. Claude Code n'a alors pas à la lancer en entier : il installe ce qu'il faut et lance des
+  commandes ciblées.
+
+  **Personne au clavier** : les commandes de Claude Code tournent avec `CI=true` (npm, pnpm et les outils de test ne
+  posent alors plus de question), 3 minutes par défaut et 10 au plus ; il a pour consigne de ne lancer aucune commande
+  interactive (entrée fermée par `< /dev/null`). S'il ne fait plus rien depuis 10 minutes (une commande qui attend une saisie, une attente sans fin),
   une question arrive dans « À valider » (« Arrêter ce travail » ou « Laisser tourner ») ; sans réponse au bout de
   15 minutes, il est arrêté et le ticket passe **Bloqué** avec l'explication, puis Hive passe au suivant. Le temps
   qu'un outil de Hive attend ta réponse ne compte pas. Pendant une exécution, sa page dit depuis quand rien n'a bougé.

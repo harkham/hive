@@ -186,3 +186,28 @@ test('plus aucune activité : une question dans « À valider », sans réponse 
   }
   viderTickets();
 });
+
+test('la vérification du projet après un ticket : son résultat sur le ticket, réussie ou non', async () => {
+  const { choisirVerification } = await import('../src/core/projets.ts');
+  try {
+    choisirVerification('projet', 'echo "2 tests en échec"; exit 1');
+    const rate = t.creerTicket('projet', { titre: 'ticket-fini rate' });
+    await (await lancer('Traiter les tickets : tous')).done;
+    const v1 = JSON.parse(t.getTicket(rate.id)!.verification!);
+    assert.equal(t.getTicket(rate.id)!.statut, 'a_valider');
+    assert.deepEqual([v1.ok, v1.code], [false, 1]);
+    assert.match(v1.sortie, /2 tests en échec/);
+
+    choisirVerification('projet', 'test -f fait.txt');
+    const reussi = t.creerTicket('projet', { titre: 'ticket-fini reussi' });
+    await (await lancer('Traiter les tickets : tous')).done;
+    assert.equal(JSON.parse(t.getTicket(reussi.id)!.verification!).ok, true, 'vérifiée sur la branche du ticket');
+    // Pas de commit (rien à changer) : pas de vérification.
+    const rien = t.creerTicket('projet', { titre: 'ticket-rien' });
+    await (await lancer('Traiter les tickets : tous')).done;
+    assert.equal(t.getTicket(rien.id)!.verification, null);
+  } finally {
+    choisirVerification('projet', null);
+  }
+  viderTickets();
+});
