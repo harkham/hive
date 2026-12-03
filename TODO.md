@@ -31,8 +31,10 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
         délai, espace remis au propre), pas encore sur un vrai projet du serveur (parcoursIA : `pnpm typecheck && pnpm
         check:all`).
       - **L'advisor Fable** (case du projet) : `--advisor fable` testé avec un faux Claude Code (en local et par le
-        lanceur), et en vrai en local avec l'abonnement (Fable consulté, sans consentement ni crédits demandés). Pas
-        encore sur un vrai ticket du serveur, où chaque lancement part d'un HOME neuf.
+        lanceur), et en vrai avec l'abonnement : en local, et sur nipoji en lançant `claude` directement dans son
+        conteneur (HOME neuf, token du coffre, `claude-opus-5-5` de parcoursia) : advisor activé, Fable consulté, ni
+        consentement ni crédits demandés (l'usage en plus du forfait est désactivé sur le compte). Pas encore lancé par
+        Hive sur un vrai ticket.
 
 - [ ] **Aucun vrai appel à Claude pour l'instant** (pas de clé API sur le Mac au moment de l'écriture). Saisir la clé
       dans Réglages (le refus d'une fausse clé par l'API est vérifié), lancer `npm run agent -- carnet "Que sais-tu de moi ?"` et vérifier que l'API accepte les paramètres du harnais
