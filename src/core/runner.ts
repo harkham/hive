@@ -20,16 +20,33 @@ import { accessChoices, executeToolCalls, stringify, toToolDefinition } from './
 import { checkFileName, MAX_RUN_FILE_BYTES, purgeIfSettled, saveRunFile } from './run-files.ts';
 import { resolveAgentTools } from './toolsources.ts';
 import type { AgentContext, AnyTool, Attachment, BetaMessage, ClaudeParams, Effort, MailLock, ToolAccess, ToolContext, Trigger } from './types.ts';
+import { textOf } from '../sdk.ts';
 
-/** L'appel réel à l'API. Remplaçable (les tests passent une fausse fonction pour ne rien dépenser). */
-export type ClaudeCall = (params: ClaudeParams, signal: AbortSignal) => Promise<BetaMessage>;
+/**
+ * L'appel réel à l'API. Remplaçable (les tests passent une fausse fonction pour ne rien dépenser). Avec onText, la
+ * réponse arrive en flux, et onText reçoit le texte déjà écrit à chaque morceau.
+ */
+export type ClaudeCall = (params: ClaudeParams, signal: AbortSignal, onText?: (text: string) => void) => Promise<BetaMessage>;
 
-export const callClaude: ClaudeCall = (params, signal) => {
+export const callClaude: ClaudeCall = async (params, signal, onText) => {
   // Clé saisie dans Réglages (coffre), sinon ANTHROPIC_API_KEY.
-  return anthropicClient().beta.messages.create(params, { signal });
+  const client = anthropicClient();
+  if (!onText) return client.beta.messages.create(params, { signal });
+  const stream = client.beta.messages.stream(params, { signal });
+  stream.on('streamEvent', (_event, snapshot) => onText(textOf(snapshot)));
+  const message = await stream.finalMessage();
+  // Comme une réponse d'un seul bloc : l'identifiant de la requête, que le journal garde.
+  return Object.assign(message, { _request_id: stream.request_id ?? null });
 };
 
 const running = new Map<number, { agentId: string; controller: AbortController }>();
+
+/**
+ * Le texte qu'écrit en ce moment une exécution du chat (la réponse en flux), que la page Chat affiche avant la fin.
+ * Celui de la requête en cours : une nouvelle requête (après des outils) repart de zéro.
+ */
+const writing = new Map<number, string>();
+export const textInProgress = (runId: number): string | null => writing.get(runId) || null;
 
 export interface StartOptions {
   trigger: Trigger;
@@ -197,7 +214,12 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
       requests++;
       recordEvent(runId, 'requete_claude', `Requête n°${requests} → ${params.model}`, withoutBase64(params));
       const started = performance.now();
-      const response = await call(params, controller.signal);
+      // Seul le chat lit la réponse en flux : la page l'affiche pendant qu'elle s'écrit.
+      const onText = options.conversationId !== undefined ? (text: string) => writing.set(runId, text) : undefined;
+      const response = await call(params, controller.signal, onText);
+      // Le texte écrit avant des outils n'est pas dans la réponse finale (le harnais garde le texte de la dernière) :
+      // il quitte l'écran pendant que les outils travaillent, et la page affiche ce qu'ils font.
+      if (response.stop_reason === 'tool_use') writing.delete(runId);
       const ms = Math.round(performance.now() - started);
       addUsage(runId, response.model, response.usage);
       recordEvent(runId, 'reponse_claude', `Réponse n°${requests} : ${response.stop_reason} (${(ms / 1000).toFixed(1)} s)`, {
@@ -243,6 +265,7 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
       recordEvent(runId, 'erreur', message, { stack: error instanceof Error ? error.stack : String(error) });
     } finally {
       running.delete(runId);
+      writing.delete(runId);
       // Ce qui traîne encore (une question sans réponse, un outil appelé par Claude Code juste avant d'être arrêté) :
       // annulé, pour qu'une réponse tardive ne lance rien au nom d'une exécution finie.
       controller.abort();

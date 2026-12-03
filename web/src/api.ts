@@ -577,6 +577,8 @@ export interface ChatMessage {
   attachments: Array<{ name: string; kind: 'image' | 'document'; size: number }>;
   status: RunStatus;
   reply: string | null;
+  /** La réponse en train de s'écrire, pendant qu'il travaille (reply reste vide jusqu'à la fin). */
+  partial: string | null;
   error: string | null;
   startedAt: string;
   endedAt: string | null;
@@ -585,6 +587,8 @@ export interface ChatMessage {
   /** Ce qu'il fait, pendant qu'il travaille. */
   activity: string[];
   delegations: Array<{ runId: number; agentId: string; agentName: string; status: RunStatus }>;
+  /** Les actions mises « À valider » par Hive ou les agents à qui il a confié une tâche, décidées ou non. */
+  approvals: Array<Approval & { agentName: string }>;
 }
 /** Le rapport dont parle une conversation ouverte avec « Discuter ». */
 export interface ConversationAbout {

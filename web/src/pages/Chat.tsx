@@ -2,6 +2,7 @@
 // agents. Chaque message est une exécution (lien « Journal ») ; les tâches confiées apparaissent sous la réponse.
 import { useEffect, useRef, useState } from 'react';
 import { api, chatApi, type ChatMessage, type ConversationAbout, type ConversationDetail, type Overview } from '../api';
+import { ApprovalCard, STATUS_LABEL } from './Approvals';
 import { Markdown } from '../markdown';
 import { ago, base64Of, duration, ErrorBox, FileChips, go, HexGlyph, Icon, Logo, NotificationBell, useData, usd } from '../lib';
 import { DICTATION_ERRORS, SpeechRecognitionApi, useVoiceConversation, VoiceStage, voiceSupported, type Dictation } from '../voice';
@@ -13,23 +14,33 @@ export function ChatPage({ id, aboutRunId, overview }: { id?: number; aboutRunId
   // Recharge la conversation tout de suite (après l'envoi d'un message), sans attendre le prochain passage.
   const refresh = useRef<() => void>(undefined);
 
-  // Charge la conversation, puis la suit chaque seconde tant que Hive travaille.
+  // Charge la conversation, puis la suit chaque seconde tant que Hive travaille (plus souvent pendant qu'il écrit).
   useEffect(() => {
     setDetail(undefined);
     setError(undefined);
     if (id === undefined) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let wasBusy = true;
+    // Un rechargement demandé (message envoyé, action décidée) pendant qu'un autre est en route : seul le dernier
+    // continue, sinon deux suites de rechargements tourneraient en parallèle.
+    let latest = 0;
     const load = async () => {
+      const mine = ++latest;
       try {
         const next = await chatApi.conversation(id, document.visibilityState === 'visible');
-        if (stopped) return;
+        if (stopped || mine !== latest) return;
         setDetail(next);
         setError(undefined);
-        if (next.busy) timer = setTimeout(load, 1000);
-        else void reloadList();
+        if (next.busy) timer = setTimeout(load, next.messages.some((m) => m.partial) ? 400 : 1000);
+        else {
+          if (wasBusy) void reloadList();
+          // Une action encore « À valider » peut être décidée ailleurs (téléphone, page « À valider ») : suivie, plus lentement.
+          if (next.messages.some((m) => m.approvals.some((a) => a.status === 'en_attente'))) timer = setTimeout(load, 5000);
+        }
+        wasBusy = next.busy;
       } catch (e) {
-        if (!stopped) setError(e instanceof Error ? e.message : String(e));
+        if (!stopped && mine === latest) setError(e instanceof Error ? e.message : String(e));
       }
     };
     void load();
@@ -142,7 +153,7 @@ export function ChatPage({ id, aboutRunId, overview }: { id?: number; aboutRunId
             <Welcome />
           )
         ) : detail ? (
-          <Thread detail={detail} />
+          <Thread detail={detail} onChange={() => refresh.current?.()} />
         ) : null}
         <ErrorBox message={error} />
         {overview?.apiKey === 'aucune' && (
@@ -250,20 +261,24 @@ function ReportIntro({ runId }: { runId: number }) {
   );
 }
 
-function Thread({ detail }: { detail: ConversationDetail }) {
+function Thread({ detail, onChange }: { detail: ConversationDetail; onChange: () => void }) {
   const end = useRef<HTMLDivElement>(null);
   const last = detail.messages.at(-1);
-  // Descend en bas à chaque nouveau message, nouvelle étape ou réponse.
+  const seen = useRef({ messages: -1, height: 0 });
+  // Descend en bas à chaque nouveau message. Ensuite (étapes, réponse qui s'écrit, actions à valider), seulement si le
+  // bas était à l'écran : on ne ramène pas en bas quelqu'un qui est remonté lire le début d'une longue réponse.
   useEffect(() => {
-    end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
-  }, [detail.messages.length, last?.activity.length, last?.status]);
+    const atBottom = window.scrollY + window.innerHeight >= seen.current.height - 150;
+    if (detail.messages.length !== seen.current.messages || atBottom) end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+    seen.current = { messages: detail.messages.length, height: document.documentElement.scrollHeight };
+  }, [detail.messages.length, last?.activity.length, last?.status, last?.partial?.length, last?.approvals.length]);
 
   return (
     <>
       {detail.about && <AboutReport about={detail.about} />}
       <ol className="chat-messages">
         {detail.messages.map((m) => (
-          <Exchange key={m.runId} message={m} agentName={detail.agent.name} />
+          <Exchange key={m.runId} message={m} agentName={detail.agent.name} onChange={onChange} />
         ))}
       </ol>
       <div ref={end} className="chat-end" />
@@ -271,7 +286,7 @@ function Thread({ detail }: { detail: ConversationDetail }) {
   );
 }
 
-function Exchange({ message: m, agentName }: { message: ChatMessage; agentName: string }) {
+function Exchange({ message: m, agentName, onChange }: { message: ChatMessage; agentName: string; onChange: () => void }) {
   const working = m.status === 'en_cours';
   return (
     <li className="exchange">
@@ -284,7 +299,7 @@ function Exchange({ message: m, agentName }: { message: ChatMessage; agentName: 
           <HexGlyph state={working ? 'running' : m.status === 'erreur' ? 'error' : 'scheduled'} size={16} />
           <span>{agentName}</span>
         </div>
-        {working && (
+        {working && (m.activity.length > 0 || !m.partial) && (
           <ul className="chat-activity">
             {m.activity.length === 0 && <li>Réfléchit…</li>}
             {m.activity.map((step, i) => (
@@ -294,6 +309,7 @@ function Exchange({ message: m, agentName }: { message: ChatMessage; agentName: 
             ))}
           </ul>
         )}
+        {working && m.partial && <Markdown text={m.partial} />}
         {m.reply && <Markdown text={m.reply} />}
         {m.status === 'termine' && !m.reply && <p className="muted">(Terminé, sans réponse écrite.)</p>}
         {m.error && (
@@ -302,6 +318,7 @@ function Exchange({ message: m, agentName }: { message: ChatMessage; agentName: 
             message.
           </p>
         )}
+        {m.approvals.length > 0 && <ChatApprovals approvals={m.approvals} onDecided={onChange} />}
         <div className="chat-meta">
           {m.delegations.map((d) => (
             <a key={d.runId} className="badge claude" href={`#/runs/${d.runId}`} title="Voir le journal de cette tâche">
@@ -314,6 +331,54 @@ function Exchange({ message: m, agentName }: { message: ChatMessage; agentName: 
         </div>
       </div>
     </li>
+  );
+}
+
+/**
+ * Les actions « À valider » d'un message : à décider ici, comme dans la page « À valider » ; une fois décidées, une
+ * ligne qui dit ce qu'il en est.
+ */
+function ChatApprovals({ approvals, onDecided }: { approvals: ChatMessage['approvals']; onDecided: () => void }) {
+  const { data: agents } = useData(api.agents, []);
+  const [busy, setBusy] = useState<number>();
+  const [error, setError] = useState<string>();
+
+  async function decide(id: number, accept: boolean, motif?: string) {
+    setBusy(id);
+    setError(undefined);
+    try {
+      await (accept ? api.accept(id) : api.reject(id, motif));
+    } catch (e) {
+      // Déjà décidée ailleurs, par exemple : la conversation rechargée montre où elle en est.
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(undefined);
+    onDecided();
+  }
+
+  return (
+    <div className="chat-approvals">
+      <ErrorBox message={error} />
+      {approvals.map((a) =>
+        a.status === 'en_attente' ? (
+          <ApprovalCard
+            key={a.id}
+            approval={a}
+            agentName={a.agentName}
+            agent={agents?.find((agent) => agent.id === a.agent_id)}
+            busy={busy === a.id}
+            onDecide={(accept, motif) => decide(a.id, accept, motif)}
+          />
+        ) : (
+          <p key={a.id} className="chat-approval-done">
+            <span className={`badge ${STATUS_LABEL[a.status][1]}`}>{STATUS_LABEL[a.status][0]}</span>
+            <span>
+              {a.agentName} : {a.summary ?? a.tool}
+            </span>
+          </p>
+        ),
+      )}
+    </div>
   );
 }
 

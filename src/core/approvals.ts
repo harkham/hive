@@ -42,6 +42,15 @@ export function listApprovals(status?: Approval['status']): Approval[] {
   return (rows as Row[]).map(fromRow);
 }
 
+/** Les demandes de ces exécutions (un message du chat et les tâches qu'il a confiées), dans l'ordre. */
+export function approvalsOfRuns(runIds: number[]): Approval[] {
+  if (runIds.length === 0) return [];
+  const rows = db()
+    .prepare(`SELECT * FROM approvals WHERE run_id IN (${runIds.map(() => '?').join(', ')}) ORDER BY id`)
+    .all(...runIds);
+  return (rows as Row[]).map(fromRow);
+}
+
 export function countPendingApprovals(): number {
   return (db().prepare("SELECT count(*) AS n FROM approvals WHERE status = 'en_attente'").get() as { n: number }).n;
 }

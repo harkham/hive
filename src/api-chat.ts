@@ -11,11 +11,12 @@ import {
   MAX_TOTAL_BYTES,
   uploadFiles,
 } from './core/attachments.ts';
+import { approvalsOfRuns } from './core/approvals.ts';
 import { aboutRun, createConversation, deleteConversation, getConversation, listConversations } from './core/conversations.ts';
 import { listEvents } from './core/journal.ts';
 import { markConversationViewed } from './core/notifications.ts';
 import { getAgent } from './core/registry.ts';
-import { startRun } from './core/runner.ts';
+import { startRun, textInProgress } from './core/runner.ts';
 import { childRuns, conversationRuns, getRun, type Run } from './core/runs.ts';
 import { stateFor } from './core/state.ts';
 import type { Attachment } from './core/types.ts';
@@ -122,6 +123,11 @@ function totalCost(run: Run): number {
   return childRuns(run.id).reduce((sum, child) => sum + totalCost(child), run.cost_usd);
 }
 
+/** Une exécution et toutes les tâches confiées en dessous, à toute profondeur. */
+function withDelegations(runId: number): number[] {
+  return [runId, ...childRuns(runId).flatMap((child) => withDelegations(child.id))];
+}
+
 function messageView(run: Run) {
   return {
     runId: run.id,
@@ -129,6 +135,8 @@ function messageView(run: Run) {
     attachments: attachmentsOf(run.id).map(({ name, kind, size }) => ({ name, kind, size })),
     status: run.status,
     reply: run.result,
+    // La réponse en train de s'écrire (en flux), seulement pendant qu'il travaille : reply reste la réponse finie.
+    partial: run.status === 'en_cours' ? textInProgress(run.id) : null,
     error: run.error,
     startedAt: run.started_at,
     endedAt: run.ended_at,
@@ -140,6 +148,8 @@ function messageView(run: Run) {
       agentName: agentName(child.agent_id),
       status: child.status,
     })),
+    // Les actions mises « À valider » par Hive ou les agents à qui il a confié une tâche : à décider dans la conversation.
+    approvals: approvalsOfRuns(withDelegations(run.id)).map((approval) => ({ ...approval, agentName: agentName(approval.agent_id) })),
   };
 }
 

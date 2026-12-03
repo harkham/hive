@@ -30,7 +30,7 @@ function readableResult(result: string | null): string {
   }
 }
 
-const STATUS_LABEL: Record<Approval['status'], [string, string]> = {
+export const STATUS_LABEL: Record<Approval['status'], [string, string]> = {
   en_attente: ['En attente', 'info'],
   acceptee: ['Acceptée', 'ok'],
   refusee: ['Refusée', 'muted'],
@@ -216,6 +216,47 @@ function Decision({ agent, busy, onDecide }: { agent?: AgentSummary; busy: boole
   );
 }
 
+/** Une action qui attend ta décision : ce qu'elle fera (résumé, aperçu d'un mail, paramètres exacts) et les boutons. */
+export function ApprovalCard({
+  approval: a,
+  agentName,
+  agent,
+  busy,
+  onDecide,
+}: {
+  approval: Approval;
+  agentName: string;
+  agent?: AgentSummary;
+  busy: boolean;
+  onDecide: (accept: boolean, motif?: string) => void;
+}) {
+  return (
+    <article className="approval">
+      <header className="approval-head">
+        <span>
+          <strong>{agentName}</strong> demande <code>{a.tool}</code>
+        </span>
+        <span className="muted" title={dateTime(a.created_at)}>
+          {ago(a.created_at)}
+        </span>
+        {a.run_id && <a href={`#/runs/${a.run_id}`}>Voir l’exécution {a.run_id}</a>}
+      </header>
+      {a.summary ? (
+        <>
+          <p className="approval-summary">{a.summary}</p>
+          {a.tool === 'mail_envoyer' && <MailPreview input={a.input as MailInput} />}
+          <Fold summary="Paramètres exacts">
+            <Json value={a.input} />
+          </Fold>
+        </>
+      ) : (
+        <Json value={a.input} />
+      )}
+      <Decision agent={agent} busy={busy} onDecide={onDecide} />
+    </article>
+  );
+}
+
 export function ApprovalsPage({ onChange }: { onChange: () => void }) {
   const { data: approvals, error, reload } = useData(() => api.approvals(), [], 5000);
   const { data: questions, reload: reloadQuestions } = useData(() => api.questions('en_attente'), [], 5000);
@@ -270,29 +311,14 @@ export function ApprovalsPage({ onChange }: { onChange: () => void }) {
         </EmptyState>
       )}
       {pending.map((a) => (
-        <article key={a.id} className="approval">
-          <header className="approval-head">
-            <span>
-              <strong>{agentName(a.agent_id)}</strong> demande <code>{a.tool}</code>
-            </span>
-            <span className="muted" title={dateTime(a.created_at)}>
-              {ago(a.created_at)}
-            </span>
-            {a.run_id && <a href={`#/runs/${a.run_id}`}>Voir l’exécution {a.run_id}</a>}
-          </header>
-          {a.summary ? (
-            <>
-              <p className="approval-summary">{a.summary}</p>
-              {a.tool === 'mail_envoyer' && <MailPreview input={a.input as MailInput} />}
-              <Fold summary="Paramètres exacts">
-                <Json value={a.input} />
-              </Fold>
-            </>
-          ) : (
-            <Json value={a.input} />
-          )}
-          <Decision agent={agents?.find((ag) => ag.id === a.agent_id)} busy={busy === a.id} onDecide={(accept, motif) => decide(a.id, accept, motif)} />
-        </article>
+        <ApprovalCard
+          key={a.id}
+          approval={a}
+          agentName={agentName(a.agent_id)}
+          agent={agents?.find((ag) => ag.id === a.agent_id)}
+          busy={busy === a.id}
+          onDecide={(accept, motif) => decide(a.id, accept, motif)}
+        />
       ))}
 
       {done.length > 0 && (

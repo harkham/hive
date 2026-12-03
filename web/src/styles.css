@@ -3015,6 +3015,22 @@ a.chat-bar-button:hover,
   font-weight: 650;
 }
 /* Ce que fait l'agent pendant qu'il travaille : une étape par ligne, la dernière en clair. */
+/* Les actions « À valider » d'un message, sous la réponse : la carte de la page « À valider », ou une ligne une fois décidée. */
+.chat-approvals {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.chat-approvals .approval {
+  margin: 0;
+}
+.chat-approval-done {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.875rem;
+}
 .chat-activity {
   display: grid;
   gap: 4px;

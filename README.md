@@ -504,10 +504,15 @@ son harnais est lisible et modifiable, son rôle se modifie sur sa page.
   Hive peut en solliciter plusieurs, puis faire la synthèse.
 - **Tout est tracé** : chaque message est une exécution de Hive, et chaque tâche confiée une exécution de l'agent
   concerné, rattachée à la première et visible dans l'Historique. Pendant qu'il travaille, le chat montre ce qu'il
-  fait (« Cherche sur le web… », « Confie une tâche à Dépenses »).
+  fait (« Cherche sur le web… », « Confie une tâche à Dépenses »), puis sa réponse pendant qu'elle s'écrit : le chat
+  la lit en flux (`callClaude` dans `src/core/runner.ts`), et la page la relit toutes les 400 ms.
 - **Les règles tiennent** : l'agent appelé garde ses outils et ses niveaux d'accès (ses actions sensibles
   arrivent dans « À valider »), et ne voit que ses notes du carnet. Hive ne reçoit que sa réponse finale. Une
   simulation se transmet, et les délégations en chaîne sont limitées à deux niveaux.
+- **Les actions « À valider » se décident dans la conversation** : celles de Hive et des agents à qui il a confié
+  une tâche s'affichent sous sa réponse, comme dans la page « À valider » (aperçu d'un mail, paramètres exacts,
+  Accepter ou Refuser avec un motif). Une fois décidées, une ligne dit ce qu'il en est. Hive ne l'apprend pas : son
+  historique ne change pas.
 - **La conversation est gardée** au format de l'API (réflexions et résultats d'outils compris) et renvoyée à
   chaque message, avec le cache de prompt : d'un message à l'autre, ce qui a déjà été envoyé coûte peu.
 - **À la voix** : le bouton micro dicte ton message (dans Chrome, sur ordinateur comme sur Android). Le texte s'ajoute

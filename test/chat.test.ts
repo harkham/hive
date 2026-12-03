@@ -48,6 +48,44 @@ function fakeClaude(script: BetaMessage[]) {
   };
 }
 
+/**
+ * Une réponse de l'API telle qu'elle arrive en flux (le chat lit ses réponses ainsi) : des événements SSE, bloc par bloc.
+ * Avec pause, chaque texte arrive en deux morceaux, et le second attend la promesse.
+ */
+function sseOf(message: Record<string, any>, pause?: Promise<void>): Response {
+  const events: Array<Record<string, unknown> | 'pause'> = [
+    { type: 'message_start', message: { ...message, content: [], stop_reason: null, stop_sequence: null } },
+  ];
+  (message.content as Block[]).forEach((block, index) => {
+    if (block.type === 'text') {
+      const text = String(block.text);
+      const cut = pause ? text.indexOf(' ', text.length / 2) : text.length;
+      events.push({ type: 'content_block_start', index, content_block: { type: 'text', text: '' } });
+      events.push({ type: 'content_block_delta', index, delta: { type: 'text_delta', text: text.slice(0, cut) } });
+      if (pause) events.push('pause', { type: 'content_block_delta', index, delta: { type: 'text_delta', text: text.slice(cut) } });
+    } else {
+      events.push({ type: 'content_block_start', index, content_block: { ...block, input: {} } });
+      events.push({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } });
+    }
+    events.push({ type: 'content_block_stop', index });
+  });
+  events.push(
+    { type: 'message_delta', delta: { stop_reason: message.stop_reason, stop_sequence: null }, usage: { output_tokens: message.usage.output_tokens } },
+    { type: 'message_stop' },
+  );
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      for (const event of events) {
+        if (event === 'pause') await pause;
+        else controller.enqueue(encoder.encode(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`));
+      }
+      controller.close();
+    },
+  });
+  return new Response(body, { headers: { 'content-type': 'text/event-stream', 'request-id': 'req_flux' } });
+}
+
 before(async () => {
   await loadAgents();
 });
@@ -439,7 +477,7 @@ test('conversation vocale : le message gardé reste ce qui a été dit, la requ�
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.pathname === '/v1/messages') {
       sent.push(JSON.parse(String(init?.body)));
-      return Response.json({
+      return sseOf({
         id: 'msg_voix',
         type: 'message',
         role: 'assistant',
@@ -486,7 +524,7 @@ test('personnalité de Hive : l’écrite dans le prompt système, l’orale ave
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.pathname !== '/v1/messages') throw new Error(`Appel inattendu : ${url}`);
     sent.push(JSON.parse(String(init?.body)));
-    return Response.json({
+    return sseOf({
       id: 'msg_personnalite',
       type: 'message',
       role: 'assistant',
@@ -578,4 +616,102 @@ test('tâches confiées dans la même réponse : en même temps pour deux agents
     { name: 'agent_carnet', tache: 'Tâche D' },
   ]);
   assert.equal(same.maxInFlight, 1, 'le même agent : l’une après l’autre');
+});
+
+test('le chat lit la réponse en flux : le texte s’affiche pendant qu’il s’écrit, et l’historique gardé repart tel quel', async () => {
+  const { default: Fastify } = await import('fastify');
+  const { registerChatApi } = await import('../src/api-chat.ts');
+  const { getRun } = await import('../src/core/runs.ts');
+  const app = Fastify();
+  await registerChatApi(app);
+  setSecret(API_KEY_SECRET, 'sk-ant-test-flux'); // une autre clé : un client neuf, qui prend le fetch simulé ci-dessous
+  const sent: Array<Record<string, any>> = [];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  // La seconde requête attend : le temps de regarder ce qu'affiche la page entre l'outil et la réponse.
+  let answerSecond!: () => void;
+  const secondHeld = new Promise<void>((resolve) => (answerSecond = resolve));
+  const answer = (stop_reason: string, content: Block[]) =>
+    ({ id: 'msg_flux', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content, stop_reason, stop_sequence: null, usage: { input_tokens: 5, output_tokens: 3 } });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.pathname !== '/v1/messages') throw new Error(`Appel inattendu : ${url}`);
+    sent.push(JSON.parse(String(init?.body)));
+    // Un outil du carnet (son JSON arrive en morceaux), puis la réponse, coupée en deux, puis celle du message suivant.
+    if (sent.length === 1) {
+      return sseOf(answer('tool_use', [{ type: 'text', text: 'Je regarde le carnet.' }, { type: 'tool_use', id: 'toolu_flux', name: 'carnet_chercher', input: { texte: 'courses' } }]));
+    }
+    if (sent.length === 2) {
+      await secondHeld;
+      return sseOf(answer('end_turn', [{ type: 'text', text: 'Tu as dépensé 47 € en courses depuis lundi.' }]), held);
+    }
+    return sseOf(answer('end_turn', [{ type: 'text', text: 'Avec plaisir.' }]));
+  }) as typeof fetch;
+  const view = async (id: number) => ((await app.inject({ method: 'GET', url: `/api/conversations/${id}` })).json() as { messages: Array<{ partial: string | null; reply: string | null }> }).messages;
+  try {
+    const { id, runId } = (await app.inject({ method: 'POST', url: '/api/conversations', payload: { message: 'Combien en courses ?' } })).json() as { id: number; runId: number };
+    // Le texte écrit avant l'outil n'est pas le début de la réponse finale : il n'est plus affiché une fois l'outil lancé.
+    for (let i = 0; i < 100 && sent.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(sent.length, 2);
+    assert.equal((await view(id))[0]!.partial, null);
+    answerSecond();
+    for (let i = 0; i < 100 && (await view(id))[0]!.partial === null; i++) await new Promise((r) => setTimeout(r, 10));
+    // Le premier morceau est à l'écran ; la réponse finie, elle, n'existe pas encore.
+    assert.deepEqual(await view(id), [{ ...(await view(id))[0]!, partial: 'Tu as dépensé 47 € en', reply: null }]);
+    release();
+    for (let i = 0; i < 100 && getRun(runId)!.status === 'en_cours'; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(getRun(runId)!.status, 'termine', getRun(runId)!.error ?? '');
+    const [done] = await view(id);
+    assert.deepEqual([done!.partial, done!.reply], [null, 'Tu as dépensé 47 € en courses depuis lundi.']);
+    assert.ok(sent.every((request) => request.stream === true));
+    assert.equal((listEvents(runId).find((e) => e.type === 'reponse_claude')!.data as { request_id: string }).request_id, 'req_flux');
+
+    // Le message suivant renvoie l'appel d'outil reconstitué du flux : son entrée complète, sans rien d'autre.
+    const next = (await app.inject({ method: 'POST', url: `/api/conversations/${id}/messages`, payload: { message: 'Merci !' } })).json() as { runId: number };
+    for (let i = 0; i < 100 && getRun(next.runId)!.status === 'en_cours'; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(getRun(next.runId)!.status, 'termine', getRun(next.runId)!.error ?? '');
+    assert.deepEqual(sent[2]!.messages[1].content, [
+      { type: 'text', text: 'Je regarde le carnet.' },
+      { type: 'tool_use', id: 'toolu_flux', name: 'carnet_chercher', input: { texte: 'courses' } },
+    ]);
+    assert.ok(!JSON.stringify(sent[2]).includes('__json_buf'));
+  } finally {
+    // Même après un échec : rien ne reste en attente (le test ne s'arrêterait pas).
+    answerSecond();
+    release();
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('les actions « À valider » du message et des tâches qu’il a confiées s’affichent dans sa conversation, avec leur décision', async () => {
+  const { default: Fastify } = await import('fastify');
+  const { registerChatApi } = await import('../src/api-chat.ts');
+  const { createApproval } = await import('../src/core/approvals.ts');
+  const { rejectApproval } = await import('../src/core/runner.ts');
+  const { getAgent } = await import('../src/core/registry.ts');
+  const app = Fastify();
+  await registerChatApi(app);
+  const conversation = createConversation('hive', 'Range le carnet');
+  const fake = fakeClaude([
+    reply('tool_use', [{ type: 'tool_use', id: 'tu_r', name: 'agent_carnet', input: { tache: 'Range le carnet.' } }]),
+    reply('end_turn', [{ type: 'text', text: 'Une note à supprimer, en attente.' }]), // l'agent carnet
+    reply('end_turn', [{ type: 'text', text: 'Carnet propose de supprimer un doublon : à toi de décider.' }]),
+  ]);
+  const { runId, done } = startRun('hive', { trigger: 'chat', task: 'Range le carnet', conversationId: conversation.id, claudeCall: fake.call });
+  await done;
+  const [child] = childRuns(runId);
+  const approval = createApproval({ runId: child!.id, agentId: 'carnet', tool: 'carnet_supprimer', input: { id: 1, raison: 'Doublon' }, summary: 'Supprimer la note 1 : Doublon' });
+  // Une demande d'une autre exécution : pas dans cette conversation.
+  createApproval({ runId: null, agentId: 'carnet', tool: 'carnet_supprimer', input: { id: 2, raison: 'x' } });
+
+  const approvals = async () =>
+    ((await app.inject({ method: 'GET', url: `/api/conversations/${conversation.id}` })).json() as { messages: Array<{ approvals: Array<Record<string, unknown>> }> }).messages[0]!
+      .approvals;
+  assert.deepEqual(
+    (await approvals()).map((a) => [a.id, a.agentName, a.tool, a.summary, a.status]),
+    [[approval.id, getAgent('carnet')!.def!.name, 'carnet_supprimer', 'Supprimer la note 1 : Doublon', 'en_attente']],
+  );
+  rejectApproval(approval.id);
+  assert.equal((await approvals())[0]!.status, 'refusee');
 });
