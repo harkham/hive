@@ -220,37 +220,41 @@ function Reglages({ projet, models, onChange }: { projet: DevProjetDetail; model
     void reload();
     onChange();
   };
+  // Le temps de lire l'agent, rien : la liste ne s'allonge pas par le haut. S'il ne se lit pas, les réglages du projet restent.
+  if (!agent && !error) return null;
   return (
     <>
       <ErrorBox message={error} />
-      {agent?.settings && (
-        <div className="source-list">
-          <TriggerRow agent={agent} onSaved={enregistre} surveillance={false} />
-          <TaskRow agent={agent} onSaved={enregistre} />
-          <ModelRow agent={agent} models={models} onSaved={enregistre} />
-          <SettingRow
-            id="projet-advisor"
-            state={projet.advisor ? 'ok' : 'neutre'}
-            name="Advisor Fable"
-            info={projet.advisor ? 'Activé : Claude Code le consulte quand il le juge utile' : 'Désactivé'}
-          >
-            <AdvisorProjet projet={projet} onChange={onChange} />
+      <div className="source-list">
+        {agent?.settings && (
+          <>
+            <TriggerRow agent={agent} onSaved={enregistre} projet />
+            <TaskRow agent={agent} onSaved={enregistre} projet />
+            <ModelRow agent={agent} models={models} onSaved={enregistre} />
+          </>
+        )}
+        <SettingRow
+          id="projet-advisor"
+          state={projet.advisor ? 'ok' : 'neutre'}
+          name="Advisor Fable"
+          info={projet.advisor ? 'Activé : Claude Code le consulte quand il le juge utile' : 'Désactivé'}
+        >
+          <AdvisorProjet projet={projet} onChange={onChange} />
+        </SettingRow>
+        <SettingRow
+          id="projet-verification"
+          state={projet.verification ? 'ok' : 'neutre'}
+          name="Vérification"
+          info={projet.verification ?? 'Aucune : Claude Code vérifie seul, comme il peut'}
+        >
+          <VerificationProjet projet={projet} onChange={onChange} />
+        </SettingRow>
+        {projet.depot && (
+          <SettingRow id="projet-fusion" state="neutre" name="Après chaque ticket" info={mode.titre.replace('main', principale)}>
+            <ModeFusion projet={projet} onChange={onChange} />
           </SettingRow>
-          <SettingRow
-            id="projet-verification"
-            state={projet.verification ? 'ok' : 'neutre'}
-            name="Vérification"
-            info={projet.verification ?? 'Aucune : Claude Code vérifie seul, comme il peut'}
-          >
-            <VerificationProjet projet={projet} onChange={onChange} />
-          </SettingRow>
-          {projet.depot && (
-            <SettingRow id="projet-fusion" state="neutre" name="Après chaque ticket" info={mode.titre.replace('main', principale)}>
-              <ModeFusion projet={projet} onChange={onChange} />
-            </SettingRow>
-          )}
-        </div>
-      )}
+        )}
+      </div>
       <p className="muted small projet-reglages-note">
         Pas de plafond en dollars : Claude Code travaille avec l’abonnement, jusqu’au seuil réglé dans{' '}
         <a href="#/dev">Développement</a>. Le nom, l’appel externe et la suppression du projet sont dans les{' '}
