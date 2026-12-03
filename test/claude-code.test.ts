@@ -278,4 +278,7 @@ test('la consigne « Traiter les tickets » et la décision après un passage', 
   const panne = decider({ ...base, erreur: 'lanceur injoignable', avantDemarrage: true });
   assert.equal(panne.statut, 'a_faire', 'une panne avant le démarrage ne bloque pas le ticket');
   assert.equal(panne.panne, 'lanceur injoignable');
+  const muet = decider({ ...base, inactif: 'Claude Code ne faisait plus rien depuis 10 min.', commits: 1 });
+  assert.equal(muet.statut, 'bloque');
+  assert.equal(muet.stop, undefined, 'un ticket inactif ne coupe pas les suivants');
 });

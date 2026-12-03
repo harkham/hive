@@ -141,6 +141,12 @@ test('« Publier » après coup : le ticket bloqué sur la publication reçoit s
   assert.equal(relie?.pr_numero, 7);
   assert.equal(relie?.question, null);
   assert.equal(t.relierPublication('projet', 'hive/autre', { number: 8, url: 'x' }), undefined);
+  // Une exécution interrompue n'a pas noté sa branche : le numéro dans le nom suffit.
+  const interrompu = t.creerTicket('projet', { titre: 'interrompu' });
+  const lie = t.relierPublication('projet', `hive/ticket-${interrompu.id}-r52`, { number: 9, url: 'https://github.com/h/p/pull/9' });
+  assert.equal(lie?.id, interrompu.id);
+  assert.equal(lie?.statut, 'a_valider');
+  assert.equal(lie?.branche, `hive/ticket-${interrompu.id}-r52`);
   // Et quand sa pull request est fusionnée, il passe « Fini ».
   assert.equal(t.ticketsFusionnes('projet', [7]), 1);
   assert.equal(t.getTicket(ticket.id)!.statut, 'fini');
@@ -157,4 +163,26 @@ test('le mode de fusion : réglé par projet relié à GitHub, refusé pour un p
   const page = (await app.inject({ method: 'GET', url: '/api/dev/projets/projet' })).json();
   assert.equal(page.depot.publication, 'main');
   db().prepare("DELETE FROM dev_settings WHERE key = 'projets'").run();
+});
+
+test('plus aucune activité : une question dans « À valider », sans réponse le ticket est bloqué et le suivant part', async () => {
+  const { reglerInactivite } = await import('../harnais/claude-code/harnais.ts');
+  const { listQuestions } = await import('../src/core/questions.ts');
+  reglerInactivite(300, 400);
+  try {
+    const muet = t.creerTicket('projet', { titre: 'attendre' });
+    const suivant = t.creerTicket('projet', { titre: 'suivant ticket-rien' });
+    const run = await (await lancer('Traiter les tickets : tous')).done;
+    assert.equal(run.status, 'termine', run.error ?? '');
+    const bloque = t.getTicket(muet.id)!;
+    assert.equal(bloque.statut, 'bloque');
+    assert.match(bloque.question ?? '', /sans réponse au bout de 0 min : Claude Code ne faisait plus rien depuis/);
+    assert.equal(t.getTicket(suivant.id)!.statut, 'fini', 'le ticket suivant a été traité');
+    const question = listQuestions().find((q) => q.run_id === run.id);
+    assert.ok(question, 'une question a été posée');
+    assert.equal(question.status, 'annulee', 'sans réponse : fermée, plus rien n’attend dans « À valider »');
+  } finally {
+    reglerInactivite(10 * 60_000, 15 * 60_000);
+  }
+  viderTickets();
 });

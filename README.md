@@ -319,6 +319,12 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
   **Fini** ; sans relecture, une erreur arrive dans la branche principale : à réserver aux projets qui ont des tests.
   « Publier » une branche restée dans l'espace de travail ouvre toujours une pull request.
 
+  **Personne au clavier** : Claude Code a pour consigne de ne lancer aucune commande interactive (entrée fermée par
+  `< /dev/null`). S'il ne fait plus rien depuis 10 minutes (une commande qui attend une saisie, une attente sans fin),
+  une question arrive dans « À valider » (« Arrêter ce travail » ou « Laisser tourner ») ; sans réponse au bout de
+  15 minutes, il est arrêté et le ticket passe **Bloqué** avec l'explication, puis Hive passe au suivant. Le temps
+  qu'un outil de Hive attend ta réponse ne compte pas. Pendant une exécution, sa page dit depuis quand rien n'a bougé.
+
   Une notification à la fin (« 2 à valider, 1 bloqué »). Chaque ticket part de la branche principale : traités ensemble,
   ils donnent des pull requests indépendantes, qui peuvent se contredire. La page du projet montre aussi son dépôt :
   les branches de Hive (publiées ou non, avec « Publier » pour une publication ratée, et l'état de leur pull

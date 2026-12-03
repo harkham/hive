@@ -4796,3 +4796,18 @@ label.file-button.primary:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* Une exécution en cours : sa dernière étape, et depuis quand rien n'a bougé. */
+.run-activite {
+  margin-top: 8px;
+  max-width: 80ch;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.run-activite > span {
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+.run-activite.calme {
+  color: var(--honey);
+}

@@ -209,11 +209,17 @@ export function ticketsFusionnes(agentId: string, fusionnees: number[]): number 
  * « À valider » s'il était « Bloqué » (sur une publication ratée). Renvoie le ticket, s'il y en a un.
  */
 export function relierPublication(agentId: string, branche: string, pr: { number: number; url: string }): Ticket | undefined {
-  const ticket = db().prepare("SELECT * FROM dev_tickets WHERE agent_id = ? AND branche = ? AND statut != 'en_cours'").get(agentId, branche) as unknown as Ticket | undefined;
+  // Par sa branche, ou par le numéro écrit dans son nom (hive/ticket-<n>-r<exécution>) : une exécution interrompue
+  // n'a pas eu le temps de la noter sur le ticket.
+  const numero = Number(branche.match(/^hive\/ticket-(\d+)-r\d+$/)?.[1] ?? 0);
+  const ticket = db()
+    .prepare("SELECT * FROM dev_tickets WHERE agent_id = ? AND (branche = ? OR id = ?) AND statut != 'en_cours' ORDER BY branche = ? DESC LIMIT 1")
+    .get(agentId, branche, numero, branche) as unknown as Ticket | undefined;
   if (!ticket) return undefined;
-  const debloque = ticket.statut === 'bloque';
+  // Bloqué sur une publication ratée, ou remis à faire après un arrêt : son travail publié attend ta relecture.
+  const debloque = ticket.statut === 'bloque' || ticket.statut === 'a_faire';
   db()
-    .prepare('UPDATE dev_tickets SET pr_url = ?, pr_numero = ?, statut = ?, question = ?, position = ?, updated_at = ? WHERE id = ?')
-    .run(pr.url, pr.number, debloque ? 'a_valider' : ticket.statut, debloque ? null : ticket.question, debloque ? positionDans(agentId, 'a_valider', 'fin') : ticket.position, now(), ticket.id);
+    .prepare('UPDATE dev_tickets SET pr_url = ?, pr_numero = ?, branche = ?, statut = ?, question = ?, position = ?, updated_at = ? WHERE id = ?')
+    .run(pr.url, pr.number, branche, debloque ? 'a_valider' : ticket.statut, debloque ? null : ticket.question, debloque ? positionDans(agentId, 'a_valider', 'fin') : ticket.position, now(), ticket.id);
   return getTicket(ticket.id);
 }

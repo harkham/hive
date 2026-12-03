@@ -25,6 +25,7 @@ import { lancerClaude } from '../../src/core/lanceur.ts';
 import { ouvrirPont, outilsPont } from '../../src/core/pont-mcp.ts';
 import { depotDe } from '../../src/core/projets.ts';
 import { sendPush } from '../../src/core/push.ts';
+import { askUser } from '../../src/core/questions.ts';
 import { isRunning } from '../../src/core/runner.ts';
 import { finirTicket, getTicket, prendreTicket, prochainTicket, recupererTickets, type Statut, type Ticket } from '../../src/core/tickets.ts';
 import { defineHarness, defineTool, z, type AgentContext } from '../../src/sdk.ts';
@@ -38,6 +39,17 @@ const DUREE_MAX_MIN = 5 * 60;
 const SONDE_MIN = 10;
 /** Une exécution qui traite des tickets s'arrête de prendre le suivant au-delà de cette durée. */
 const DUREE_TOTALE_MAX_H = 8;
+/**
+ * Claude Code ne fait plus rien depuis ce temps (une commande qui attend une saisie au clavier, que personne ne peut
+ * faire, ou une attente sans fin) : Hive te demande s'il faut arrêter, et arrête sans réponse au bout de REPONSE.
+ */
+let inactiviteMs = 10 * 60_000;
+let reponseMs = 15 * 60_000;
+/** Pour les tests : des délais courts. */
+export function reglerInactivite(inactivite: number, reponse: number): void {
+  inactiviteMs = inactivite;
+  reponseMs = reponse;
+}
 /** Ce qu'un outil de Hive peut durer pour Claude Code : une commande « avec ton accord » attend ta réponse 4 h au plus. */
 const ATTENTE_OUTIL_MS = 4.25 * 3600_000;
 /** Ce que Claude Code peut faire sans demander. En headless, tout le reste est refusé (et noté dans le journal). */
@@ -196,12 +208,16 @@ export function decider(o: {
   erreur: string | null;
   /** L'erreur est survenue avant que Claude Code démarre (jeton expiré, GitHub injoignable, lanceur arrêté…). */
   avantDemarrage?: boolean;
+  /** Claude Code a été arrêté faute d'activité : ce qui s'est passé. */
+  inactif?: string | null;
   texte: string;
   commits: number;
   bilan: string | null;
   question: string | null;
 }): { statut: Exclude<Statut, 'en_cours'>; question?: string; bilan?: string; stop?: string; panne?: string } {
   const gardee = o.commits ? ' Le travail commencé reste sur sa branche, dans l’espace de travail (non publiée).' : '';
+  // Plus aucune activité (une commande qui attendait une saisie…) : ce ticket est bloqué, les suivants peuvent partir.
+  if (o.inactif) return { statut: 'bloque', question: o.inactif, ...(gardee ? { bilan: gardee.trim() } : {}) };
   if (o.arret) return { statut: 'a_faire', bilan: `Arrêté à la demande avant la fin.${gardee}`, stop: 'Arrêté à la demande.' };
   if (o.prevu) return { statut: 'a_faire', bilan: `${o.texte}${gardee}`, stop: o.texte };
   // Une panne avant le démarrage ne coûte rien et ne dit rien du ticket : il reste à faire, et l'exécution échoue
@@ -388,6 +404,7 @@ async function traiterUnTicket(
   let resultat: { texte: string; prevu: boolean } | null = null;
   let erreur: string | null = null;
   let avantDemarrage = false;
+  let inactif: string | null = null;
   let bilanGit: Bilan | null = null;
   try {
     try {
@@ -402,6 +419,10 @@ async function traiterUnTicket(
   } catch (error) {
     erreur = error instanceof Error ? error.message : String(error);
     if ((error as { avantDemarrage?: boolean }).avantDemarrage) avantDemarrage = true;
+    if ((error as { inactif?: boolean }).inactif) {
+      inactif = erreur;
+      erreur = null;
+    }
   } finally {
     passages.delete(ctx.run.id);
     if (preparation) {
@@ -417,6 +438,7 @@ async function traiterUnTicket(
     prevu: resultat?.prevu ?? false,
     erreur,
     avantDemarrage,
+    inactif,
     texte: resultat?.texte ?? '',
     commits: bilanGit?.commits ?? 0,
     bilan: passage.bilan,
@@ -504,6 +526,7 @@ function lancer(
     projet ? `Les instructions du projet (son CLAUDE.md, lu pour toi par Hive) :\n\n${projet}` : null,
     travail.consignes?.(pont !== null) ?? null,
     'Tu travailles pour Hive, sans personne pour te répondre en direct : ne pose pas de question, fais au mieux et dis-le dans ta réponse finale.',
+    'Personne ne peut taper au clavier : ne lance aucune commande interactive, et ferme l’entrée de celles qui pourraient en attendre une (`commande < /dev/null`). N’attends pas sans fin une commande ou une tâche de fond : si elle ne finit pas, arrête-la et dis-le.',
     preparation
       ? `Tu es sur la branche ${preparation.branche}, créée pour toi. Commite ton travail avec des messages clairs. Ne change pas de branche et ne pousse rien : Hive s'en charge.`
       : 'Simulation : ne modifie aucun fichier et ne commite rien. Décris ce que tu ferais.',
@@ -535,16 +558,54 @@ function lancer(
   ];
 
   return new Promise<{ texte: string; prevu: boolean }>((resolve, reject) => {
-    let arret: { raison: string; erreur: boolean } | null = null;
+    let arret: { raison: string; erreur: boolean; inactif?: boolean } | null = null;
     let resultat: Extract<Suite, { type: 'resultat' }> | null = null;
     let erreurs = '';
     let processus: { arreter(): void } | null = null;
-    const stop = (raison: string, erreur: boolean) => {
+    const stop = (raison: string, erreur: boolean, inactif = false) => {
       if (arret) return;
-      arret = { raison, erreur };
+      arret = { raison, erreur, inactif };
       ctx.log(raison);
       processus?.arreter();
     };
+    // Plus rien depuis inactiviteMs (aucune ligne de Claude Code) : une question dans « À valider » (sauf dans le chat
+    // ou pour une tâche confiée, où personne n'attend) ; sans réponse au bout de reponseMs, ou « Arrêter », on arrête.
+    let derniereActivite = Date.now();
+    let derniereEtape = 'le démarrage';
+    let enQuestion = false;
+    const veille = setInterval(() => {
+      // Un outil de Hive en cours (il attend peut-être ta réponse) : ce n'est pas Claude Code qui est inactif.
+      if (pont?.occupe()) derniereActivite = Date.now();
+      if (enQuestion || arret || Date.now() - derniereActivite < inactiviteMs) return;
+      const minutes = Math.round((Date.now() - derniereActivite) / 60_000);
+      const constat = `Claude Code ne faisait plus rien depuis ${minutes} min (dernière étape : ${derniereEtape}). Une commande attendait peut-être une saisie au clavier, que personne ne peut faire.`;
+      if (!ctx.askUser) return stop(`Arrêté : ${constat}`, true, true);
+      enQuestion = true;
+      const delai = new AbortController();
+      const minuteurReponse = setTimeout(() => delai.abort(), reponseMs);
+      const surArret = () => delai.abort();
+      ctx.signal.addEventListener('abort', surArret, { once: true });
+      askUser({
+        runId: ctx.run.id,
+        agentId: ctx.agent.id,
+        question: `${constat} Faut-il l’arrêter ?`,
+        choices: ['Arrêter ce travail', 'Laisser tourner'],
+        signal: delai.signal,
+        title: `${ctx.agent.name} : Claude Code ne fait plus rien`,
+      })
+        .catch(() => null)
+        .then((reponse) => {
+          clearTimeout(minuteurReponse);
+          ctx.signal.removeEventListener('abort', surArret);
+          enQuestion = false;
+          if (reponse === 'Laisser tourner') {
+            derniereActivite = Date.now();
+            ctx.log('Laissé tourner, à ta demande.');
+          } else if (!ctx.signal.aborted) {
+            stop(`Arrêté ${reponse ? 'à ta demande' : `sans réponse au bout de ${Math.round(reponseMs / 60_000)} min`} : ${constat}`, true, true);
+          }
+        });
+    }, Math.min(60_000, Math.max(50, Math.floor(inactiviteMs / 4))));
     const minuteur = setTimeout(() => stop(`Durée maximale atteinte (${DUREE_MAX_MIN / 60} h) : Claude Code arrêté.`, true), DUREE_MAX_MIN * 60_000);
     const sonde = setInterval(() => {
       sonderAbonnement().then(
@@ -561,6 +622,7 @@ function lancer(
     const finirSuivi = () => {
       clearTimeout(minuteur);
       clearInterval(sonde);
+      clearInterval(veille);
       ctx.signal.removeEventListener('abort', surAbandon);
     };
 
@@ -580,6 +642,7 @@ function lancer(
       },
       {
         ligne(ligne) {
+          derniereActivite = Date.now();
           if (!ligne.trim()) return;
           let message: Message;
           try {
@@ -589,7 +652,10 @@ function lancer(
             return;
           }
           for (const suite of lireMessage(message)) {
-            if (suite.type === 'journal') log(suite.titre, suite.data);
+            if (suite.type === 'journal') {
+              log(suite.titre, suite.data);
+              derniereEtape = masquer(suite.titre);
+            }
             else if (suite.type === 'arret') stop(suite.raison, suite.erreur);
             else if (suite.type === 'abonnement') {
               saveUsage(suite.usage);
@@ -610,7 +676,8 @@ function lancer(
         fin(code) {
           finirSuivi();
           if (ctx.signal.aborted) return reject(new Error('Arrêté à la demande'));
-          const fin = arret as { raison: string; erreur: boolean } | null;
+          const fin = arret as { raison: string; erreur: boolean; inactif?: boolean } | null;
+          if (fin?.inactif) return reject(Object.assign(new Error(fin.raison), { inactif: true }));
           if (fin) return fin.erreur ? reject(new Error(fin.raison)) : resolve({ texte: fin.raison, prevu: true });
           const final = resultat as Extract<Suite, { type: 'resultat' }> | null;
           if (!final) return reject(new Error(masquer(`Claude Code s’est arrêté sans résultat (code ${code}).${erreurs.trim() ? `\n${erreurs.trim()}` : ''}`)));

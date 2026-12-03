@@ -73,6 +73,7 @@ export function RunPage({ id }: { id: number }) {
               )}
             </p>
           )}
+          {run.status === 'en_cours' && <DerniereActivite events={events} />}
         </div>
         <div className="head-actions">
           {run.status === 'en_cours' ? (
@@ -528,5 +529,22 @@ function WebResult({ block }: { block: any }) {
       <span className="block-label">Page lue</span>
       <SafeLink url={content.url ?? ''} label={content.content?.title || content.url} />
     </div>
+  );
+}
+
+/**
+ * Pendant qu'elle tourne : depuis quand rien n'a bougé dans le journal, et la dernière chose faite. Une commande longue
+ * (des tests, un build) ne laisse rien au journal avant sa fin : sans ça, on croirait l'exécution figée.
+ */
+function DerniereActivite({ events }: { events: Array<{ at: string; title: string }> }) {
+  const derniere = events.at(-1);
+  if (!derniere) return null;
+  const minutes = Math.floor((Date.now() - new Date(derniere.at).getTime()) / 60_000);
+  const titre = derniere.title.split('\n')[0]!;
+  return (
+    <p className={`run-activite${minutes >= 5 ? ' calme' : ''}`}>
+      {minutes < 1 ? 'Au travail' : `Rien de nouveau depuis ${minutes} min`}, dernière étape : <span>{titre.length > 120 ? `${titre.slice(0, 120)}…` : titre}</span>
+      {minutes >= 5 && ' (une commande longue, ou qui attend une saisie que personne ne peut faire).'}
+    </p>
   );
 }

@@ -40,11 +40,17 @@ export function outilsPont(ctx: AgentContext): OutilPont[] {
  * Ouvre le pont d'une exécution. null si Hive ne tourne pas en serveur, ou si l'agent n'a aucun outil à partager.
  * fermer() doit être appelé à la fin de l'exécution.
  */
-export function ouvrirPont(ctx: AgentContext, masquer: (texte: string) => string = (t) => t): { url: string; secret: string; outils: OutilPont[]; fermer(): void } | null {
+export function ouvrirPont(
+  ctx: AgentContext,
+  masquer: (texte: string) => string = (t) => t,
+): { url: string; secret: string; outils: OutilPont[]; fermer(): void; occupe(): boolean } | null {
   const outils = outilsPont(ctx);
   if (!adresse || outils.length === 0) return null;
   const secret = crypto.randomBytes(32).toString('base64url');
   let n = 0;
+  // Les appels en cours : un outil peut attendre ta réponse longtemps (une commande « avec ton accord »), ce n'est pas
+  // de l'inactivité de Claude Code.
+  let enCours = 0;
   ponts.set(secret, {
     runId: ctx.run.id,
     outils,
@@ -52,11 +58,16 @@ export function ouvrirPont(ctx: AgentContext, masquer: (texte: string) => string
       if (!outils.some((o) => o.name === name)) throw new Error(`Outil inconnu : ${name}`);
       // Un secret dans les paramètres (Claude Code a recopié son environnement) : masqué avant le journal et l'outil.
       const propre = JSON.parse(masquer(JSON.stringify(input ?? {})));
-      const [result] = await ctx.runTools([{ type: 'tool_use', id: `toolu_hive_${ctx.run.id}_${++n}`, name, input: propre } as never]);
-      return result!;
+      enCours++;
+      try {
+        const [result] = await ctx.runTools([{ type: 'tool_use', id: `toolu_hive_${ctx.run.id}_${++n}`, name, input: propre } as never]);
+        return result!;
+      } finally {
+        enCours--;
+      }
     },
   });
-  return { url: adresse, secret, outils, fermer: () => ponts.delete(secret) };
+  return { url: adresse, secret, outils, fermer: () => ponts.delete(secret), occupe: () => enCours > 0 };
 }
 
 /** Le pont que désigne l'en-tête Authorization (Bearer <secret>), s'il est encore ouvert. */
