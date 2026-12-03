@@ -426,6 +426,38 @@ test('route « Discuter » : une exécution inconnue ou sans rapport est refusé
   assert.equal(listConversations().length, before);
 });
 
+test('route de renommage : titre changé, vide refusé, 70 caractères au plus, conversation inconnue en 404', async () => {
+  const { default: Fastify } = await import('fastify');
+  const { ZodError } = await import('zod');
+  const { registerChatApi } = await import('../src/api-chat.ts');
+  const { getConversation } = await import('../src/core/conversations.ts');
+  const app = Fastify();
+  // Comme src/app.ts : une erreur de validation est un 400.
+  app.setErrorHandler((error, _req, res) =>
+    res.status(error instanceof ZodError ? 400 : ((error as { statusCode?: number }).statusCode ?? 500)).send({ error: String((error as Error).message) }),
+  );
+  await registerChatApi(app);
+  const { id } = createConversation('hive', 'Un premier message un peu long');
+  const url = `/api/conversations/${id}`;
+  const rename = (title: unknown, target = url) => app.inject({ method: 'PATCH', url: target, payload: { title } });
+
+  // Les espaces autour sont retirés ; la liste et le détail montrent le nouveau titre.
+  let res = await rename('  Budget de mars  ');
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.json().title, 'Budget de mars');
+  assert.equal(getConversation(id)!.title, 'Budget de mars');
+  assert.equal((await app.inject({ method: 'GET', url })).json().conversation.title, 'Budget de mars');
+  assert.equal((await app.inject({ method: 'GET', url: '/api/conversations' })).json().find((c: { id: number }) => c.id === id).title, 'Budget de mars');
+
+  // Vide (ou seulement des espaces), trop long, absent : refusé, le titre ne change pas.
+  for (const bad of ['', '   ', 'x'.repeat(71), undefined]) assert.equal((await rename(bad)).statusCode, 400, String(bad));
+  assert.equal(getConversation(id)!.title, 'Budget de mars');
+  assert.equal((await rename('y'.repeat(70))).statusCode, 200);
+
+  res = await rename('Ailleurs', '/api/conversations/999999');
+  assert.equal(res.statusCode, 404);
+});
+
 test('conversation vocale : le message gardé reste ce qui a été dit, la requête porte la consigne de réponse parlée', async () => {
   const { default: Fastify } = await import('fastify');
   const { registerChatApi, VOICE_NOTE } = await import('../src/api-chat.ts');

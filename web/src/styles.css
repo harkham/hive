@@ -2565,6 +2565,27 @@ a.chat-bar-button:hover,
   padding: 8px 4px 2px;
   border-top: 1px solid var(--line);
 }
+.chat-list-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* En édition, le titre prend la place libre de la barre (sur téléphone, le champ serait sinon étroit). */
+.chat-bar:has(.chat-title-field) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.chat-bar-title:has(.chat-title-field) {
+  max-width: 52ch;
+  justify-self: center;
+  width: 100%;
+}
+.chat-title-field {
+  width: 100%;
+  max-width: 100%;
+  padding: 2px 8px;
+  font: inherit;
+  text-align: center;
+}
 .chat-thread {
   display: flex;
   flex: 1;

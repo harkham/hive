@@ -11,7 +11,15 @@ import {
   MAX_TOTAL_BYTES,
   uploadFiles,
 } from './core/attachments.ts';
-import { aboutRun, createConversation, deleteConversation, getConversation, listConversations } from './core/conversations.ts';
+import {
+  aboutRun,
+  createConversation,
+  deleteConversation,
+  getConversation,
+  listConversations,
+  renameConversation,
+  TITLE_MAX,
+} from './core/conversations.ts';
 import { listEvents } from './core/journal.ts';
 import { markConversationViewed } from './core/notifications.ts';
 import { getAgent } from './core/registry.ts';
@@ -33,6 +41,7 @@ const Message = z.object({
   // Dicté en conversation vocale : la réponse sera lue à voix haute.
   voice: z.boolean().default(false),
 });
+const Title = z.object({ title: z.string().trim().min(1, 'Titre vide').max(TITLE_MAX, `${TITLE_MAX} caractères au plus`) });
 /**
  * Ajouté au message que reçoit Hive en conversation vocale, sans changer le message gardé (affiché dans le chat) :
  * sa réponse sera lue par la voix du navigateur.
@@ -193,6 +202,14 @@ export async function registerChatApi(app: FastifyInstance): Promise<void> {
       });
       return { runId };
     });
+  });
+
+  // Renommer : le titre vide (espaces retirés) est refusé, comme celui de plus de 70 caractères.
+  app.patch('/api/conversations/:id', async (req) => {
+    const { id } = Id.parse(req.params);
+    const { title } = Title.parse(req.body);
+    if (!getConversation(id)) throw httpError(404, `Conversation n°${id} introuvable`);
+    return renameConversation(id, title);
   });
 
   app.delete('/api/conversations/:id', async (req) => {
