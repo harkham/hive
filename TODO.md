@@ -89,16 +89,14 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
       vérifier la mise en page du PDF, que Courrier joint le bon fichier sans inventer de destinataire, et en texte
       exact qu'il n'en change pas un mot. Un PDF du dossier partagé lu par `fichier_lire`.
 - [ ] **`tache_non_faite` avec le vrai modèle** : testé avec un faux Claude seulement (exécution en erreur, raison et
-      compte rendu, tâche confiée). Vérifier qu'un agent qui échoue vraiment l'appelle (Veille sans recherche web,
-      Offres sans CV lisible), et qu'un agent qui ne trouve simplement rien de nouveau ne l'appelle pas.
-- [ ] **Un vrai .docx du Drive** (`drive_lire`) : le texte est vérifié sur des fichiers faits par python-docx,
-      LibreOffice et pandoc, et le chemin Drive avec l'API simulée ; pas encore le CV de l'utilisateur par Offres.
+      compte rendu, tâche confiée). Les essais réels de la Veille et d'Offres du 2026-12-03 (exécutions 55 et 56),
+      réussis, ne l'ont pas appelé à tort ; reste à voir un agent qui échoue vraiment l'appeler.
 - [ ] Interface vérifiée seulement sur des captures (Chrome sans interface, 500 px de large minimum) : regarder sur
       un vrai téléphone.
 - [ ] Tarifs de `src/core/cost.ts` : estimation à recouper avec la facture sur platform.claude.com.
-- [ ] **Google Drive avec un vrai compte** : testé seulement avec l'API Google simulée (et la redirection OAuth vérifiée
-      jusqu'à Google). Créer l'ID client OAuth, connecter, puis essayer `drive_chercher`, `drive_lire` sur un Doc et
-      un Sheet, et `drive_creer_document`.
+- [ ] **Google Drive avec un vrai compte** : vérifié en vrai le 2026-12-03 par Offres (exécution 56) :
+      `drive_chercher`, `drive_lire` sur un .docx (le CV, lu en texte) et `drive_tableur_ajouter` (tableur créé, trois
+      lignes). Pas encore : `drive_lire` sur un Doc et un Sheet, et `drive_creer_document`.
 - [ ] Serveurs MCP vérifiés : un serveur local de test, le serveur de démonstration officiel via `npx` (16 outils),
       et GitHub sans jeton (erreur propre). Pas encore essayé : GitHub avec un jeton, Actual Budget sur ton serveur.
 
