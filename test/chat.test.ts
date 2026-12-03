@@ -513,3 +513,36 @@ test('tâches confiées dans la même réponse : en même temps pour deux agents
   ]);
   assert.equal(same.maxInFlight, 1, 'le même agent : l’une après l’autre');
 });
+
+test('route de renommage : le titre change sans bouger l’ordre ; vide, trop long ou conversation inconnue sont refusés', async () => {
+  const { default: Fastify } = await import('fastify');
+  const { registerChatApi } = await import('../src/api-chat.ts');
+  const { getConversation } = await import('../src/core/conversations.ts');
+  const { ZodError } = await import('zod');
+  const app = Fastify();
+  // Comme src/app.ts : un corps invalide (ZodError) répond 400, une erreur à code d'état garde son code.
+  app.setErrorHandler((error, _req, reply) => {
+    const status = error instanceof ZodError ? 400 : ((error as { statusCode?: number }).statusCode ?? 500);
+    return reply.status(status).send({ error: error.message });
+  });
+  await registerChatApi(app);
+  const conversation = createConversation('hive', 'Premier message de la conversation');
+  const url = `/api/conversations/${conversation.id}`;
+
+  let res = await app.inject({ method: 'PATCH', url, payload: { title: '  Budget de la fête  ' } });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.json().title, 'Budget de la fête');
+  assert.equal(getConversation(conversation.id)!.title, 'Budget de la fête');
+  assert.equal(getConversation(conversation.id)!.updated_at, conversation.updated_at);
+
+  for (const title of ['', '   ', 'x'.repeat(71)]) {
+    res = await app.inject({ method: 'PATCH', url, payload: { title } });
+    assert.equal(res.statusCode, 400, `titre refusé : « ${title.slice(0, 10)} »`);
+  }
+  res = await app.inject({ method: 'PATCH', url, payload: { title: 'x'.repeat(70) } });
+  assert.equal(res.statusCode, 200);
+  assert.equal(getConversation(conversation.id)!.title.length, 70);
+
+  res = await app.inject({ method: 'PATCH', url: '/api/conversations/999999', payload: { title: 'Inconnue' } });
+  assert.equal(res.statusCode, 404);
+});

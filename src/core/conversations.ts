@@ -41,6 +41,13 @@ export function deleteConversation(id: number): void {
   if (!changes) throw new Error(`Conversation n°${id} introuvable`);
 }
 
+/** Change le titre. L'ordre de la liste (updated_at) ne bouge pas : renommer n'est pas une nouvelle activité. */
+export function renameConversation(id: number, title: string): Conversation {
+  const { changes } = db().prepare('UPDATE conversations SET title = ? WHERE id = ?').run(title, id);
+  if (!changes) throw new Error(`Conversation n°${id} introuvable`);
+  return getConversation(id)!;
+}
+
 export function touchConversation(id: number): void {
   db().prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(now(), id);
 }

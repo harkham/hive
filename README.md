@@ -473,6 +473,9 @@ son harnais est lisible et modifiable, son rôle se modifie sur sa page.
   simulation se transmet, et les délégations en chaîne sont limitées à deux niveaux.
 - **La conversation est gardée** au format de l'API (réflexions et résultats d'outils compris) et renvoyée à
   chaque message, avec le cache de prompt : d'un message à l'autre, ce qui a déjà été envoyé coûte peu.
+- **Renommer** : le titre vient du premier message ; « Renommer cette conversation », dans le panneau des
+  conversations, le rend modifiable sur place (Entrée enregistre, Échap annule ; 70 caractères au plus, jamais vide).
+  Renommer ne remonte pas la conversation dans la liste.
 - **À la voix** : le bouton micro dicte ton message (dans Chrome, sur ordinateur comme sur Android). Le texte s'ajoute
   à ce que tu as écrit, et rien ne part sans que tu appuies sur Envoyer. Chrome envoie le son à son service de
   reconnaissance (Google) ; le bouton n'apparaît pas dans les navigateurs qui n'ont pas la dictée (Firefox).
