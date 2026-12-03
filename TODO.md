@@ -91,20 +91,14 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
 - [ ] **`tache_non_faite` avec le vrai modèle** : testé avec un faux Claude seulement (exécution en erreur, raison et
       compte rendu, tâche confiée). Les essais réels de la Veille et d'Offres du 2026-12-03 (exécutions 55 et 56),
       réussis, ne l'ont pas appelé à tort ; reste à voir un agent qui échoue vraiment l'appeler.
-- [ ] **Signaux refusés dans les conteneurs de nipoji** (constaté le 2026-12-03, dans le journal du noyau depuis au
-      moins le 15 novembre) : sur Ubuntu 26.04 (noyau 7.0), l'étiquette AppArmor des conteneurs est empilée
-      (`cri-containerd.apparmor.d//&unconfined`) et le profil du containerd de k3s v1.37.2 refuse alors tout signal
-      entre processus d'un même conteneur (EACCES). Dans le conteneur claude-code, « Arrêter », les délais et l'arrêt de
-      ce que Claude Code laisse tourner n'agissent donc pas : un processus resté en route y reste jusqu'à la recréation
-      du pod. Corrigé dans containerd (PR #14487, v2.4.3 et rétroportages), pas encore dans k3s (prochain cycle,
-      k3s-io/k3s#15079). Choisi : le profil corrigé sur la machine, `deploy/apparmor/cri-containerd.apparmor.d` (voir
-      deploy/README.md, « Signaux refusés dans les conteneurs »), à installer avec sudo. À retirer quand k3s embarquera
-      la correction.
-- [ ] **Le navigateur de Claude Code** (Chromium et Playwright MCP) : essayé dans l'image construite en local, par le
-      lanceur, en utilisateur node (page lourde, capture, clic, format téléphone, lanceur et Internet bloqués, rien ne
-      reste à la fin). Chromium y tourne sans son bac à sable (Playwright le coupe sous Linux pour ce Chromium). Dans le
-      pod, l'essai a buté sur les signaux refusés (ci-dessus) : à refaire une fois corrigé, puis un vrai Claude Code sur
-      un ticket (par exemple sur Hive, avec `npm run apercu` et le CLAUDE.md).
+- [ ] **Profil AppArmor corrigé sur nipoji** (installé le 2026-12-03 : sur Ubuntu 26.04, le profil du containerd de
+      k3s v1.37.2 refusait tout signal entre processus d'un même conteneur, voir deploy/README.md, « Signaux refusés
+      dans les conteneurs »). À retirer de `/etc/apparmor.d` quand k3s embarquera la correction de containerd
+      (#14487, v2.4.3 ; k3s-io/k3s#15079).
+- [ ] **Le navigateur de Claude Code** (Chromium et Playwright MCP) : éprouvé dans le pod le 2026-12-03, par le
+      lanceur (page lourde, clic, format téléphone, capture nommée dans le dossier privé, lanceur et Internet bloqués,
+      rien ne reste à la fin, 877 Mio au plus). Chromium tourne sans son bac à sable (Playwright le coupe sous Linux).
+      Reste un vrai Claude Code sur un ticket (par exemple sur Hive, avec `npm run apercu` et le CLAUDE.md).
 - [ ] **Page Notifications** : vérifiée sur une instance jetable avec des lignes insérées à la main (liste, compteur du
       menu, barre du haut et cloche sur téléphone, marquées vues seulement si la page est visible) ; pas encore avec un vrai envoi en production.
 - [ ] Interface vérifiée seulement sur des captures (Chrome sans interface, 500 px de large minimum) : regarder sur
