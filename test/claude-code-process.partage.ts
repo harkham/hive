@@ -43,6 +43,7 @@ process.stdin.on('data', (d) => (task += d)).on('end', () => {
     const i = process.argv.indexOf('--mcp-config');
     if (i < 0) return;
     const hive = JSON.parse(require('fs').readFileSync(process.argv[i + 1], 'utf8')).mcpServers.hive;
+    if (!hive) return;
     await fetch(hive.url, {
       method: 'POST',
       headers: { ...hive.headers, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
@@ -55,6 +56,12 @@ process.stdin.on('data', (d) => (task += d)).on('end', () => {
     else if (!task.includes('ticket-vide')) {
       require('fs').writeFileSync('fait.txt', task);
       if (task.includes('ticket-fini')) await outil('ticket_termine', { bilan: 'Fait et vérifié (jeton ' + process.env.CLAUDE_CODE_OAUTH_TOKEN + ').' });
+    }
+    // Un serveur de développement laissé en arrière-plan, qui garde la sortie standard ouverte.
+    if (task.includes('laisser-enfant')) {
+      const enfant = require('child_process').spawn('sleep', ['300'], { stdio: 'inherit' });
+      enfant.unref();
+      require('fs').writeFileSync(require('path').join(__dirname, 'enfant.pid'), String(enfant.pid));
     }
     out({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, result: task.includes('secret') ? 'voici ' + process.env.CLAUDE_CODE_OAUTH_TOKEN : 'Fait.' });
   })();

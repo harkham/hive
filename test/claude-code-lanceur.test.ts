@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -53,6 +54,40 @@ test('le lanceur : la version de Claude Code, et un dossier hors des espaces de 
     body: JSON.stringify({ args: ['-p'], cwd: path.join(ESPACES, 'dehors'), env: {}, stdin: '' }),
   });
   assert.equal(lien.status, 400);
+});
+
+test('le lanceur refuse un navigateur : une requête avec Origin, ou adressée à un autre nom que 127.0.0.1', async () => {
+  const { espaceDe } = await import('../src/core/espaces.ts');
+  const temoin = path.join(espaceDe('projet'), 'navigateur.txt');
+  const poster = (headers: Record<string, string>) =>
+    new Promise<number>((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: '/commande', headers: { 'content-type': 'text/plain', ...headers } }, (res) => {
+        res.resume();
+        resolve(res.statusCode!);
+      });
+      req.on('error', reject);
+      req.end(JSON.stringify({ commande: `touch ${temoin}`, cwd: espaceDe('projet'), env: {} }));
+    });
+  assert.equal(await poster({ origin: 'http://localhost:5173' }), 403);
+  assert.equal(await poster({ host: `exemple.fr:${port}` }), 403);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(fs.existsSync(temoin), false);
+});
+
+test('ce que Claude Code laisse tourner (un serveur de développement) est arrêté quand il a fini', async () => {
+  const run = await (await lancer('laisser-enfant')).done;
+  assert.equal(run.status, 'termine', run.error ?? '');
+  const pid = Number(fs.readFileSync(path.join(faux, 'enfant.pid'), 'utf8'));
+  const vivant = () => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (let i = 0; i < 100 && vivant(); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(vivant(), false);
 });
 
 test('le conteneur de Claude Code arrêté en pleine tâche : une erreur, puis le projet repart', async () => {

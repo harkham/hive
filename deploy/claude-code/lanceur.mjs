@@ -2,7 +2,9 @@
 // Hive lui demande de lancer `claude` (POST /lancer) au lieu de le lancer lui-même : Claude Code tourne ainsi loin de
 // la base et du coffre de Hive, qu'il ne voit pas. Ce conteneur ne voit que les clones (ESPACES_DIR).
 //
-// - N'écoute que sur 127.0.0.1 : seuls les conteneurs du pod peuvent l'appeler.
+// - N'écoute que sur 127.0.0.1 : seuls les conteneurs du pod peuvent l'appeler. Et jamais un navigateur : une page
+//   ouverte dans ce conteneur (Claude Code peut se servir d'un Chromium) ne doit pas pouvoir lui envoyer une commande.
+//   Un navigateur met toujours l'en-tête Origin sur un POST ; un nom de domaine qui pointerait ici se voit dans Host.
 // - Ne lance que `claude`, avec son propre PATH, dans un dossier sous ESPACES_DIR (chemin réel vérifié).
 // - Chaque lancement a un dossier privé, dans ce conteneur (hors du volume partagé), effacé à la fin : son HOME neuf et
 //   les fichiers que Hive envoie (la configuration du pont, avec son secret). « {{prive}} » dans les arguments le
@@ -12,6 +14,7 @@
 // - « Arrêter » : POST /arreter/<id> (l'id arrive dans la première enveloppe, {t:'debut',id}). Claude Code et ses
 //   enfants reçoivent SIGTERM, puis SIGKILL 5 s après ; la réponse ne se termine ({t:'fin'}) qu'une fois le process
 //   mort : Hive ne range l'espace de travail qu'ensuite. Une connexion fermée par Hive arrête tout de même façon.
+//   Quand Claude Code finit de lui-même, ce qu'il a laissé tourner (un serveur de développement…) est arrêté aussi.
 // - POST /commande : la commande de vérification d'un projet (choisie par toi dans Hive), lancée par sh, l'entrée
 //   fermée (rien ne peut attendre le clavier), avec un délai au-delà duquel tout est tué ({t:'fin',code:null,delai:true}).
 // - Ne journalise jamais le corps des requêtes : il contient le token de l'abonnement.
@@ -124,6 +127,12 @@ async function lancer(req, res, commande) {
     lancements.delete(id);
     terminer({ t: 'echec', erreur: error.code ?? error.message });
   });
+  // Fini : ce qu'il a laissé tourner dans son groupe s'arrête avec lui. Sur « exit » et non « close » : un enfant resté
+  // en vie garde les tubes ouverts, et « close » n'arriverait jamais.
+  enfant.on('exit', () => {
+    signaler(enfant, 'SIGTERM');
+    setTimeout(() => signaler(enfant, 'SIGKILL'), 5000).unref();
+  });
   enfant.stderr.on('data', (chunk) => envoyer({ t: 'err', d: chunk.toString() }));
   readline.createInterface({ input: enfant.stdout }).on('line', (d) => envoyer({ t: 'out', d }));
   enfant.on('close', (code) => {
@@ -143,8 +152,13 @@ async function lancer(req, res, commande) {
   }
 }
 
+/** Un autre conteneur du pod, pas une page web : ni Origin, et une adresse locale dans Host. */
+const depuisLePod = (req) => req.headers.origin === undefined && /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host ?? '');
+
 const serveur = http.createServer((req, res) => {
-  if (req.method === 'POST' && (req.url === '/lancer' || req.url === '/commande')) {
+  if (!depuisLePod(req)) {
+    res.writeHead(403).end();
+  } else if (req.method === 'POST' && (req.url === '/lancer' || req.url === '/commande')) {
     lancer(req, res, req.url === '/commande').catch((error) => {
       if (!res.headersSent) res.writeHead(500).end(String(error?.message ?? error));
       else res.end();
