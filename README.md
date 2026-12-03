@@ -531,18 +531,15 @@ son harnais est lisible et modifiable, son rôle se modifie sur sa page.
   vocal, Hive suit plutôt la consigne jointe au message), et la personnalité orale s'ajoute à cette consigne, où
   elle a le dernier mot. Elles sont gardées sur le serveur (dans l'état
   de l'agent Hive, `personnalite`) et valent pour tous les appareils.
-- **La voix qui lit** : une voix du serveur, à qui Hive relaie chaque phrase (`src/api-voice.ts`) ; le navigateur joue
-  le son, la phrase suivante se préparant pendant la lecture.
-  - **Google** (les plus naturelles), si une clé est enregistrée dans Réglages → Voix : les voix françaises
-    **Chirp 3 HD** (Aoede par défaut). Dans la console Google Cloud, active l'API Cloud Text-to-Speech (facturation
-    activée ; le premier million de caractères par mois est gratuit, de quoi lire des milliers de réponses d'une
-    phrase), crée une clé d'API limitée à cette API, et colle-la dans Réglages : Hive la vérifie en demandant à Google
-    ses voix françaises, puis la chiffre dans le coffre. Le texte lu part chez Google.
-  - **Piper**, une voix neuronale qui tourne sur ton serveur (`deploy/piper`, voix françaises Siwis et Tom,
-    `PIPER_URL`) : rien ne part ailleurs.
-  - Sans l'une ni l'autre (en local, ou si elles ne répondent pas), la voix française de l'appareil prend le relais
+- **La voix qui lit** : les voix françaises **Chirp 3 HD** de Google (Aoede par défaut), si une clé est enregistrée
+  dans Réglages → Voix. Hive relaie chaque phrase à Google (`src/api-voice.ts`) et le navigateur joue le son, la
+  phrase suivante se préparant pendant la lecture. Dans la console Google Cloud, active l'API Cloud Text-to-Speech
+  (facturation activée ; le premier million de caractères par mois est gratuit, de quoi lire des milliers de réponses
+  d'une phrase), crée une clé d'API limitée à cette API, et colle-la dans Réglages : Hive la vérifie en demandant à
+  Google ses voix françaises, puis la chiffre dans le coffre. Le texte lu part chez Google.
+  - Sans clé (en local, par exemple), ou si Google ne répond pas, la voix française de l'appareil prend le relais
     (synthèse du navigateur). La voix et la vitesse se choisissent dans Réglages, pour chaque appareil
-    (`web/src/voice.tsx`) ; par défaut, la première voix du serveur.
+    (`web/src/voice.tsx`) ; par défaut, la première voix de Google.
 - **Des fichiers joints** : glisse-les sur la page ou choisis-les avec le trombone (images JPEG, PNG, GIF, WebP,
   PDF, fichiers texte : txt, md, csv, json… ; 10 fichiers et 20 Mo au plus par message). Ils sont envoyés une fois à
   l'API Files d'Anthropic, et le message les cite par leur `file_id` (`ctx.attachments` dans le harnais) : la

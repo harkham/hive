@@ -34,13 +34,13 @@ export const DICTATION_ERRORS: Record<string, string> = {
 /** La conversation vocale a besoin d'entendre (reconnaissance) et de parler (synthèse). */
 export const voiceSupported = !!SpeechRecognitionApi && typeof window.speechSynthesis !== 'undefined';
 
-// ---- La voix qui lit : une voix du serveur (Google ou Piper) ou une voix de l'appareil, avec sa vitesse (Réglages),
-// gardée dans ce navigateur.
+// ---- La voix qui lit : une voix de Google (relayée par le serveur) ou une voix de l'appareil, avec sa vitesse
+// (Réglages), gardée dans ce navigateur.
 export interface VoicePrefs {
   /**
-   * « piper:<voix> » pour une voix du serveur (Google ou Piper : le préfixe date de Piper, gardé pour les choix déjà
-   * enregistrés), le voiceURI d'une voix de l'appareil, ou null : la voix par défaut (la première du serveur, s'il
-   * répond ; sinon la voix française de l'appareil).
+   * « piper:<voix> » pour une voix du serveur (le préfixe date de Piper, l'ancienne voix du serveur : gardé pour les
+   * choix déjà enregistrés), le voiceURI d'une voix de l'appareil, ou null : la voix par défaut (la première du
+   * serveur, s'il répond ; sinon la voix française de l'appareil).
    */
   voiceURI: string | null;
   /** 1 : vitesse normale. */
@@ -52,6 +52,8 @@ const DEFAULT_PREFS: VoicePrefs = { voiceURI: null, rate: 1 };
 export function loadVoicePrefs(): VoicePrefs {
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null') as Partial<VoicePrefs> | null;
+    // Une voix de Piper choisie avant son retrait (« piper:fr_FR-siwis-medium ») : retour à la voix par défaut.
+    if (saved?.voiceURI?.startsWith('piper:fr_FR-')) saved.voiceURI = null;
     return { ...DEFAULT_PREFS, ...saved };
   } catch {
     return DEFAULT_PREFS;
@@ -81,17 +83,15 @@ export function useFrenchVoices(): SpeechSynthesisVoice[] {
   return voices;
 }
 
-/** Une voix du serveur : de Google (Chirp 3 HD, avec une clé enregistrée) ou de Piper. */
+/** Une voix du serveur : une voix de Google (Chirp 3 HD), avec une clé enregistrée. */
 export interface ServerVoice {
   id: string;
   nom: string;
-  source: 'google' | 'piper';
 }
-const whereOf = (voice: ServerVoice) => (voice.source === 'google' ? 'Google' : 'sur ton serveur');
 let serverList: Promise<ServerVoice[]> | undefined;
 /**
- * Les voix du serveur, Google d'abord (demandées une fois, ou de nouveau après un changement de la clé Google) ; aucune
- * si le serveur n'en a pas ou ne répond pas.
+ * Les voix du serveur (demandées une fois, ou de nouveau après un changement de la clé Google) ; aucune sans clé, ou
+ * si le serveur ou Google ne répond pas.
  */
 export function serverVoices(refresh = false): Promise<ServerVoice[]> {
   if (refresh) serverList = undefined;
@@ -524,11 +524,11 @@ export function useVoicePrefs(): [VoicePrefs, (patch: Partial<VoicePrefs>) => vo
 export function voiceSummary(prefs: VoicePrefs, voices: SpeechSynthesisVoice[], server: ServerVoice[] = []): string {
   const serverVoice = server.find((v) => `piper:${v.id}` === prefs.voiceURI) ?? (prefs.voiceURI === null ? server[0] : undefined);
   const voice = voices.find((v) => v.voiceURI === prefs.voiceURI);
-  const name = serverVoice ? `${serverVoice.nom} (${whereOf(serverVoice)})` : voice ? `${voice.name}${voice.localService ? '' : ' (en ligne)'}` : 'Voix française de l’appareil';
+  const name = serverVoice ? `${serverVoice.nom} (Google)` : voice ? `${voice.name}${voice.localService ? '' : ' (en ligne)'}` : 'Voix française de l’appareil';
   return `${name}, vitesse ${rateLabel(prefs.rate)}`;
 }
 
-/** La voix (celles de Google, de Piper, puis de l'appareil) et la vitesse de lecture, avec un essai. */
+/** La voix (celles de Google, puis de l'appareil) et la vitesse de lecture, avec un essai. */
 export function VoiceFields({
   prefs,
   voices,
@@ -540,10 +540,6 @@ export function VoiceFields({
   server?: ServerVoice[];
   onChange: (patch: Partial<VoicePrefs>) => void;
 }) {
-  const groups = [
-    { label: 'Voix de Google (Chirp 3 HD)', list: server.filter((v) => v.source === 'google') },
-    { label: 'Voix de Hive, sur ton serveur (Piper)', list: server.filter((v) => v.source === 'piper') },
-  ];
   const tryIt = () => void say('Bonjour, je suis Hive. Voici ma voix, à cette vitesse.', prefs);
   return (
     <>
@@ -551,18 +547,15 @@ export function VoiceFields({
         <label className="field">
           <span>Voix</span>
           <select value={prefs.voiceURI ?? ''} onChange={(e) => onChange({ voiceURI: e.target.value || null })}>
-            <option value="">{server[0] ? `Par défaut (${server[0].nom}, ${whereOf(server[0])})` : 'Voix française de l’appareil'}</option>
-            {groups.map(
-              ({ label, list }) =>
-                list.length > 0 && (
-                  <optgroup key={label} label={label}>
-                    {list.map((v) => (
-                      <option key={v.id} value={`piper:${v.id}`}>
-                        {v.nom}
-                      </option>
-                    ))}
-                  </optgroup>
-                ),
+            <option value="">{server[0] ? `Par défaut (${server[0].nom}, Google)` : 'Voix française de l’appareil'}</option>
+            {server.length > 0 && (
+              <optgroup label="Voix de Google (Chirp 3 HD)">
+                {server.map((v) => (
+                  <option key={v.id} value={`piper:${v.id}`}>
+                    {v.nom}
+                  </option>
+                ))}
+              </optgroup>
             )}
             {voices.length > 0 && (
               <optgroup label="Voix de cet appareil">
@@ -583,9 +576,9 @@ export function VoiceFields({
         <button onClick={tryIt}>Écouter</button>
       </div>
       <p className="muted small">
-        Pour cet appareil. Les voix de Google sont les plus naturelles : le texte lu part chez Google. Celles de ton serveur (Piper)
-        restent chez toi ; celles de l’appareil passent souvent par Google (« en ligne »). Sur Android, d’autres voix de l’appareil
-        s’installent dans les réglages du téléphone, à « Synthèse vocale ».
+        Pour cet appareil. Les voix de Google sont les plus naturelles : le texte lu part chez Google. Celles de l’appareil passent
+        souvent par Google aussi (« en ligne »). Sur Android, d’autres voix de l’appareil s’installent dans les réglages du
+        téléphone, à « Synthèse vocale ».
       </p>
     </>
   );

@@ -4,9 +4,7 @@
 serveur, la pousse dans son registre local (`localhost:5000`), puis applique deux couches Kustomize :
 
 - **`deploy/base/`**, dans ce dépôt : Hive lui-même (Service, volume `hive-data`, Deployment, règles réseau de base,
-  Ingress avec un domaine d'exemple) et **Piper**, la voix neuronale de la conversation vocale (`piper.yaml` ; image
-  `deploy/piper/`, construite une seule fois, environ 730 Mo, puis réutilisée tant que son Dockerfile ne change pas ;
-  il n'accepte que Hive et n'a aucune sortie réseau). Rien de propre à une installation.
+  Ingress avec un domaine d'exemple). Rien de propre à une installation.
 - **Ta configuration**, sur le serveur et hors de ce dépôt public : ton domaine, ton espace de noms, une éventuelle
   authentification devant Hive, et les accès en plus (un service du cluster pour un serveur MCP…). Au déploiement, elle est copiée dans
   `deploy/local`, à côté de la base, qu'elle reprend par `../base`. `deploy/exemple/` montre à quoi elle ressemble.
@@ -59,7 +57,7 @@ pod hive
 - **Ce que le conteneur ne voit pas** : la base, le coffre et sa clé (pas de `hive-env`), les processus de Hive.
   Le token de l'abonnement arrive avec chaque lancement, et le secret du pont avec chaque exécution.
 - **Ce qu'il partage** : le réseau du pod. La NetworkPolicy vaut pour lui aussi (HTTPS, SMTP, SSH vers Internet,
-  Piper, et ce que ta configuration ajoute, comme le budget). Depuis le pod, Hive ne répond qu'au pont
+  et ce que ta configuration ajoute, comme le budget). Depuis le pod, Hive ne répond qu'au pont
   (`/mcp/execution`) : le reste de son API refuse les connexions venues de 127.0.0.1. De l'extérieur, le pont
   n'existe pas (404). Un dépôt piégé pourrait encore envoyer ailleurs le token de l'abonnement (Claude Code en a
   besoin) : ne connecte que des dépôts dont tu connais le code.
@@ -138,8 +136,7 @@ seulement un clone de ce dépôt et un accès SSH au serveur.
 
 - **Ton domaine** pointé vers le serveur, et les ports 80 et 443 ouverts depuis Internet : Let's Encrypt vérifie le
   domaine sur le port 80.
-- **De la mémoire** : les limites des conteneurs font près de 5 Gio en tout (Claude Code 3 Gio, Hive 1 Gio, Piper
-  768 Mio).
+- **De la mémoire** : les limites des conteneurs font 4 Gio en tout (Claude Code 3 Gio, Hive 1 Gio).
 - **Sur Ubuntu 26.04**, le profil AppArmor corrigé : voir « Signaux refusés dans les conteneurs », plus bas.
 
 ## Une seule fois

@@ -72,8 +72,6 @@ spec:
             - { name: HOME, value: /data/home }
             - { name: HIVE_URL, value: https://hive.exemple.fr }
             - { name: FUSEAU, value: Europe/Paris }
-            # La voix neuronale de la conversation vocale (piper.yaml).
-            - { name: PIPER_URL, value: "http://piper:5000" }
             # Le lanceur de Claude Code, dans le conteneur d'à côté (même pod, donc 127.0.0.1).
             - { name: CLAUDE_CODE_LANCEUR, value: "http://127.0.0.1:8090" }
           envFrom:
@@ -137,8 +135,8 @@ spec:
             claimName: hive-espaces
 ---
 # Entrée : seul Traefik (celui de k3s, dans kube-system). Sortie : DNS, HTTPS vers Internet (API Claude, registre MCP,
-# npm, GitHub, Google), SMTP vers Internet (465 et 587 : l'envoi de mails, paquet Mail), SSH vers Internet (22 : le
-# paquet Serveurs) et Piper (la voix). D'autres accès (un service du cluster pour un serveur MCP, un serveur SSH du
+# npm, GitHub, Google), SMTP vers Internet (465 et 587 : l'envoi de mails, paquet Mail) et SSH vers Internet (22 : le
+# paquet Serveurs). D'autres accès (un service du cluster pour un serveur MCP, un serveur SSH du
 # réseau local ou sur un autre port…) s'ajoutent dans ta configuration. Elle vaut pour tout le pod, conteneur de
 # Claude Code compris.
 apiVersion: networking.k8s.io/v1
@@ -181,12 +179,6 @@ spec:
         - { port: 465, protocol: TCP }
         - { port: 587, protocol: TCP }
         - { port: 22, protocol: TCP }
-    - to:
-        - podSelector:
-            matchLabels:
-              app: piper
-      ports:
-        - { port: 5000, protocol: TCP }
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
