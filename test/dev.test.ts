@@ -15,7 +15,7 @@ const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const { registerDevApi } = await import('../src/api-dev.ts');
 const { definirAdressePont, ouvrirPont } = await import('../src/core/pont-mcp.ts');
-const { createServeur, executer, getServeur, listServeurs, testerServeur, updateServeur } = await import('../src/core/serveurs.ts');
+const { createServeur, executer, fichierSudoers, getServeur, listServeurs, testerServeur, updateServeur } = await import('../src/core/serveurs.ts');
 const { serveurCommande, serveursListe } = await import('../src/tools/serveurs.ts');
 const { db } = await import('../src/core/db.ts');
 import type { AgentContext, ToolContext } from '../src/core/types.ts';
@@ -209,6 +209,8 @@ test('l’accès : limité par défaut ; complet, le test vérifie sudo sans mot
   const sansSudo = await testerServeur(serveur.id);
   assert.equal(sansSudo.ok, false);
   assert.match(sansSudo.message, /\/etc\/sudoers\.d\/hive/);
+  // Un nom que sudo ignorerait (un point, un tilde final) est remplacé.
+  assert.equal(fichierSudoers('jean.dupont~'), '/etc/sudoers.d/jean_dupont_');
   // Une modification qui ne dit rien de l'accès le garde.
   updateServeur(serveur.id, reglages);
   assert.equal(getServeur(serveur.id)!.acces, 'complet');

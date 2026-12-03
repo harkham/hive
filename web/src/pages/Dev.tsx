@@ -448,9 +448,10 @@ const VIDE: DevServeurInput = { name: '', host: '', port: 22, username: '', mode
 /**
  * Sur le serveur, une fois : sudo sans mot de passe pour l'utilisateur, vérifié par visudo avant d'être installé (un
  * fichier temporaire à nom aléatoire, que personne d'autre ne peut remplacer entre la vérification et l'installation).
+ * Le fichier installé n'a ni « . » ni « ~ » dans son nom : sudo l'ignorerait (comme fichierSudoers côté serveur).
  */
 const commandeSudoers = (user: string) =>
-  `f=$(mktemp) && echo '${user} ALL=(ALL) NOPASSWD: ALL' > "$f" && sudo visudo -cf "$f" && sudo install -m 440 -o root -g root "$f" /etc/sudoers.d/${user} && rm "$f"`;
+  `f=$(mktemp) && echo '${user} ALL=(ALL) NOPASSWD: ALL' > "$f" && sudo visudo -cf "$f" && sudo install -m 440 -o root -g root "$f" /etc/sudoers.d/${user.replace(/[.~]/g, '_')} && rm "$f"`;
 
 function Serveurs({ view, onView }: { view: DevView; onView: SetView }) {
   const [adding, setAdding] = useState(false);
@@ -646,7 +647,7 @@ function ServeurRow({ serveur, onView, defaultOpen }: { serveur: DevServeur; onV
               {serveur.acces === 'complet' && (
                 <div>
                   <p>
-                    Accès complet : sur le serveur, une fois, donne à <code>{serveur.username}</code> sudo sans mot de passe (le fichier est vérifié par{' '}
+                    Accès complet : sur le serveur, une fois, depuis ton compte (celui qui a sudo), donne à <code>{serveur.username}</code> sudo sans mot de passe (le fichier est vérifié par{' '}
                     <code>visudo</code> avant d’être installé). « Tester la connexion » vérifie ensuite que sudo marche.
                   </p>
                   <LigneACopier texte={commandeSudoers(serveur.username)} />

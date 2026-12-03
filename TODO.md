@@ -35,6 +35,9 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
         conteneur (HOME neuf, token du coffre, `claude-opus-5-5` de parcoursia) : advisor activé, Fable consulté, ni
         consentement ni crédits demandés (l'usage en plus du forfait est désactivé sur le compte). Pas encore lancé par
         Hive sur un vrai ticket.
+      - **L'accès complet d'un serveur** (sudo sans mot de passe) : testé face au faux serveur SSH (test de connexion,
+        ce que voit l'agent, la route), et la commande sudoers contrôlée par `visudo -cf` en local, sans l'installer.
+        Pas encore sur nipogi (encore en accès limité, sans fichier sudoers), ni vu dans un navigateur.
 
 - [ ] **Aucun vrai appel à Claude pour l'instant** (pas de clé API sur le Mac au moment de l'écriture). Saisir la clé
       dans Réglages (le refus d'une fausse clé par l'API est vérifié), lancer `npm run agent -- carnet "Que sais-tu de moi ?"` et vérifier que l'API accepte les paramètres du harnais

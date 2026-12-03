@@ -26,6 +26,9 @@ export interface Serveur {
 
 export type Acces = 'limite' | 'complet';
 
+/** Le fichier qui donne sudo à l'utilisateur : sudo ignore ceux dont le nom contient un « . » ou finit par « ~ ». */
+export const fichierSudoers = (username: string) => `/etc/sudoers.d/${username.replace(/[.~]/g, '_')}`;
+
 export interface ServeurInput {
   name: string;
   host: string;
@@ -193,7 +196,7 @@ export async function testerServeur(id: number): Promise<{ ok: boolean; message:
       const raison = sudo.stderr.trim().split('\n')[0] || `code de sortie ${sudo.code}`;
       return {
         ok: false,
-        message: `${qui}\nAccès complet choisi, mais sudo -n échoue (${raison}) : sur le serveur, crée /etc/sudoers.d/${serveur.username} (la commande est sur la carte du serveur).`,
+        message: `${qui}\nAccès complet choisi, mais sudo -n échoue (${raison}) : sur le serveur, crée ${fichierSudoers(serveur.username)} (la commande est sur la carte du serveur).`,
       };
     }
     return { ok: true, message: sudo.code === 0 ? `${qui}\nAttention : ${serveur.username} a sudo sans mot de passe : l’accès n’est pas limité.` : qui };
