@@ -91,6 +91,10 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
 - [ ] **`tache_non_faite` avec le vrai modèle** : testé avec un faux Claude seulement (exécution en erreur, raison et
       compte rendu, tâche confiée). Les essais réels de la Veille et d'Offres du 2026-12-03 (exécutions 55 et 56),
       réussis, ne l'ont pas appelé à tort ; reste à voir un agent qui échoue vraiment l'appeler.
+- [ ] **Le navigateur de Claude Code** (Chromium et Playwright MCP) : essayé dans l'image construite en local, par le
+      lanceur, en utilisateur node (page lourde, capture, clic, format téléphone, lanceur et Internet bloqués, rien ne
+      reste à la fin). Pas encore dans le pod (le bac à sable de Chromium y marchera-t-il ?) ni avec un vrai Claude Code
+      sur un ticket.
 - [ ] **Page Notifications** : vérifiée sur une instance jetable avec des lignes insérées à la main (liste, compteur du
       menu, barre du haut et cloche sur téléphone, marquées vues seulement si la page est visible) ; pas encore avec un vrai envoi en production.
 - [ ] Interface vérifiée seulement sur des captures (Chrome sans interface, 500 px de large minimum) : regarder sur
