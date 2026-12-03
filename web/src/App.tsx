@@ -1,12 +1,13 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { api, type AuthState } from './api';
-import { ErrorBox, Icon, Logo, useData, useRoute, useTheme } from './lib';
+import { ErrorBox, Icon, Logo, useData, useRoute } from './lib';
 import { AgentPage } from './pages/Agent';
 import { AgentsPage } from './pages/Agents';
 import { NewAgentPage } from './pages/NewAgent';
 import { ApprovalsPage } from './pages/Approvals';
 import { LoginPage } from './pages/Login';
 import { ChatPage } from './pages/Chat';
+import { CostsPage } from './pages/Costs';
 import { DevPage } from './pages/Dev';
 import { DevProjetPage } from './pages/DevProjet';
 import { HistoryPage } from './pages/History';
@@ -51,7 +52,6 @@ export function App() {
 
 function Shell() {
   const route = useRoute();
-  const [theme, toggleTheme] = useTheme();
   const { data: overview, reload } = useData(api.overview, [route.join('/')], 5000);
   const [section, param, sub] = route;
 
@@ -99,6 +99,7 @@ function Shell() {
   else if (section === 'dev' && param) page = <DevProjetPage id={param} />;
   else if (section === 'dev') page = <DevPage />;
   else if (section === 'historique') page = <HistoryPage />;
+  else if (section === 'couts') page = <CostsPage />;
   else if (section === 'reglages') page = <SettingsPage onChange={reload} />;
   else page = <AgentsPage overview={overview} />;
 
@@ -140,14 +141,14 @@ function Shell() {
               </div>
               <div>
                 <dt>Ce mois-ci</dt>
-                <dd>{overview.costMonth.toFixed(2)} $ estimés</dd>
+                <dd>
+                  <a href="#/couts" title="Les dépenses de chaque agent">
+                    {overview.costMonth.toFixed(2)} $ estimés
+                  </a>
+                </dd>
               </div>
             </dl>
           )}
-          <button className="ghost theme-toggle" onClick={toggleTheme}>
-            <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
-            {theme === 'dark' ? 'Thème clair' : 'Thème sombre'}
-          </button>
         </div>
       </aside>
       <main className="main">{page}</main>
@@ -203,13 +204,11 @@ function Shell() {
                 <span className="muted small">
                   Aujourd’hui {overview.runsToday} exécution{overview.runsToday > 1 ? 's' : ''}
                   {overview.errorsToday ? <span className="bad-text">, {overview.errorsToday} en erreur</span> : null}, ce mois-ci{' '}
-                  {overview.costMonth.toFixed(2)} $
+                  <a href="#/couts" onClick={() => setMoreOpen(false)}>
+                    {overview.costMonth.toFixed(2)} $
+                  </a>
                 </span>
               )}
-              <button className="ghost" onClick={toggleTheme}>
-                <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
-                {theme === 'dark' ? 'Thème clair' : 'Thème sombre'}
-              </button>
             </div>
           </div>
         </>

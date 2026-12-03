@@ -134,8 +134,8 @@ flowchart RL
 - **Un plafond de dépenses** (onglet Réglages de l'agent, en dollars par mois) : au-delà, l'agent ne travaille plus
   jusqu'au 1er du mois suivant. C'est vérifié avant chaque requête à Claude (une exécution en cours s'arrête aussi, au
   plus une requête de dépassement) et à chaque échéance (aucune exécution n'est alors créée), avec une notification par
-  agent et par mois (`src/core/budget.ts`). Réglages → « Dépenses Claude » montre ce que chaque agent a coûté depuis le
-  1er, face à son plafond.
+  agent et par mois (`src/core/budget.ts`). Le montant du mois, en bas du menu, mène à « Dépenses Claude » : ce que
+  chaque agent a coûté depuis le 1er, face à son plafond.
 - **Les scénarios** (menu Scénarios) : un programme complet que tu composes. Un but (la consigne principale), des
   étapes, et ce qui suit chacune (`src/core/scenario-graph.ts`, `src/core/scenarios.ts`) :
   - **une étape** est un agent avec sa consigne (vide : sa tâche habituelle), ou une **question pour toi**

@@ -298,8 +298,13 @@ code,
   color: var(--ink);
   font-weight: 560;
 }
-.theme-toggle {
-  justify-content: flex-start;
+.ledger dd a {
+  color: inherit;
+  text-decoration: underline dotted var(--faint);
+  text-underline-offset: 3px;
+}
+.ledger dd a:hover {
+  text-decoration-color: currentColor;
 }
 .main {
   justify-self: center;

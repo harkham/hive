@@ -1,8 +1,8 @@
 // Réglages : la clé de l'API Claude (rangée dans le coffre, jamais réaffichée), l'app et les notifications sur ce téléphone,
 // et la voix de la conversation vocale. Une ligne par réglage, qu'on déplie pour le changer.
 import { useEffect, useState } from 'react';
-import { api, backupApi, costsApi, pushApi, settingsApi, type PushTopic } from '../api';
-import { ago, dateTime, ErrorBox, PALETTES, SettingRow, useData, usd, usePalette, type Palette, type RowState } from '../lib';
+import { api, backupApi, pushApi, settingsApi, type PushTopic } from '../api';
+import { ago, dateTime, ErrorBox, Icon, PALETTES, SettingRow, useData, usePalette, useTheme, type Palette, type RowState } from '../lib';
 import { currentSubscription, deviceIdOf, deviceLabel, pushSupported, subscribe, useInstall } from '../push';
 import { useFrenchVoices, usePiperVoices, useVoicePrefs, VoiceFields, voiceSummary } from '../voice';
 
@@ -84,10 +84,10 @@ export function SettingsPage({ onChange }: { onChange: () => void }) {
               )}
             </div>
           </SettingRow>
-          <CostsRow />
           <BackupRow />
           <PhoneRows />
           <VoiceRow />
+          <ThemeRow />
           <PaletteRow />
           <ConnexionRow />
         </div>
@@ -160,48 +160,6 @@ function ConnexionRow() {
           Se déconnecter
         </button>
       </div>
-    </SettingRow>
-  );
-}
-
-/** Ce que chaque agent a coûté depuis le 1er du mois, face à son plafond (réglé dans les réglages de l'agent). */
-function CostsRow() {
-  const { data } = useData(costsApi.month, []);
-  if (!data) return null;
-  const over = data.agents.filter((a) => a.budget !== null && a.spent >= a.budget);
-  const near = data.agents.filter((a) => a.budget !== null && a.spent >= a.budget * 0.8 && a.spent < a.budget);
-  const month = new Date(data.since).toLocaleDateString('fr-FR', { month: 'long' });
-  const top = data.agents[0];
-  const [state, info]: [RowState, string] = over.length
-    ? ['bad', `Plafond atteint : ${over.map((a) => a.name).join(', ')}`]
-    : [near.length ? 'honey' : 'neutre', `${usd(data.total)} depuis le 1er ${month}${top && top.spent > 0 ? `, surtout ${top.name} (${usd(top.spent)})` : ''}`];
-  return (
-    <SettingRow id="reglage-couts" state={state} name="Dépenses Claude" info={info}>
-      {data.agents.length === 0 ? (
-        <p className="muted small">Aucune dépense ce mois-ci.</p>
-      ) : (
-        <ul className="cost-list">
-          {data.agents.map((a) => {
-            const ratio = a.budget ? Math.min(1, a.spent / a.budget) : null;
-            return (
-              <li key={a.id}>
-                <a href={`#/agents/${a.id}/reglages`}>{a.name}</a>
-                <span className="cost-bar" aria-hidden>
-                  {ratio !== null && <span className={ratio >= 1 ? 'bad' : ratio >= 0.8 ? 'honey' : ''} style={{ width: `${Math.max(ratio * 100, 2)}%` }} />}
-                </span>
-                <span className="cost-value">
-                  {usd(a.spent)}
-                  <span className="muted">{a.budget !== null ? ` sur ${usd(a.budget)}` : ', sans plafond'}</span>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <p className="muted small">
-        Estimé d’après les tokens et les recherches web de chaque exécution, aux tarifs de l’API Claude. Le plafond d’un agent se règle dans son
-        onglet Réglages : au-delà, il ne travaille plus jusqu’au 1er du mois, et tu es prévenu.
-      </p>
     </SettingRow>
   );
 }
@@ -292,6 +250,26 @@ function VoiceRow() {
   );
 }
 
+/** Le thème clair ou sombre, pour cet appareil (celui du système tant qu'aucun n'est choisi) : appliqué tout de suite. */
+function ThemeRow() {
+  const [theme, toggle] = useTheme();
+  return (
+    <SettingRow id="reglage-theme" state="neutre" name="Thème" info={`${theme === 'dark' ? 'Sombre' : 'Clair'}, sur cet appareil`}>
+      <fieldset className="palette-choix">
+        <legend className="sr-only">Thème de l’interface</legend>
+        {(['light', 'dark'] as const).map((id) => (
+          <label key={id} className={`palette-option${theme === id ? ' choisie' : ''}`}>
+            {/* Deux choix : choisir celui qui ne l'est pas, c'est basculer. */}
+            <input type="radio" name="theme" checked={theme === id} onChange={toggle} />
+            <Icon name={id === 'dark' ? 'moon' : 'sun'} />
+            <strong>{id === 'dark' ? 'Sombre' : 'Clair'}</strong>
+          </label>
+        ))}
+      </fieldset>
+    </SettingRow>
+  );
+}
+
 /** La palette de l'interface, pour cet appareil : appliquée tout de suite. */
 function PaletteRow() {
   const [palette, choose] = usePalette();
@@ -316,7 +294,7 @@ function PaletteRow() {
           </label>
         ))}
       </fieldset>
-      <p className="muted small">Le thème clair ou sombre se choisit en bas du menu. L’icône de l’app installée reste au miel.</p>
+      <p className="muted small">L’icône de l’app installée reste au miel.</p>
     </SettingRow>
   );
 }

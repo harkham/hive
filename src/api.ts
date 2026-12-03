@@ -195,7 +195,7 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
   // « Vérifier maintenant » : la même vérification qu'à une échéance (elle lance l'agent s'il y a du nouveau).
   app.post('/api/agents/:id/watch/check', async (req) => checkWatch(AgentParam.parse(req.params).id));
 
-  // Ce que chaque agent a coûté depuis le 1er du mois, face à son plafond (Réglages).
+  // Ce que chaque agent a coûté depuis le 1er du mois, face à son plafond (page Dépenses Claude).
   app.get('/api/couts', async () => {
     const costs = monthCosts();
     const agents = listAgents()
