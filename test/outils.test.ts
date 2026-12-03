@@ -198,6 +198,46 @@ test('Google Drive : recherche et lecture d’un Google Doc (API Google simulée
   }
 });
 
+test('Google Drive : un fichier Word, Excel ou PowerPoint n’est pas lu comme du texte ; XML et JSON le sont', async () => {
+  setSecret('google.client_id', 'id-client');
+  setSecret('google.client_secret', 'secret-client');
+  setSecret('google.refresh_token', 'refresh');
+  const types: Record<string, string> = {
+    word: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    excel: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    powerpoint: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    xml: 'application/xml',
+    json: 'application/json',
+    flux: 'application/atom+xml',
+  };
+  const downloads: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL) => {
+    const url = String(input);
+    const json = (data: unknown) => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
+    if (url.startsWith('https://oauth2.googleapis.com/token')) return json({ access_token: 'acces', expires_in: 3600 });
+    const id = /\/files\/([a-z]+)\?/.exec(url)?.[1];
+    if (id && url.includes('alt=media')) {
+      downloads.push(id);
+      return new Response(id === 'word' || id === 'excel' || id === 'powerpoint' ? 'PK\u0003\u0004 archive zip' : `contenu ${id}`);
+    }
+    if (id && types[id]) return json({ id, name: id, mimeType: types[id], size: '100' });
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  try {
+    const ctx = {} as ToolContext;
+    for (const id of ['word', 'excel', 'powerpoint']) {
+      const lu = (await driveLire.run({ id }, ctx)) as { contenu: string | null; remarque?: string };
+      assert.equal(lu.contenu, null, id);
+      assert.match(lu.remarque ?? '', /non lisible/);
+    }
+    for (const id of ['xml', 'json', 'flux']) assert.equal(((await driveLire.run({ id }, ctx)) as { contenu: string }).contenu, `contenu ${id}`);
+    assert.deepEqual(downloads, ['xml', 'json', 'flux']);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test('Google Drive : un PDF arrive à Claude en document, et le journal n’en garde que la taille', async () => {
   setSecret('google.client_id', 'id-client');
   setSecret('google.client_secret', 'secret-client');

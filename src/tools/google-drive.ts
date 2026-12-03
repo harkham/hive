@@ -338,7 +338,9 @@ const EXPORTS: Record<string, string> = {
   'application/vnd.google-apps.spreadsheet': 'text/csv',
   'application/vnd.google-apps.presentation': 'text/plain',
 };
-const isText = (mime: string) => mime.startsWith('text/') || /json|xml|csv|markdown|yaml|javascript/.test(mime);
+// Le type entier, pas un mot dedans : celui d'un fichier Word (application/vnd.openxmlformats-…) contient « xml », et
+// son contenu brut (une archive zip) arrivait à l'agent comme du texte illisible.
+const isText = (mime: string) => mime.startsWith('text/') || /^application\/(x-)?(json|xml|csv|markdown|yaml|javascript)$|\+(json|xml)$/.test(mime);
 
 export const driveLire = defineTool({
   name: 'drive_lire',
