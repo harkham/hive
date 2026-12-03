@@ -600,26 +600,55 @@ code,
   display: grid;
   gap: 14px;
 }
+/* Le bas du menu : la journée et le mois, deux cases dans un cadre. Le chiffre en grand, ce qu'il compte en petit, les
+   erreurs du jour dans une pastille rouge. */
 .ledger {
   display: grid;
-  gap: 10px;
-  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
+  overflow: hidden;
+}
+.ledger a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 8px;
+  padding: 10px 12px;
+  color: var(--muted);
   font-size: 12.5px;
+  text-decoration: none;
 }
-.ledger dt {
+.ledger a + a {
+  border-top: 1px solid var(--line);
+}
+.ledger a:hover {
+  background: var(--surface);
+}
+.ledger-label {
+  flex-basis: 100%;
   color: var(--faint);
-}
-.ledger dd {
-  color: var(--ink);
+  font-size: 11.5px;
   font-weight: 560;
 }
-.ledger dd a {
-  color: inherit;
-  text-decoration: underline dotted var(--faint);
-  text-underline-offset: 3px;
+.ledger-value strong {
+  margin-right: 2px;
+  color: var(--ink);
+  font-size: 17px;
+  font-stretch: 110%;
+  font-weight: 660;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
 }
-.ledger dd a:hover {
-  text-decoration-color: currentColor;
+.ledger-alert {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
+  color: var(--bad);
+  font-size: 11.5px;
+  font-weight: 650;
+  white-space: nowrap;
 }
 .main {
   justify-self: center;

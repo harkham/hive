@@ -133,26 +133,28 @@ function Shell() {
           ))}
         </nav>
         <div className="sidebar-foot">
+          {/* La journée et le mois en deux cases : toute la case mène à l'Historique ou aux Dépenses. */}
           {overview && (
-            <dl className="ledger">
-              <div>
-                <dt>Aujourd’hui</dt>
-                <dd>
-                  <a href="#/historique" title="Les exécutions, dans l’Historique">
-                    {overview.runsToday} exécution{overview.runsToday > 1 ? 's' : ''}
-                    {overview.errorsToday ? <span className="bad-text">, {overview.errorsToday} en erreur</span> : null}
-                  </a>
-                </dd>
-              </div>
-              <div>
-                <dt>Ce mois-ci</dt>
-                <dd>
-                  <a href="#/couts" title="Les dépenses de chaque agent">
-                    {overview.costMonth.toFixed(2)} $ estimés
-                  </a>
-                </dd>
-              </div>
-            </dl>
+            <div className="ledger">
+              <a href="#/historique" title="Les exécutions, dans l’Historique">
+                <span className="ledger-label">Aujourd’hui</span>
+                <span className="ledger-value">
+                  <strong>{overview.runsToday}</strong> exécution{overview.runsToday > 1 ? 's' : ''}
+                </span>
+                {overview.errorsToday ? (
+                  <span className="ledger-alert">
+                    <span className="sr-only">, </span>
+                    {overview.errorsToday} en erreur
+                  </span>
+                ) : null}
+              </a>
+              <a href="#/couts" title="Les dépenses de chaque agent">
+                <span className="ledger-label">Ce mois-ci</span>
+                <span className="ledger-value">
+                  <strong>{overview.costMonth.toFixed(2)} $</strong> estimés
+                </span>
+              </a>
+            </div>
           )}
         </div>
       </aside>
