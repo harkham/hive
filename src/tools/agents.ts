@@ -32,7 +32,8 @@ export function agentTools(): AnyTool[] {
           if (!ctx.delegate) throw new Error('Impossible de confier une tâche à un autre agent ici.');
           const run = await ctx.delegate(agent.id, tache);
           if (run.status === 'termine') return run.result || '(terminé, sans réponse écrite)';
-          throw new Error(`${agent.def.name} n'a pas terminé (${run.status}) : ${run.error ?? 'sans détail'}`);
+          // Une tâche déclarée non faite garde le compte rendu de l'agent : il dit ce qui manquait.
+          throw new Error(`${agent.def.name} n'a pas terminé (${run.status}) : ${run.error ?? 'sans détail'}${run.result ? `\n\nSon compte rendu :\n${run.result}` : ''}`);
         },
       }),
     );

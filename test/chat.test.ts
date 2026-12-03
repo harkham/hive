@@ -102,6 +102,10 @@ test('le chat garde la conversation et confie une tâche à un autre agent', asy
   assert.equal(run.status, 'termine', run.error ?? '');
   assert.equal(run.result, 'Tu habites à Nantes, d’après Carnet.');
   assert.equal(run.conversation_id, conversation.id);
+  // Dans le chat, un échec se dit dans la réponse : pas d'outil tache_non_faite. La tâche confiée, elle, l'a.
+  const noms = (i: number) => (fake.requests[i]!.tools ?? []).map((t) => (t as { name: string }).name);
+  assert.ok(!noms(0).includes('tache_non_faite'));
+  assert.ok(noms(1).includes('tache_non_faite'));
 
   // La tâche confiée : une exécution de carnet, lancée par un autre agent, rattachée au message du chat.
   const [child] = childRuns(runId);
@@ -125,6 +129,23 @@ test('le chat garde la conversation et confie une tâche à un autre agent', asy
   assert.ok(next.requests[0]!.betas?.includes('thinking-binding-controls-2026-08-01'));
   assert.equal(conversationRuns(conversation.id).length, 2);
   assert.equal(conversationFor(conversation.id).history.length, 6);
+});
+
+test('une tâche confiée et déclarée non faite : l’agent qui l’a confiée reçoit l’erreur avec le compte rendu', async () => {
+  const conversation = createConversation('hive', 'Où est-ce que j’habite ?');
+  const fake = fakeClaude([
+    reply('tool_use', [{ type: 'tool_use', id: 'tu_1', name: 'agent_carnet', input: { tache: 'Où habite l’utilisateur ?' } }]),
+    reply('tool_use', [{ type: 'tool_use', id: 'tu_2', name: 'tache_non_faite', input: { raison: 'Aucune note sur son adresse.' } }]), // l'agent carnet
+    reply('end_turn', [{ type: 'text', text: 'Je n’ai trouvé aucune note qui parle de son adresse.' }]),
+    reply('end_turn', [{ type: 'text', text: 'Carnet ne sait pas où tu habites.' }]),
+  ]);
+  const { runId, done } = startRun('hive', { trigger: 'chat', task: 'Où est-ce que j’habite ?', conversationId: conversation.id, claudeCall: fake.call });
+  assert.equal((await done).status, 'termine');
+  const [child] = childRuns(runId);
+  assert.deepEqual([child?.status, child?.error], ['erreur', 'Tâche non faite : Aucune note sur son adresse.']);
+  const toolResult = fake.requests[3]!.messages[2]!.content as Array<{ content: string; is_error?: boolean }>;
+  assert.equal(toolResult[0]!.is_error, true);
+  assert.match(toolResult[0]!.content, /Aucune note sur son adresse\.[\s\S]*Son compte rendu :\nJe n’ai trouvé aucune note/);
 });
 
 test('en simulation, la tâche confiée est aussi en simulation ; une réponse en erreur ne touche pas à l’historique', async () => {

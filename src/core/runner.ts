@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
+import { z } from 'zod';
 import { anthropicClient } from './anthropic.ts';
 import { decideApproval, getApproval } from './approvals.ts';
 import { budgetReached, budgetStatus } from './budget.ts';
@@ -70,12 +71,40 @@ export interface StartOptions {
 /** Au-delà, un agent ne peut plus confier de tâche : évite qu'ils se renvoient la balle sans fin. */
 const MAX_DELEGATION_DEPTH = 2;
 
+/**
+ * Dire qu'une tâche n'a pas pu être faite : l'exécution finit « Erreur », avec cette raison, et garde le compte rendu de
+ * l'agent (sinon, un agent qui explique poliment son échec finirait « Terminé »). Pas dans le chat (il le dit dans sa
+ * réponse), ni pour Claude Code (ses tickets ont « Bloqué », et un échec au lancement finit déjà en erreur).
+ */
+function failTool(onFail: (reason: string) => void): AnyTool {
+  return {
+    name: 'tache_non_faite',
+    description:
+      'Signale que tu n’as pas pu faire ta tâche : un outil indispensable en panne ou refusé, une information ou un accès qui manque. ' +
+      'L’exécution sera marquée « Erreur » avec cette raison, et l’utilisateur prévenu ; ta réponse finale reste ton compte rendu. ' +
+      'Appelle-le une seule fois, juste avant ta réponse finale. Pas pour un outil qui échoue puis marche au nouvel essai, ni quand la tâche ' +
+      'est faite sans rien trouver (« rien de nouveau aujourd’hui » est une réussite), ni quand une partie seulement manque et que le reste est fait.',
+    input: z.object({ raison: z.string().min(1).max(300).describe('Ce qui t’a empêché de faire la tâche, en une phrase') }),
+    access: 'lecture',
+    needsRun: true,
+    run: ({ raison }: { raison: string }) => {
+      onFail(raison);
+      return 'Noté : l’exécution sera marquée « Erreur ». Termine maintenant par ton compte rendu (ce qui s’est passé, ce qu’il faudrait pour réussir).';
+    },
+  };
+}
+
 export function startRun(agentId: string, options: StartOptions): { runId: number; done: Promise<Run> } {
   const agent = getReadyAgent(agentId);
   const settings = getSettings(agent);
   // Outils du harnais + outils ajoutés depuis l'interface, figés pour toute l'exécution.
   // Un outil ajouté par le scénario passe devant un outil de l'agent du même nom (il n'y en a qu'un par nom pour l'API).
-  const extra = options.extraTools ?? [];
+  // Une tâche que l'agent déclare non faite (outil tache_non_faite) : la raison, pour finir en erreur.
+  let failure: string | null = null;
+  const extra = [
+    ...(options.extraTools ?? []),
+    ...(options.trigger !== 'chat' && agent.harness !== 'claude-code' ? [failTool((reason) => (failure = reason))] : []),
+  ];
   const overrides = options.accessOverrides ?? {};
   const tools = [...resolveAgentTools(agent).filter((t) => !extra.some((e) => e.name === t.name)), ...extra].map((tool) => {
     const access = overrides[tool.name];
@@ -197,8 +226,14 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
     });
     try {
       const result = await agent.def.run(ctx);
-      finishRun(runId, 'termine', result ?? null, null);
-      recordEvent(runId, 'fin', 'Terminé', { result: result ?? null });
+      if (failure !== null) {
+        const message = `Tâche non faite : ${failure}`;
+        finishRun(runId, 'erreur', result ?? null, message);
+        recordEvent(runId, 'erreur', message, { result: result ?? null });
+      } else {
+        finishRun(runId, 'termine', result ?? null, null);
+        recordEvent(runId, 'fin', 'Terminé', { result: result ?? null });
+      }
     } catch (error) {
       const aborted = controller.signal.aborted;
       const message = aborted ? 'Arrêté à la demande' : explain(error);

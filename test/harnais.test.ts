@@ -79,7 +79,8 @@ test('le carnet est dans le prompt, les outils tournent, une suppression réglé
   assert.doesNotMatch(system[0]!.text, /Gratin/);
   assert.deepEqual(system.at(-1)!.cache_control, { type: 'ephemeral' });
   assert.deepEqual(first.cache_control, { type: 'ephemeral' });
-  assert.equal(first.tools?.length, 5);
+  // Les 5 outils du harnais, plus tache_non_faite, donné à toute exécution hors chat.
+  assert.equal(first.tools?.length, 6);
   // Requête 2 : la réponse de Claude (réflexion comprise) puis les deux tool_result dans un seul message.
   const second = fake.requests[1]!;
   assert.equal(second.messages.length, 3);
@@ -126,6 +127,21 @@ test('par défaut, un outil s’exécute sans rien demander : l’activer, c’e
   assert.equal(run.status, 'termine', run.error ?? '');
   assert.equal(getNote(note.id), undefined);
   assert.ok(!listApprovals('en_attente').some((a) => a.tool === 'carnet_supprimer'));
+});
+
+test('un agent qui n’a pas pu faire sa tâche le signale : l’exécution finit en erreur, avec sa raison et son compte rendu', async () => {
+  const fake = fakeClaude([
+    reply('tool_use', [{ type: 'tool_use', id: 'tu_1', name: 'tache_non_faite', input: { raison: 'Les recherches web ont toutes été refusées.' } }]),
+    reply('end_turn', [{ type: 'text', text: 'Je n’ai rien pu chercher aujourd’hui : relance plus tard.' }]),
+  ]);
+  const { runId, done } = startRun('carnet', { trigger: 'planifie', task: 'Fais ma veille', claudeCall: fake.call });
+  const run = await done;
+  assert.equal(run.status, 'erreur');
+  assert.equal(run.error, 'Tâche non faite : Les recherches web ont toutes été refusées.');
+  assert.equal(run.result, 'Je n’ai rien pu chercher aujourd’hui : relance plus tard.');
+  const events = listEvents(runId);
+  assert.equal(events.at(-1)!.type, 'erreur');
+  assert.ok(!events.some((e) => e.type === 'fin'));
 });
 
 test('adopter une note écrite par un agent : elle devient la tienne, épinglée, et entre en entier dans son prompt', () => {

@@ -102,8 +102,8 @@ test('serveur MCP stdio : installation, outils listés, appels depuis un agent',
   ]);
   const run = await startRun('carnet', { trigger: 'test', task: 'Teste', claudeCall: fake.call }).done;
   assert.equal(run.status, 'termine', run.error ?? '');
-  // Les 5 outils du harnais + les 2 outils MCP activés.
-  assert.equal(fake.requests[0]!.tools?.length, 7);
+  // Les 5 outils du harnais + les 2 outils MCP activés + tache_non_faite.
+  assert.equal(fake.requests[0]!.tools?.length, 8);
   const results = resultsOf(fake.requests[1]!);
   assert.equal(results[0]!.content, 'écho : salut');
   assert.equal(results[1]!.is_error, true);

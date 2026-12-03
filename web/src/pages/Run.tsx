@@ -138,13 +138,14 @@ export function RunPage({ id }: { id: number }) {
         </div>
       </dl>
 
+      {/* Une tâche déclarée non faite a les deux : la raison d'abord, puis le compte rendu de l'agent. */}
+      {run.error && <div className="error-box">{run.error}</div>}
       {run.result && (
         <section className="outcome">
-          <h2>Réponse finale</h2>
+          <h2>{run.error ? 'Son compte rendu' : 'Réponse finale'}</h2>
           <Markdown text={run.result} />
         </section>
       )}
-      {run.error && <div className="error-box">{run.error}</div>}
       <RunFiles runId={run.id} status={run.status} />
 
       <h2 className="section-title">Journal</h2>

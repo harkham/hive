@@ -169,6 +169,11 @@ flowchart RL
   dans « À valider », avec les réponses qu'il propose ; il attend (4 heures au plus), puis reprend avec ta réponse, ou
   continue prudemment sans. Seulement quand il ne bloque personne : dans le chat ou pour une tâche confiée, il pose sa
   question dans sa réponse. Un redémarrage coupe l'attente (`src/core/questions.ts`).
+- **Un agent dit quand il n'a pas pu faire sa tâche** (outil `tache_non_faite`, donné à toute exécution sauf le chat et
+  Claude Code) : l'exécution finit **Erreur**, avec sa raison, et garde son compte rendu ; elle compte dans « N en
+  erreur », un lancement planifié te prévient, une étape de scénario prend la branche d'erreur, et l'agent qui avait
+  confié la tâche reçoit l'erreur avec le compte rendu. Sans lui, un agent qui expliquait poliment son échec finissait
+  « Terminé ».
 - **Un agent se lance de l'extérieur** (webhook, ligne « Appel externe » de ses réglages) : `POST /hooks/<agent>` avec
   sa clé d'API dans l'en-tête `Authorization: Bearer <clé>` (un raccourci sur le téléphone, un formulaire, un autre
   service). Il reçoit sa tâche habituelle, et ce qui a été envoyé (texte ou JSON, 64 Ko au plus) comme des données,
