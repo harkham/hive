@@ -28,6 +28,23 @@ export interface PushMessage {
   tag?: string;
 }
 
+/** Une notification envoyée, gardée pour la page Notifications. */
+export interface SentNotification {
+  id: number;
+  topic: PushTopic;
+  title: string;
+  body: string;
+  url: string;
+  /** Appareils dont le service de push (Google pour Chrome) a accepté l'envoi : Hive ne voit pas plus loin. */
+  sent: number;
+  failed: number;
+  created_at: string;
+  read_at: string | null;
+}
+
+/** Les plus anciennes sont effacées au-delà. */
+const KEPT_NOTIFICATIONS = 200;
+
 export interface PushDevice {
   id: string;
   label: string;
@@ -104,6 +121,8 @@ export function setPushSender(next: Sender): void {
 
 /** Envoie à chaque appareil abonné à ce sujet (ou à un seul appareil). Un abonnement expiré est oublié. */
 export async function sendPush(topic: PushTopic | null, message: PushMessage, onlyDevice?: string): Promise<{ sent: number; failed: number }> {
+  // Gardée dans Hive avant tout envoi, même sans appareil abonné à ce sujet ; la notification de test d'un appareil, non.
+  const recorded = onlyDevice || topic === null ? null : recordNotification(topic, message);
   const rows = (db().prepare('SELECT * FROM push_devices').all() as unknown as Row[]).filter((row) =>
     onlyDevice ? row.id === onlyDevice : topic !== null && (parseJson<PushTopic[]>(row.topics) ?? []).includes(topic),
   );
@@ -135,7 +154,30 @@ export async function sendPush(topic: PushTopic | null, message: PushMessage, on
       else db().prepare('UPDATE push_devices SET last_error = ? WHERE id = ?').run(`${status ?? ''} ${text}`.trim(), row.id);
     }
   }
+  if (recorded !== null) db().prepare('UPDATE notifications SET sent = ?, failed = ? WHERE id = ?').run(sent, failed, recorded);
   return { sent, failed };
+}
+
+function recordNotification(topic: PushTopic, message: PushMessage): number {
+  const { lastInsertRowid } = db()
+    .prepare('INSERT INTO notifications (topic, title, body, url, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(topic, message.title, message.body, message.url, now());
+  const id = Number(lastInsertRowid);
+  db().prepare('DELETE FROM notifications WHERE id <= ?').run(id - KEPT_NOTIFICATIONS);
+  return id;
+}
+
+export function listNotifications(): SentNotification[] {
+  return db().prepare('SELECT * FROM notifications ORDER BY id DESC').all() as unknown as SentNotification[];
+}
+
+export function countUnreadNotifications(): number {
+  return (db().prepare('SELECT COUNT(*) AS n FROM notifications WHERE read_at IS NULL').get() as { n: number }).n;
+}
+
+/** Jusqu'à la dernière affichée : une notification arrivée entre-temps reste à voir. */
+export function markNotificationsRead(upTo: number): void {
+  db().prepare('UPDATE notifications SET read_at = ? WHERE read_at IS NULL AND id <= ?').run(now(), upTo);
 }
 
 /** Envoie sans attendre : une notification ratée ne doit jamais faire échouer ce qui l'a déclenchée. */

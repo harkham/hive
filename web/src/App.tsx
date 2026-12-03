@@ -12,6 +12,7 @@ import { DevPage } from './pages/Dev';
 import { DevProjetPage } from './pages/DevProjet';
 import { HistoryPage } from './pages/History';
 import { NotesPage } from './pages/Notes';
+import { NotificationsPage } from './pages/Notifications';
 import { SharedFilesPage } from './pages/SharedFiles';
 import { RunPage } from './pages/Run';
 import { ScenarioPage, ScenariosPage } from './pages/Scenarios';
@@ -64,6 +65,7 @@ function Shell() {
     { href: '#/carnet', label: 'Carnet', icon: 'notes', active: section === 'carnet' },
     { href: '#/outils', label: 'Outils', icon: 'tools', active: section === 'outils' },
     { href: '#/dev', label: 'Développement', icon: 'code', active: section === 'dev' },
+    { href: '#/notifications', label: 'Notifications', icon: 'bell', active: section === 'notifications', count: overview?.unreadNotifications ?? 0, countLabel: 'non lues' },
     { href: '#/historique', label: 'Historique', icon: 'history', active: section === 'historique' || section === 'runs' },
     { href: '#/reglages', label: 'Réglages', icon: 'settings', active: section === 'reglages', alert: overview?.apiKey === 'aucune' },
   ] as const;
@@ -80,6 +82,7 @@ function Shell() {
     return () => window.removeEventListener('keydown', close);
   }, [moreOpen]);
   const moreAlert = more.some((item) => 'alert' in item && item.alert);
+  const moreCount = more.reduce((n, item) => n + ('count' in item ? item.count : 0), 0);
 
   let page;
   if (section === 'agents' && param) page = <AgentPage id={param} tab={sub} overview={overview} />;
@@ -101,6 +104,7 @@ function Shell() {
   else if (section === 'historique') page = <HistoryPage />;
   else if (section === 'couts') page = <CostsPage />;
   else if (section === 'reglages') page = <SettingsPage onChange={reload} />;
+  else if (section === 'notifications') page = <NotificationsPage onSeen={reload} />;
   else page = <AgentsPage overview={overview} />;
 
   return (
@@ -120,7 +124,7 @@ function Shell() {
                   <span className="nav-label">{item.label}</span>
                   {'alert' in item && item.alert ? <span className="dot" aria-label="À compléter" /> : null}
                   {'count' in item && item.count ? (
-                    <span className="count" aria-label={`${item.count} en attente`}>
+                    <span className="count" aria-label={`${item.count} ${'countLabel' in item ? item.countLabel : 'en attente'}`}>
                       {item.count}
                     </span>
                   ) : null}
@@ -179,7 +183,13 @@ function Shell() {
         >
           <span className="tab-icon">
             <Icon name="menu" size={22} />
-            {moreAlert && <span className="tab-dot" aria-label="Un réglage à compléter" />}
+            {moreCount ? (
+              <span className="tab-count" aria-label={`${moreCount} notification${moreCount > 1 ? 's' : ''} non lue${moreCount > 1 ? 's' : ''}`}>
+                {moreCount}
+              </span>
+            ) : (
+              moreAlert && <span className="tab-dot" aria-label="Un réglage à compléter" />
+            )}
           </span>
           <span className="tab-label">Plus</span>
         </button>
@@ -199,6 +209,11 @@ function Shell() {
                 <Icon name={item.icon} />
                 <span>{item.label}</span>
                 {'alert' in item && item.alert ? <span className="dot" aria-label="À compléter" /> : null}
+                {'count' in item && item.count ? (
+                  <span className="count" aria-label={`${item.count} ${'countLabel' in item ? item.countLabel : 'en attente'}`}>
+                    {item.count}
+                  </span>
+                ) : null}
               </a>
             ))}
             <div className="sheet-foot">

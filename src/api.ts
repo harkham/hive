@@ -6,6 +6,7 @@ import { config } from './config.ts';
 import { apiKeyStatus, deleteApiKey, saveApiKey, testActiveKey } from './core/anthropic.ts';
 import { countPendingApprovals, listApprovals, type Approval } from './core/approvals.ts';
 import { answerQuestion, countPendingQuestions, listQuestions, type Question } from './core/questions.ts';
+import { countUnreadNotifications } from './core/push.ts';
 import { MODELS } from './core/cost.ts';
 import { listEvents } from './core/journal.ts';
 import { adoptNote, createNote, deleteNote, getNote, listNotes, updateNote } from './core/notes.ts';
@@ -67,6 +68,7 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     ...stats(),
     pendingApprovals: countPendingApprovals(),
     pendingQuestions: countPendingQuestions(),
+    unreadNotifications: countUnreadNotifications(),
     models: MODELS,
     sourceEditing: config.sourceEditing,
     timezone: config.timezone,

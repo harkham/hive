@@ -407,6 +407,20 @@ const migrations: string[] = [
   `
   ALTER TABLE dev_servers ADD COLUMN acces TEXT NOT NULL DEFAULT 'limite'; -- limite | complet
   `,
+  // 24 : les notifications que Hive a envoyées, pour les retrouver dans Hive même si le téléphone ne les a pas affichées.
+  `
+  CREATE TABLE notifications (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    topic      TEXT NOT NULL,              -- validation | chat | erreur | agent
+    title      TEXT NOT NULL,
+    body       TEXT NOT NULL,
+    url        TEXT NOT NULL,
+    sent       INTEGER NOT NULL DEFAULT 0, -- appareils dont le service de push a accepté l'envoi
+    failed     INTEGER NOT NULL DEFAULT 0, -- appareils où l'envoi a échoué
+    created_at TEXT NOT NULL,
+    read_at    TEXT                        -- vue dans la page Notifications
+  );
+  `,
 ];
 
 let database: DatabaseSync | undefined;

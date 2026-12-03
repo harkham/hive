@@ -14,7 +14,8 @@ const { loadAgents } = await import('../src/core/registry.ts');
 const { startRun } = await import('../src/core/runner.ts');
 const { createConversation } = await import('../src/core/conversations.ts');
 const { createNote } = await import('../src/core/notes.ts');
-const { listDevices, pushPublicKey, saveDevice, setPushSender } = await import('../src/core/push.ts');
+const { countUnreadNotifications, listDevices, listNotifications, markNotificationsRead, pushPublicKey, saveDevice, sendPush, setPushSender } =
+  await import('../src/core/push.ts');
 const { markConversationViewed, startNotifications } = await import('../src/core/notifications.ts');
 const { notifier } = await import('../src/tools/notifier.ts');
 const { setAgentToolSettings } = await import('../src/core/toolsources.ts');
@@ -129,6 +130,39 @@ test('un abonnement expiré (410) est oublié', async () => {
     listDevices().map((d) => d.label),
     ['Android'],
   );
+});
+
+test('chaque notification est gardée dans Hive, avec le nombre d’appareils, même sans appareil abonné ; pas le test d’un appareil', async () => {
+  const message = (title: string) => ({ title, body: 'corps', url: '#/historique' });
+  await sendPush('validation', message('Acceptée'));
+  await sendPush('erreur', message('Personne')); // aucun appareil abonné aux erreurs
+  failWith = 500;
+  await sendPush('chat', message('Refusée'));
+  failWith = undefined;
+  await sendPush(null, message('Essai'), listDevices()[0]!.id);
+
+  const [refusee, personne, acceptee] = listNotifications();
+  assert.deepEqual(
+    [acceptee, personne, refusee].map((n) => [n!.topic, n!.title, n!.url, n!.sent, n!.failed, n!.read_at]),
+    [
+      ['validation', 'Acceptée', '#/historique', 1, 0, null],
+      ['erreur', 'Personne', '#/historique', 0, 0, null],
+      ['chat', 'Refusée', '#/historique', 0, 1, null],
+    ],
+  );
+  assert.ok(!listNotifications().some((n) => n.title === 'Essai'));
+  assert.deepEqual(listDevices().map((d) => d.label), ['Android']); // une erreur 500 n'oublie pas l'appareil
+
+  // Lues jusqu'à la dernière affichée : celle arrivée après reste à voir.
+  markNotificationsRead(personne!.id);
+  assert.equal(countUnreadNotifications(), 1);
+  assert.ok(listNotifications().find((n) => n.id === personne!.id)!.read_at);
+
+  // Seulement les 200 dernières.
+  for (let i = 0; i < 200; i++) await sendPush('erreur', message(`n°${i}`));
+  const kept = listNotifications();
+  assert.equal(kept.length, 200);
+  assert.equal(kept.at(-1)!.title, 'n°0');
 });
 
 test('le vrai chiffrement de web-push fonctionne ici (requête préparée, pas envoyée)', () => {

@@ -1,7 +1,18 @@
 // Routes HTTP des notifications : la clé publique pour s'abonner, les appareils et leurs sujets, une notification de test.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { deleteDevice, listDevices, pushPublicKey, saveDevice, sendPush, setDeviceTopics, TOPICS, type PushTopic } from './core/push.ts';
+import {
+  deleteDevice,
+  listDevices,
+  listNotifications,
+  markNotificationsRead,
+  pushPublicKey,
+  saveDevice,
+  sendPush,
+  setDeviceTopics,
+  TOPICS,
+  type PushTopic,
+} from './core/push.ts';
 
 const Topics = z.array(z.enum(TOPICS.map((t) => t.id) as [PushTopic, ...PushTopic[]]));
 const DeviceParam = z.object({ id: z.string().regex(/^[0-9a-f]{16}$/) });
@@ -41,5 +52,13 @@ export async function registerPushApi(app: FastifyInstance): Promise<void> {
     const result = await sendPush(null, { title: 'Hive', body: 'Les notifications arrivent bien sur cet appareil.', url: '#/reglages', tag: 'test' }, id);
     if (result.sent === 0) throw Object.assign(new Error(listDevices().find((d) => d.id === id)?.last_error ?? 'Appareil introuvable'), { statusCode: 502 });
     return result;
+  });
+
+  // Les notifications envoyées (page Notifications), et celles qu'on vient d'y voir.
+  app.get('/api/notifications', async () => listNotifications());
+  app.post('/api/notifications/lues', async (req) => {
+    const { jusqua } = z.object({ jusqua: z.number().int().positive() }).parse(req.body);
+    markNotificationsRead(jusqua);
+    return { ok: true };
   });
 }

@@ -241,6 +241,7 @@ export interface Overview {
   costMonth: number;
   pendingApprovals: number;
   pendingQuestions: number;
+  unreadNotifications: number;
   models: string[];
   sourceEditing: boolean;
   timezone: string;
@@ -638,6 +639,19 @@ export interface PushDevice {
   last_success_at: string | null;
   last_error: string | null;
 }
+/** Une notification envoyée par Hive (page Notifications). */
+export interface SentNotification {
+  id: number;
+  topic: PushTopic;
+  title: string;
+  body: string;
+  url: string;
+  /** Appareils dont le service de push a accepté l'envoi. */
+  sent: number;
+  failed: number;
+  created_at: string;
+  read_at: string | null;
+}
 export interface PushInfo {
   publicKey: string;
   topics: Array<{ id: PushTopic; label: string }>;
@@ -650,6 +664,8 @@ export const pushApi = {
   setTopics: (id: string, topics: PushTopic[]) => request<{ ok: boolean }>('PUT', `/api/push/devices/${id}`, { topics }),
   remove: (id: string) => request<{ ok: boolean }>('DELETE', `/api/push/devices/${id}`),
   test: (id: string) => request<{ sent: number }>('POST', '/api/push/test', { id }),
+  notifications: () => request<SentNotification[]>('GET', '/api/notifications'),
+  markRead: (jusqua: number) => request<{ ok: boolean }>('POST', '/api/notifications/lues', { jusqua }),
 };
 
 // ---- Développement (src/api-dev.ts) : l'abonnement Claude Code, GitHub, les projets et les serveurs SSH

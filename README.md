@@ -524,6 +524,11 @@ appareil » abonne le téléphone aux notifications, sujet par sujet :
 - **Messages des agents** : l'outil `notifier` (paquet Notifications, à activer pour un agent) lui permet de te
   prévenir lui-même.
 
+La page **Notifications** (menu ; « Plus » sur le téléphone) garde les 200 dernières envoyées, même quand aucun
+appareil n'est abonné au sujet ou que le téléphone ne les affiche pas. Le menu compte celles que tu n'as pas encore
+vues. Chacune dit ce que Hive sait de son envoi : « Envoyée » (le service de push l'a acceptée ; Hive ne voit pas si
+le téléphone l'a affichée), un échec, ou « Aucun appareil abonné ». La notification de test d'un appareil n'y est pas.
+
 <details>
 <summary><b>Comment ça marche</b></summary>
 
