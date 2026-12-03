@@ -14,7 +14,9 @@
 // - « Arrêter » : POST /arreter/<id> (l'id arrive dans la première enveloppe, {t:'debut',id}). Claude Code et ses
 //   enfants reçoivent SIGTERM, puis SIGKILL 5 s après ; la réponse ne se termine ({t:'fin'}) qu'une fois le process
 //   mort : Hive ne range l'espace de travail qu'ensuite. Une connexion fermée par Hive arrête tout de même façon.
-//   Quand Claude Code finit de lui-même, ce qu'il a laissé tourner (un serveur de développement…) est arrêté aussi.
+//   Quand Claude Code finit de lui-même, ce qu'il a laissé tourner (un serveur de développement…) est arrêté aussi :
+//   son groupe de processus, et tout ce qui porte la marque du lancement dans son environnement (HIVE_LANCEMENT), même
+//   dans une autre session (les tâches de fond de Claude Code, le navigateur).
 // - POST /commande : la commande de vérification d'un projet (choisie par toi dans Hive), lancée par sh, l'entrée
 //   fermée (rien ne peut attendre le clavier), avec un délai au-delà duquel tout est tué ({t:'fin',code:null,delai:true}).
 // - Ne journalise jamais le corps des requêtes : il contient le token de l'abonnement.
@@ -34,14 +36,41 @@ const MAX_CORPS = 2 * 1024 * 1024;
 const groupes = new Set();
 const lancements = new Map();
 
-const signaler = (enfant, signal) => {
-  try {
-    process.kill(-enfant.pid, signal);
-  } catch (error) {
-    // ESRCH : le groupe est déjà fini. Toute autre erreur (EPERM, ou EACCES quand AppArmor refuse les signaux, voir
-    // deploy/README.md) veut dire qu'il tourne encore : à écrire, sinon la panne ne se voit pas.
-    if (error.code !== 'ESRCH') console.error(`[lanceur] ${signal} non remis au groupe ${enfant.pid} : ${error.code ?? error.message}`);
+// Chaque lancement porte HIVE_LANCEMENT=<son id> dans son environnement, hérité par tout ce qu'il lance. Claude Code met
+// ses tâches de fond dans leur propre session, Playwright aussi son navigateur : ni le groupe ni la session de Claude Code
+// ne les contiennent, cette variable si.
+const MARQUE = 'HIVE_LANCEMENT';
+const marques = new WeakMap();
+
+/** Les processus qui portent la marque d'un lancement (leur environnement, lisible : ils tournent sous notre utilisateur). */
+function marquesDe(id) {
+  const marque = `${MARQUE}=${id}`;
+  const pids = [];
+  for (const nom of fs.readdirSync('/proc')) {
+    if (!/^\d+$/.test(nom)) continue;
+    try {
+      if (fs.readFileSync(`/proc/${nom}/environ`, 'utf8').split('\0').includes(marque)) pids.push(Number(nom));
+    } catch {
+      // fini entre-temps
+    }
   }
+  return pids;
+}
+
+const envoyerSignal = (cible, signal, quoi) => {
+  try {
+    process.kill(cible, signal);
+  } catch (error) {
+    // ESRCH : déjà fini. Toute autre erreur (EPERM, ou EACCES quand AppArmor refuse les signaux, voir deploy/README.md)
+    // veut dire qu'il tourne encore : à écrire, sinon la panne ne se voit pas.
+    if (error.code !== 'ESRCH') console.error(`[lanceur] ${signal} non remis ${quoi} : ${error.code ?? error.message}`);
+  }
+};
+/** Le signal au groupe du lancement, et à chaque processus qui porte sa marque, où qu'il soit. */
+const signaler = (enfant, signal) => {
+  envoyerSignal(-enfant.pid, signal, `au groupe ${enfant.pid}`);
+  const id = marques.get(enfant);
+  if (id) for (const pid of marquesDe(id)) envoyerSignal(pid, signal, `au processus ${pid}`);
 };
 /** SIGTERM au groupe (Claude Code et ce qu'il a lancé), puis SIGKILL s'il vit encore 5 s après. */
 const tuer = (enfant) => {
@@ -115,10 +144,11 @@ async function lancer(req, res, commande) {
   const id = crypto.randomUUID();
   const enfant = spawn(commande ? 'sh' : 'claude', args.map((a) => a.replaceAll('{{prive}}', prive)), {
     cwd: dossier,
-    env: { ...Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === 'string')), PATH: process.env.PATH, HOME: home },
+    env: { ...Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === 'string')), PATH: process.env.PATH, HOME: home, [MARQUE]: id },
     stdio: [commande ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     detached: true,
   });
+  marques.set(enfant, id);
   let delaiDepasse = false;
   const minuteur = typeof delaiMs === 'number' ? setTimeout(() => ((delaiDepasse = true), tuer(enfant)), delaiMs) : null;
   groupes.add(enfant);
@@ -129,7 +159,7 @@ async function lancer(req, res, commande) {
     lancements.delete(id);
     terminer({ t: 'echec', erreur: error.code ?? error.message });
   });
-  // Fini : ce qu'il a laissé tourner dans son groupe s'arrête avec lui. Sur « exit » et non « close » : un enfant resté
+  // Fini : ce qu'il a laissé tourner (son groupe, et tout ce qui porte sa marque) s'arrête avec lui. Sur « exit » et non « close » : un enfant resté
   // en vie garde les tubes ouverts, et « close » n'arriverait jamais.
   enfant.on('exit', () => {
     signaler(enfant, 'SIGTERM');

@@ -90,6 +90,26 @@ test('ce que Claude Code laisse tourner (un serveur de développement) est arrê
   assert.equal(vivant(), false);
 });
 
+test('une tâche de fond dans sa propre session (comme Claude Code les lance) est arrêtée aussi quand il a fini', async () => {
+  const run = await (await lancer('laisser-session')).done;
+  assert.equal(run.status, 'termine', run.error ?? '');
+  const pid = Number(fs.readFileSync(path.join(faux, 'session.pid'), 'utf8'));
+  const vivant = () => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    for (let i = 0; i < 160 && vivant(); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(vivant(), false);
+  } finally {
+    if (vivant()) process.kill(pid, 'SIGKILL');
+  }
+});
+
 test('par le lanceur, Claude Code a un navigateur limité au local, ses captures dans le dossier privé ; pas en simulation', async () => {
   const lire = () => JSON.parse(fs.readFileSync(path.join(faux, 'config.json'), 'utf8')) as { argv: string[]; mcp: { mcpServers: Record<string, { args: string[]; env: Record<string, string> }> } | null };
   const run = await (await lancer('config-mcp')).done;

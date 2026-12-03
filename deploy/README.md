@@ -67,8 +67,10 @@ pod hive
   sans le bac à sable de Chromium (Playwright le coupe sous Linux pour ce Chromium) : ce qui le contient, c'est le
   conteneur (utilisateur node, sans privilège) et son profil jetable. Il n'ouvre que les adresses locales, ni Hive (8080) ni le lanceur (8090), mais
   cette liste n'est pas une barrière : c'est le lanceur qui refuse toute requête venue d'un navigateur (en-tête
-  `Origin`, ou un autre nom que 127.0.0.1). Quand Claude Code (ou la vérification) finit, le lanceur arrête tout son
-  groupe de processus : rien ne reste en route, ni serveur de développement ni navigateur.
+  `Origin`, ou un autre nom que 127.0.0.1). Quand Claude Code (ou la vérification) finit, le lanceur arrête tout ce
+  que le lancement a lancé, repéré par une variable de son environnement (`HIVE_LANCEMENT`) : même dans une autre
+  session (Claude Code y met ses tâches de fond, Playwright son navigateur), rien ne reste en route. Claude Code peut
+  aussi arrêter lui-même une tâche de fond (`TaskStop`) : tant qu'elle tourne, il ne rend pas la main.
 - **Les projets ne sont pas cloisonnés entre eux** : dans le conteneur, tout tourne sous le même utilisateur. Le code
   d'un dépôt peut lire le clone d'un autre projet, et le secret du pont d'une exécution en cours. Si c'est un problème,
   ne fais tourner qu'un projet à la fois.

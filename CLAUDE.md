@@ -15,8 +15,8 @@ intégré à Node) et une interface React (Vite) dans `web/`. Le README décrit 
 
 `npm run apercu` démarre Hive sur des données jetables (un dossier temporaire, effacé à l'arrêt) et l'interface de
 développement de Vite, rechargée à chaque modification : http://localhost:5173, mot de passe `apercu-de-hive`. Il
-tourne jusqu'à ce qu'on l'arrête : lance-le en tâche de fond. Il prend les ports 3000 et 5173, et échoue s'ils sont
-déjà pris.
+tourne jusqu'à ce qu'on l'arrête : lance-le en tâche de fond, et arrête-le quand tu as fini de regarder. Il prend les
+ports 3000 et 5173, et échoue s'ils sont déjà pris.
 
 - Rien de l'environnement ne lui est transmis (ni clé d'API ni token) : les agents ne peuvent pas travailler, et
   l'interface s'ouvre sur un Hive neuf, avec les agents livrés et sans historique.

@@ -69,6 +69,13 @@ process.stdin.on('data', (d) => (task += d)).on('end', () => {
       require('fs').writeFileSync('fait.txt', task);
       if (task.includes('ticket-fini')) await outil('ticket_termine', { bilan: 'Fait et vérifié (jeton ' + process.env.CLAUDE_CODE_OAUTH_TOKEN + ').' });
     }
+    // Une tâche de fond dans sa propre session, comme Claude Code les lance (et Playwright son navigateur) : ni le
+    // groupe ni la session du faux ne la contiennent.
+    if (task.includes('laisser-session')) {
+      const enfant = require('child_process').spawn('sleep', ['300'], { detached: true, stdio: 'ignore' });
+      enfant.unref();
+      require('fs').writeFileSync(require('path').join(__dirname, 'session.pid'), String(enfant.pid));
+    }
     // Un serveur de développement laissé en arrière-plan, qui garde la sortie standard ouverte.
     if (task.includes('laisser-enfant')) {
       const enfant = require('child_process').spawn('sleep', ['300'], { stdio: 'inherit' });

@@ -56,7 +56,9 @@ export function reglerInactivite(inactivite: number, reponse: number): void {
 /** Ce qu'un outil de Hive peut durer pour Claude Code : une commande « avec ton accord » attend ta réponse 4 h au plus. */
 const ATTENTE_OUTIL_MS = 4.25 * 3600_000;
 /** Ce que Claude Code peut faire sans demander. En headless, tout le reste est refusé (et noté dans le journal). */
-const OUTILS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash(git:*)', 'Bash(npm:*)', 'Bash(pnpm:*)', 'Bash(ls:*)'];
+// TaskStop : arrêter une tâche de fond qu'il a lancée (un serveur de développement). Sans lui, Claude Code attend
+// qu'elle finisse avant de rendre la main, et un serveur ne finit jamais.
+const OUTILS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash(git:*)', 'Bash(npm:*)', 'Bash(pnpm:*)', 'Bash(ls:*)', 'TaskStop'];
 const OUTILS_SIMULATION = ['Read', 'Glob', 'Grep', 'Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(ls:*)'];
 /** Hive gère les branches et pousse lui-même. */
 const INTERDITS = ['Bash(git push:*)', 'Bash(git switch:*)', 'Bash(git checkout:*)', 'Bash(git remote:*)', 'Bash(git config:*)'];
@@ -609,10 +611,10 @@ function lancer(
       ? `Quand tu auras fini, Hive lancera lui-même la vérification du projet (\`${verificationDe(ctx.agent.id)}\`) : ne la lance pas en entier. Pour avancer, une commande ciblée suffit (un test précis, un typecheck). Les installations de dépendances (npm, pnpm) restent à toi.`
       : null,
     navigateur
-      ? 'Tu as un navigateur (les outils mcp__navigateur, Chromium sans écran) pour voir le rendu de ce que tu changes : lance le serveur de développement du projet en tâche de fond (son script npm ou pnpm), puis ouvre-le sur http://localhost:<port>. Il n’ouvre que les adresses locales. Pour le téléphone, redimensionne la fenêtre (390 × 844). Ses captures restent hors du dépôt. Ce que tu lances est arrêté quand tu as fini.'
+      ? 'Tu as un navigateur (les outils mcp__navigateur, Chromium sans écran) pour voir le rendu de ce que tu changes : lance le serveur de développement du projet en tâche de fond (son script npm ou pnpm), puis ouvre-le sur http://localhost:<port>. Il n’ouvre que les adresses locales. Pour le téléphone, redimensionne la fenêtre (390 × 844). Ses captures restent hors du dépôt.'
       : null,
     'Tu travailles pour Hive, sans personne pour te répondre en direct : ne pose pas de question, fais au mieux et dis-le dans ta réponse finale.',
-    'Personne ne peut taper au clavier : ne lance aucune commande interactive, et ferme l’entrée de celles qui pourraient en attendre une (`commande < /dev/null`). N’attends pas sans fin une commande ou une tâche de fond : si elle ne finit pas, arrête-la et dis-le.',
+    'Personne ne peut taper au clavier : ne lance aucune commande interactive, et ferme l’entrée de celles qui pourraient en attendre une (`commande < /dev/null`). N’attends pas sans fin une commande ou une tâche de fond : si elle ne finit pas, arrête-la et dis-le. Avant ta réponse finale, arrête avec TaskStop ce que tu as lancé en tâche de fond (un serveur de développement) : tant qu’une tâche de fond tourne, ton travail ne se termine pas.',
     preparation
       ? `Tu es sur la branche ${preparation.branche}, créée pour toi. Commite ton travail avec des messages clairs. Ne change pas de branche et ne pousse rien : Hive s'en charge.`
       : 'Simulation : ne modifie aucun fichier et ne commite rien. Décris ce que tu ferais.',
