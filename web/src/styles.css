@@ -2179,6 +2179,16 @@ a.button.primary:hover {
   border-color: var(--honey);
   color: var(--honey);
 }
+/* La clé Google des voix : sous le choix de la voix (pour cet appareil), séparée par un trait (pour tous les appareils). */
+.voix-google {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.voix-google > p {
+  margin: 0;
+}
 .voice-fields {
   align-items: flex-end;
 }

@@ -1,10 +1,10 @@
 // Réglages : la clé de l'API Claude (rangée dans le coffre, jamais réaffichée), l'app et les notifications sur ce téléphone,
 // la personnalité de Hive et la voix de la conversation vocale. Une ligne par réglage, qu'on déplie pour le changer.
 import { useEffect, useState } from 'react';
-import { api, backupApi, chatApi, pushApi, settingsApi, type Personality, type PushTopic } from '../api';
+import { api, backupApi, chatApi, pushApi, settingsApi, voiceApi, type Personality, type PushTopic } from '../api';
 import { ago, dateTime, ErrorBox, Icon, PALETTES, SettingRow, useData, usePalette, useTheme, type Palette, type RowState } from '../lib';
 import { currentSubscription, deviceIdOf, deviceLabel, pushSupported, subscribe, useInstall } from '../push';
-import { useFrenchVoices, usePiperVoices, useVoicePrefs, VoiceFields, voiceSummary } from '../voice';
+import { useFrenchVoices, useServerVoices, useVoicePrefs, VoiceFields, voiceSummary } from '../voice';
 
 /** La clé active, en une ligne. */
 const KEY_INFO = {
@@ -350,13 +350,82 @@ function PersonalityRow() {
 /** La voix de la conversation vocale (pour cet appareil). */
 function VoiceRow() {
   const voices = useFrenchVoices();
-  const piper = usePiperVoices();
+  const [server, reloadServer] = useServerVoices();
   const [prefs, update] = useVoicePrefs();
-  if (typeof window.speechSynthesis === 'undefined' && piper.length === 0) return null;
   return (
-    <SettingRow id="reglage-voix" state="neutre" name="Voix" info={voiceSummary(prefs, voices, piper)}>
-      <VoiceFields prefs={prefs} voices={voices} piper={piper} onChange={update} />
+    <SettingRow id="reglage-voix" state="neutre" name="Voix" info={voiceSummary(prefs, voices, server)}>
+      <VoiceFields prefs={prefs} voices={voices} server={server} onChange={update} />
+      <GoogleVoiceKey onChange={reloadServer} />
     </SettingRow>
+  );
+}
+
+/**
+ * La clé Google des voix Chirp 3 HD, pour tous les appareils : vérifiée en demandant à Google ses voix françaises,
+ * chiffrée dans le coffre, jamais réaffichée.
+ */
+function GoogleVoiceKey({ onChange }: { onChange: () => void }) {
+  const { data: status, reload } = useData(voiceApi.googleKey, []);
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>();
+
+  async function act(action: () => Promise<unknown>, success: string) {
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      await action();
+      setMessage({ ok: true, text: success });
+      setKey('');
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
+    setBusy(false);
+    await reload();
+    onChange();
+  }
+  const save = () => act(() => voiceApi.saveGoogleKey(key), 'Clé vérifiée et enregistrée : les voix de Google sont dans la liste ci-dessus.');
+
+  if (!status) return null;
+  return (
+    <div className="voix-google">
+      <p className="small">
+        <strong>Voix de Google</strong>, pour tous les appareils :{' '}
+        {status.configured ? 'clé enregistrée dans le coffre.' : 'les plus naturelles, avec une clé d’API Google.'}
+      </p>
+      {!status.configured && (
+        <>
+          <label className="field">
+            <span>Clé d’API Google (Text-to-Speech)</span>
+            <input
+              type="password"
+              autoComplete="off"
+              placeholder="AIza…"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && key && save()}
+            />
+          </label>
+          <p className="muted small">
+            Dans la console Google Cloud, active l’API Cloud Text-to-Speech : la facturation doit être activée, mais le premier million de
+            caractères par mois est gratuit. Crée ensuite une clé d’API limitée à cette API. Hive la vérifie en demandant les voix françaises,
+            puis la chiffre dans le coffre.
+          </p>
+        </>
+      )}
+      {message && (message.ok ? <p className="success-box">{message.text}</p> : <ErrorBox message={message.text} />)}
+      <div className="row">
+        {status.configured ? (
+          <button className="ghost" disabled={busy} onClick={() => act(() => voiceApi.deleteGoogleKey(), 'Clé retirée du coffre.')}>
+            Retirer la clé
+          </button>
+        ) : (
+          <button className="primary" disabled={!key || busy} onClick={save}>
+            {busy ? 'Vérification…' : 'Vérifier et enregistrer'}
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 

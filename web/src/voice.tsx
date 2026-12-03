@@ -34,12 +34,13 @@ export const DICTATION_ERRORS: Record<string, string> = {
 /** La conversation vocale a besoin d'entendre (reconnaissance) et de parler (synthèse). */
 export const voiceSupported = !!SpeechRecognitionApi && typeof window.speechSynthesis !== 'undefined';
 
-// ---- La voix qui lit : Piper (la voix neuronale du serveur) ou une voix de l'appareil, avec sa vitesse (Réglages),
+// ---- La voix qui lit : une voix du serveur (Google ou Piper) ou une voix de l'appareil, avec sa vitesse (Réglages),
 // gardée dans ce navigateur.
 export interface VoicePrefs {
   /**
-   * « piper:<voix> » pour une voix du serveur, le voiceURI d'une voix de l'appareil, ou null : la voix par défaut (Siwis,
-   * du serveur, s'il répond ; sinon la voix française de l'appareil).
+   * « piper:<voix> » pour une voix du serveur (Google ou Piper : le préfixe date de Piper, gardé pour les choix déjà
+   * enregistrés), le voiceURI d'une voix de l'appareil, ou null : la voix par défaut (la première du serveur, s'il
+   * répond ; sinon la voix française de l'appareil).
    */
   voiceURI: string | null;
   /** 1 : vitesse normale. */
@@ -80,26 +81,35 @@ export function useFrenchVoices(): SpeechSynthesisVoice[] {
   return voices;
 }
 
-export interface PiperVoice {
+/** Une voix du serveur : de Google (Chirp 3 HD, avec une clé enregistrée) ou de Piper. */
+export interface ServerVoice {
   id: string;
   nom: string;
+  source: 'google' | 'piper';
 }
-let piperList: Promise<PiperVoice[]> | undefined;
-/** Les voix de Piper sur le serveur (demandées une fois) ; aucune si le serveur n'en a pas ou ne répond pas. */
-export function piperVoices(): Promise<PiperVoice[]> {
-  piperList ??= fetch('/api/voix')
-    .then((r) => (r.ok ? (r.json() as Promise<{ voix: PiperVoice[] }>) : { voix: [] }))
+const whereOf = (voice: ServerVoice) => (voice.source === 'google' ? 'Google' : 'sur ton serveur');
+let serverList: Promise<ServerVoice[]> | undefined;
+/**
+ * Les voix du serveur, Google d'abord (demandées une fois, ou de nouveau après un changement de la clé Google) ; aucune
+ * si le serveur n'en a pas ou ne répond pas.
+ */
+export function serverVoices(refresh = false): Promise<ServerVoice[]> {
+  if (refresh) serverList = undefined;
+  serverList ??= fetch('/api/voix')
+    .then((r) => (r.ok ? (r.json() as Promise<{ voix: ServerVoice[] }>) : { voix: [] }))
     .then((data) => data.voix)
     .catch(() => []);
-  return piperList;
+  return serverList;
 }
 
-export function usePiperVoices(): PiperVoice[] {
-  const [voices, setVoices] = useState<PiperVoice[]>([]);
+/** Les voix du serveur, et de quoi les redemander (la clé Google vient d'être enregistrée ou retirée). */
+export function useServerVoices(): [ServerVoice[], () => void] {
+  const [voices, setVoices] = useState<ServerVoice[]>([]);
+  const reload = () => void serverVoices(true).then(setVoices);
   useEffect(() => {
-    void piperVoices().then(setVoices);
+    void serverVoices().then(setVoices);
   }, []);
-  return voices;
+  return [voices, reload];
 }
 
 /** Coupe ce qui est en train d'être dit, quelle que soit la voix. */
@@ -112,18 +122,18 @@ export function cancelSpeech(): void {
 }
 
 /**
- * Dit un texte, phrase par phrase, avec la voix choisie : Piper si c'est elle (ou par défaut s'il répond), sinon la voix de
+ * Dit un texte, phrase par phrase, avec la voix choisie : une voix du serveur si c'est elle (ou par défaut s'il répond), sinon la voix de
  * l'appareil. Se termine à la fin de la lecture, ou quand on la coupe (cancelSpeech).
  */
 export async function say(text: string, prefs: VoicePrefs = loadVoicePrefs()): Promise<void> {
   cancelSpeech();
   const parts = sentences(text);
   if (parts.length === 0) return;
-  const piper = await piperVoices();
-  const chosen = prefs.voiceURI?.startsWith('piper:') ? prefs.voiceURI.slice('piper:'.length) : prefs.voiceURI === null ? piper[0]?.id : undefined;
-  if (chosen && piper.some((v) => v.id === chosen)) {
+  const server = await serverVoices();
+  const chosen = prefs.voiceURI?.startsWith('piper:') ? prefs.voiceURI.slice('piper:'.length) : prefs.voiceURI === null ? server[0]?.id : undefined;
+  if (chosen && server.some((v) => v.id === chosen)) {
     try {
-      return await sayWithPiper(parts, chosen, prefs.rate);
+      return await sayWithServer(parts, chosen, prefs.rate);
     } catch {
       // Le serveur n'a pas répondu pour la première phrase : la voix de l'appareil prend le relais.
     }
@@ -131,8 +141,8 @@ export async function say(text: string, prefs: VoicePrefs = loadVoicePrefs()): P
   return sayWithDevice(parts, prefs);
 }
 
-/** Piper : chaque phrase est demandée au serveur pendant que la précédente se lit. */
-function sayWithPiper(parts: string[], voice: string, rate: number): Promise<void> {
+/** Une voix du serveur : chaque phrase lui est demandée pendant que la précédente se lit. */
+function sayWithServer(parts: string[], voice: string, rate: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const controller = new AbortController();
     const urls: string[] = [];
@@ -511,25 +521,29 @@ export function useVoicePrefs(): [VoicePrefs, (patch: Partial<VoicePrefs>) => vo
 }
 
 /** En une ligne, pour les Réglages : « Google français (en ligne), vitesse ×1,2 ». */
-export function voiceSummary(prefs: VoicePrefs, voices: SpeechSynthesisVoice[], piper: PiperVoice[] = []): string {
-  const piperVoice = piper.find((v) => `piper:${v.id}` === prefs.voiceURI) ?? (prefs.voiceURI === null ? piper[0] : undefined);
+export function voiceSummary(prefs: VoicePrefs, voices: SpeechSynthesisVoice[], server: ServerVoice[] = []): string {
+  const serverVoice = server.find((v) => `piper:${v.id}` === prefs.voiceURI) ?? (prefs.voiceURI === null ? server[0] : undefined);
   const voice = voices.find((v) => v.voiceURI === prefs.voiceURI);
-  const name = piperVoice ? `${piperVoice.nom} (sur ton serveur)` : voice ? `${voice.name}${voice.localService ? '' : ' (en ligne)'}` : 'Voix française de l’appareil';
+  const name = serverVoice ? `${serverVoice.nom} (${whereOf(serverVoice)})` : voice ? `${voice.name}${voice.localService ? '' : ' (en ligne)'}` : 'Voix française de l’appareil';
   return `${name}, vitesse ${rateLabel(prefs.rate)}`;
 }
 
-/** La voix (celles de Piper sur le serveur, puis celles de l'appareil) et la vitesse de lecture, avec un essai. */
+/** La voix (celles de Google, de Piper, puis de l'appareil) et la vitesse de lecture, avec un essai. */
 export function VoiceFields({
   prefs,
   voices,
-  piper = [],
+  server = [],
   onChange,
 }: {
   prefs: VoicePrefs;
   voices: SpeechSynthesisVoice[];
-  piper?: PiperVoice[];
+  server?: ServerVoice[];
   onChange: (patch: Partial<VoicePrefs>) => void;
 }) {
+  const groups = [
+    { label: 'Voix de Google (Chirp 3 HD)', list: server.filter((v) => v.source === 'google') },
+    { label: 'Voix de Hive, sur ton serveur (Piper)', list: server.filter((v) => v.source === 'piper') },
+  ];
   const tryIt = () => void say('Bonjour, je suis Hive. Voici ma voix, à cette vitesse.', prefs);
   return (
     <>
@@ -537,15 +551,18 @@ export function VoiceFields({
         <label className="field">
           <span>Voix</span>
           <select value={prefs.voiceURI ?? ''} onChange={(e) => onChange({ voiceURI: e.target.value || null })}>
-            <option value="">{piper[0] ? `Par défaut (${piper[0].nom}, sur ton serveur)` : 'Voix française de l’appareil'}</option>
-            {piper.length > 0 && (
-              <optgroup label="Voix de Hive, sur ton serveur (Piper)">
-                {piper.map((v) => (
-                  <option key={v.id} value={`piper:${v.id}`}>
-                    {v.nom}
-                  </option>
-                ))}
-              </optgroup>
+            <option value="">{server[0] ? `Par défaut (${server[0].nom}, ${whereOf(server[0])})` : 'Voix française de l’appareil'}</option>
+            {groups.map(
+              ({ label, list }) =>
+                list.length > 0 && (
+                  <optgroup key={label} label={label}>
+                    {list.map((v) => (
+                      <option key={v.id} value={`piper:${v.id}`}>
+                        {v.nom}
+                      </option>
+                    ))}
+                  </optgroup>
+                ),
             )}
             {voices.length > 0 && (
               <optgroup label="Voix de cet appareil">
@@ -566,8 +583,9 @@ export function VoiceFields({
         <button onClick={tryIt}>Écouter</button>
       </div>
       <p className="muted small">
-        Pour cet appareil. Les voix de ton serveur (Piper) sont neuronales et restent chez toi ; celles de l’appareil passent souvent par
-        Google (« en ligne »). Sur Android, d’autres voix de l’appareil s’installent dans les réglages du téléphone, à « Synthèse vocale ».
+        Pour cet appareil. Les voix de Google sont les plus naturelles : le texte lu part chez Google. Celles de ton serveur (Piper)
+        restent chez toi ; celles de l’appareil passent souvent par Google (« en ligne »). Sur Android, d’autres voix de l’appareil
+        s’installent dans les réglages du téléphone, à « Synthèse vocale ».
       </p>
     </>
   );

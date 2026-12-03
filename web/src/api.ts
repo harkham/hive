@@ -553,6 +553,13 @@ export const settingsApi = {
   testApiKey: () => request<{ ok: boolean }>('POST', '/api/settings/anthropic/test'),
 };
 
+// ---- La clé Google des voix Chirp 3 HD (Réglages → Voix) : pour tous les appareils, jamais réaffichée.
+export const voiceApi = {
+  googleKey: () => request<{ configured: boolean }>('GET', '/api/voix/google'),
+  saveGoogleKey: (apiKey: string) => request<{ configured: boolean; voix: number }>('PUT', '/api/voix/google', { apiKey }),
+  deleteGoogleKey: () => request<{ configured: boolean }>('DELETE', '/api/voix/google'),
+};
+
 // ---- Chat
 export interface Conversation {
   id: number;
