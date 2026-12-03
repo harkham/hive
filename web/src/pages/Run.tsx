@@ -1,13 +1,25 @@
-// Inspecteur d'une exécution : tout ce qui s'est passé, tour par tour, avec les requêtes exactes envoyées à Claude.
+// Inspecteur d'une exécution : son avancement (ce que l'agent dit et décide), ou tout ce qui s'est passé, tour par tour,
+// avec les requêtes exactes envoyées à Claude. Le plus récent en haut.
 import { useEffect, useRef, useState } from 'react';
 import { api, type Run, type RunEvent } from '../api';
+import { elementsAvancement, paroleDe, resumeDetails } from '../avancement';
 import { Markdown } from '../markdown';
 import { dateTime, duration, ErrorBox, fileSize, Fold, go, Icon, Json, StatusBadge, tokens, usd, useData } from '../lib';
 
+type Mode = 'avancement' | 'detail';
+const MODES: Array<[Mode, string]> = [
+  ['avancement', 'Avancement'],
+  ['detail', 'Tout le détail'],
+];
+// Le mode choisi vaut pour toutes les exécutions, jusqu'au prochain choix.
+const MODE_KEY = 'hive-journal';
+
 export function RunPage({ id }: { id: number }) {
   const [run, setRun] = useState<Run>();
+  // Dans l'ordre du journal : la suite du sondage (lastId) et la dernière activité lisent le dernier événement.
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [error, setError] = useState<string>();
+  const [mode, setMode] = useState<Mode>(() => (localStorage.getItem(MODE_KEY) === 'detail' ? 'detail' : 'avancement'));
   const lastId = useRef(0);
   const { data: agents } = useData(api.agents, []);
 
@@ -42,6 +54,11 @@ export function RunPage({ id }: { id: number }) {
 
   if (error && !run) return <ErrorBox message={error} />;
   if (!run) return <p className="muted">Chargement…</p>;
+
+  const choisirMode = (choix: Mode) => {
+    setMode(choix);
+    localStorage.setItem(MODE_KEY, choix);
+  };
 
   const relaunch = async (dryRun: boolean) => {
     const { runId } = await api.startRun(run.agent_id, run.task, dryRun);
@@ -148,8 +165,17 @@ export function RunPage({ id }: { id: number }) {
       )}
       <RunFiles runId={run.id} status={run.status} />
 
-      <h2 className="section-title">Journal</h2>
-      <Timeline events={events} running={run.status === 'en_cours'} />
+      <div className="journal-head">
+        <h2 className="section-title">Journal</h2>
+        <div className="tabs" role="tablist" aria-label="Affichage du journal">
+          {MODES.map(([key, label]) => (
+            <button key={key} role="tab" aria-selected={mode === key} className={mode === key ? 'active' : ''} onClick={() => choisirMode(key)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {mode === 'avancement' ? <Avancement events={events} running={run.status === 'en_cours'} /> : <Timeline events={events} running={run.status === 'en_cours'} />}
     </>
   );
 }
@@ -203,27 +229,105 @@ function groupByTurn(events: RunEvent[]): Array<{ turn: number | null; events: R
   return groups;
 }
 
+function Attente() {
+  return (
+    <p className="waiting">
+      <span className="hex-glyph running" aria-hidden />
+      L’agent travaille…
+    </p>
+  );
+}
+
+// Les deux modes groupent dans l'ordre du journal, puis inversent à l'affichage. Un groupe a pour clé son premier
+// événement, qui ne change pas quand le groupe grandit : un repli ouvert reste ouvert, et sur le sien.
+
+/** Tout le détail, tour par tour, le plus récent en haut. */
 function Timeline({ events, running }: { events: RunEvent[]; running: boolean }) {
   return (
     <div className="timeline">
-      {groupByTurn(events).map((group, i) => (
-        <section key={i} className={group.turn ? 'turn' : 'turn plain'}>
-          {group.turn && <TurnHeader turn={group.turn} events={group.events} />}
+      {running && <Attente />}
+      {groupByTurn(events)
+        .reverse()
+        .map((group) => (
+          <section key={group.events[0]!.id} className={group.turn ? 'turn' : 'turn plain'}>
+            {group.turn && <TurnHeader turn={group.turn} events={group.events} />}
+            <ol>
+              {[...group.events].reverse().map((event) => (
+                <EventItem key={event.id} event={event} />
+              ))}
+            </ol>
+          </section>
+        ))}
+    </div>
+  );
+}
+
+/** Ce que l'agent dit et décide, le plus récent en haut ; chaque suite d'étapes de détail tient sur une ligne repliée. */
+function Avancement({ events, running }: { events: RunEvent[]; running: boolean }) {
+  const elements = elementsAvancement(events).reverse();
+  return (
+    <div className="timeline">
+      {running && <Attente />}
+      {elements.length > 0 && (
+        <section className="turn avancement">
           <ol>
-            {group.events.map((event) => (
-              <EventItem key={event.id} event={event} />
-            ))}
+            {elements.map((element) =>
+              element.type === 'details' ? (
+                <li key={`details-${element.events[0]!.id}`} className="event details">
+                  <Fold summary={resumeDetails(element.events)}>
+                    <ol>
+                      {[...element.events].reverse().map((event) => (
+                        <EventItem key={event.id} event={event} />
+                      ))}
+                    </ol>
+                  </Fold>
+                </li>
+              ) : (
+                <ElementAvancement key={element.event.id} event={element.event} />
+              ),
+            )}
           </ol>
         </section>
-      ))}
-      {running && (
-        <p className="waiting">
-          <span className="hex-glyph running" aria-hidden />
-          L’agent travaille…
-        </p>
       )}
     </div>
   );
+}
+
+/** Une phrase de l'agent en entier ; une note du harnais sur une ligne, son détail replié ; le reste comme dans le détail. */
+function ElementAvancement({ event }: { event: RunEvent }) {
+  const parole = paroleDe(event);
+  const heure = <time dateTime={event.at}>{new Date(event.at).toLocaleTimeString('fr-FR')}</time>;
+  if (parole) {
+    return (
+      <li className="event parole">
+        <div className="event-head">
+          <span className="event-type">{event.type === 'log' ? 'Claude Code' : 'Claude'}</span>
+          {heure}
+        </div>
+        <div className="event-body">
+          <div className="block text">{parole}</div>
+        </div>
+      </li>
+    );
+  }
+  if (event.type === 'log') {
+    return (
+      <li className="event log">
+        <div className="event-head">
+          <span className="event-title">{event.title}</span>
+          {heure}
+        </div>
+        {event.data != null && (
+          <div className="event-body">
+            <Fold summary="Détail">
+              <Json value={event.data} />
+            </Fold>
+          </div>
+        )}
+      </li>
+    );
+  }
+  return <EventItem event={event} />;
 }
 
 // Tout ce que Claude a lu : la partie hors cache, plus ce qui a été écrit dans le cache ou relu depuis le cache.

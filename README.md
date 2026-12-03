@@ -98,7 +98,9 @@ flowchart LR
     H --> V["<b>avec ton accord</b><br/>mis en attente dans « À valider »"]
 ```
 
-Tout ce qui se passe est écrit dans le journal de l'exécution, tour par tour.
+Tout ce qui se passe est écrit dans le journal de l'exécution, tour par tour. Sa page le montre le plus récent en
+haut, en deux modes : « Avancement » (ce que l'agent dit et décide ; chaque suite d'appels d'outils tient sur une ligne
+qui les compte, à déplier) et « Tout le détail » (les requêtes envoyées à Claude, ses réponses, chaque outil).
 
 ### Un harnais, c'est du code ; un agent, des données
 

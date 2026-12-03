@@ -410,6 +410,23 @@ code,
 .section-title {
   margin: 34px 0 12px;
 }
+/* Le titre du journal et ses deux modes, sur une ligne (sur deux, sur un téléphone). */
+.journal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0 24px;
+  margin: 34px 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+.journal-head .section-title {
+  margin: 0 0 10px;
+}
+.journal-head .tabs {
+  margin: 0;
+  border-bottom: 0;
+}
 .intro {
   margin-bottom: 14px;
 }
@@ -1268,6 +1285,20 @@ pre.plain {
 }
 .event.fin::before {
   background: var(--ok);
+}
+/* Le mode « Avancement » : les phrases de l'agent marquées comme ses réponses, le détail replié en retrait. */
+.event.parole::before {
+  background: var(--claude);
+}
+.event.details {
+  padding-bottom: 12px;
+}
+.event.details::before {
+  transform: scale(0.6);
+  background: var(--line);
+}
+.event.details > .fold > summary {
+  padding: 0;
 }
 .event-head {
   display: flex;
