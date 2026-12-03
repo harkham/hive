@@ -249,6 +249,20 @@ test('lancé par l’horaire et arrêté en route : une notification pour le sc�
   );
 });
 
+test('terminé : une notification avec le résultat final, pour les appareils abonnés à « Fin des scénarios »', async () => {
+  saveDevice({ endpoint: 'https://push.example/tablette', keys: { p256dh: 'p', auth: 'a' }, label: 'Tablette', topics: ['scenario'] });
+  const s = scenario([{ agent: 'offres', task: 'Cherche' }, { agent: 'lettre' }]);
+  const before = pushed.length;
+  const run = await startScenario(s.id, { trigger: 'manuel', claudeCall: claude }).done;
+  assert.equal(run.status, 'termine', run.error ?? '');
+  await tick();
+  // Le résultat de la dernière étape (pas celui d'Offres, que Lettre a repris), et rien pour le téléphone abonné aux erreurs.
+  assert.deepEqual(
+    pushed.slice(before).map((p) => [p.title, p.body]),
+    [['Scénario « Candidatures du jour » : terminé', 'Une lettre.']],
+  );
+});
+
 test('API : agent inconnu ou horaire invalide refusés ; les étapes gardent leur id ; ce qui attend ton geste par étape', async () => {
   const app = Fastify();
   // Comme src/app.ts : le message de l'erreur, dans { error }.

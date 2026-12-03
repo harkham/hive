@@ -9,13 +9,14 @@ import webpush from 'web-push';
 import { db, now, parseJson } from './db.ts';
 import { getSecret, setSecret } from './vault.ts';
 
-export type PushTopic = 'validation' | 'chat' | 'erreur' | 'agent';
+export type PushTopic = 'validation' | 'chat' | 'erreur' | 'agent' | 'scenario';
 
 export const TOPICS: Array<{ id: PushTopic; label: string }> = [
   { id: 'validation', label: 'Actions à valider' },
   { id: 'chat', label: 'Réponses de Hive, quand tu n’es pas dans la conversation' },
   { id: 'erreur', label: 'Erreurs des agents planifiés' },
   { id: 'agent', label: 'Messages des agents (outil notifier)' },
+  { id: 'scenario', label: 'Fin des scénarios, avec leur résultat' },
 ];
 
 /** Ce que reçoit le service worker du téléphone (web/public/sw.js). */

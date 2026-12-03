@@ -651,7 +651,7 @@ export const backupApi = {
 };
 
 // ---- Notifications
-export type PushTopic = 'validation' | 'chat' | 'erreur' | 'agent';
+export type PushTopic = 'validation' | 'chat' | 'erreur' | 'agent' | 'scenario';
 export interface PushDevice {
   id: string;
   label: string;

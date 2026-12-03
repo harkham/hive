@@ -7,6 +7,7 @@ const TOPIC_LABEL: Record<PushTopic, string> = {
   chat: 'Réponse de Hive',
   erreur: 'Erreur',
   agent: 'Message d’un agent',
+  scenario: 'Fin d’un scénario',
 };
 
 const plural = (n: number) => `${n} appareil${n > 1 ? 's' : ''}`;

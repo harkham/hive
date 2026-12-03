@@ -1118,6 +1118,16 @@ function runScenario(
       purgeScenarioIfSettled(id);
     }
     const finished = getScenarioRun(id)!;
+    // Terminé : son résultat final, pour ne pas avoir à ouvrir la page (sujet « Fin des scénarios », à activer par appareil).
+    if (finished.status === 'termine') {
+      const results = finalResults(graph, states);
+      notify('scenario', {
+        title: `${dryRun ? 'Simulation du scénario' : 'Scénario'} « ${finished.name} » : terminé`,
+        body: results.length > 0 ? excerpt(results.join(' · ')) : 'Aucun résultat à transmettre.',
+        url: `#/scenario-runs/${finished.id}`,
+        tag: `scenario-run-${finished.id}`,
+      });
+    }
     // Lancé par l'horaire et arrêté en route : personne ne l'a vu. Une notification pour le scénario (pas une par étape).
     if (finished.trigger === 'planifie' && finished.status === 'erreur') {
       notify('erreur', {
@@ -1131,6 +1141,19 @@ function runScenario(
   })();
 
   return { scenarioRunId: id, done };
+}
+
+/**
+ * Le résultat final d'une exécution terminée : ce qu'ont rendu les étapes terminées dont aucune suite n'a tourné après
+ * elles (le même calcul que la page de l'exécution, web/src/pages/ScenarioRun.tsx).
+ */
+function finalResults(graph: Graph, states: Record<string, StepState>): string[] {
+  return graph.steps.flatMap((step) => {
+    const state = states[step.id];
+    if (state?.status !== 'termine' || !state.result) return [];
+    const next = (graph.outgoing.get(step.id) ?? []).filter((l) => !graph.back.has(l) && l.to !== END).map((l) => states[l.to]?.status);
+    return next.some((status) => status === 'termine' || status === 'erreur') ? [] : [state.result];
+  });
 }
 
 /** Arrête une exécution de scénario : les étapes en cours s'arrêtent, les questions sont annulées, rien d'autre ne part. */

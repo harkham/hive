@@ -160,7 +160,9 @@ flowchart RL
   dans « À valider » ; le scénario les attend seulement si l'étape a l'option « attendre mes décisions »). On le
   lance à la main, en simulation ou selon un horaire.
   Un échec sans suite prévue arrête le scénario (pas un arrêt : il ne suit jamais la suite « si échec »), qui dit
-  pourquoi et te prévient s'il a été lancé par l'horaire. Garde-fous : un plafond en dollars par exécution, vérifié
+  pourquoi et te prévient s'il a été lancé par l'horaire. Un scénario terminé t'envoie son résultat final (sujet « Fin
+  des scénarios » : « Scénario « Candidatures du jour » : terminé », suivi du début de ce qu'a rendu la dernière
+  étape). Garde-fous : un plafond en dollars par exécution, vérifié
   avant chaque requête à Claude de chaque étape et des tâches qu'elles confient (aussi en simulation), et 30
   exécutions d'étapes au plus. Un scénario
   ne tourne pas deux fois à la fois, et il est figé au lancement.
@@ -583,6 +585,8 @@ appareil » abonne le téléphone aux notifications, sujet par sujet :
 - **Erreurs des agents lancés tout seuls** (planification, nouveauté), puisque personne n'était là pour les voir.
 - **Messages des agents** : l'outil `notifier` (paquet Notifications, à activer pour un agent) lui permet de te
   prévenir lui-même.
+- **Fin des scénarios** : un scénario terminé, avec le début de son résultat final ; un toucher ouvre son exécution.
+  Un appareil abonné avant l'arrivée de ce sujet doit le cocher dans Réglages.
 
 La page **Notifications** garde les 200 dernières envoyées, même quand aucun appareil n'est abonné au sujet ou que
 le téléphone ne les affiche pas. Le menu compte celles que tu n'as pas encore vues ; sur le téléphone, c'est la
