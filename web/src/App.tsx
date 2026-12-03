@@ -135,8 +135,10 @@ function Shell() {
               <div>
                 <dt>Aujourd’hui</dt>
                 <dd>
-                  {overview.runsToday} exécution{overview.runsToday > 1 ? 's' : ''}
-                  {overview.errorsToday ? <span className="bad-text">, {overview.errorsToday} en erreur</span> : null}
+                  <a href="#/historique" title="Les exécutions, dans l’Historique">
+                    {overview.runsToday} exécution{overview.runsToday > 1 ? 's' : ''}
+                    {overview.errorsToday ? <span className="bad-text">, {overview.errorsToday} en erreur</span> : null}
+                  </a>
                 </dd>
               </div>
               <div>
@@ -202,8 +204,12 @@ function Shell() {
             <div className="sheet-foot">
               {overview && (
                 <span className="muted small">
-                  Aujourd’hui {overview.runsToday} exécution{overview.runsToday > 1 ? 's' : ''}
-                  {overview.errorsToday ? <span className="bad-text">, {overview.errorsToday} en erreur</span> : null}, ce mois-ci{' '}
+                  Aujourd’hui{' '}
+                  <a href="#/historique" onClick={() => setMoreOpen(false)}>
+                    {overview.runsToday} exécution{overview.runsToday > 1 ? 's' : ''}
+                    {overview.errorsToday ? <span className="bad-text">, {overview.errorsToday} en erreur</span> : null}
+                  </a>
+                  , ce mois-ci{' '}
                   <a href="#/couts" onClick={() => setMoreOpen(false)}>
                     {overview.costMonth.toFixed(2)} $
                   </a>
