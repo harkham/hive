@@ -3,7 +3,7 @@
 // son à son service de reconnaissance (Google) ; la voix qui lit est celle du système.
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { ChatMessage } from './api';
-import { toSpeech, sentences } from './voice-text';
+import { isStopPhrase, toSpeech, sentences } from './voice-text';
 
 /**
  * La dictée du navigateur (Web Speech API). Chrome l'a, sur Android comme sur ordinateur : il envoie le son à son
@@ -320,7 +320,11 @@ export function useVoiceConversation({ send, messages }: { send: (text: string) 
       if (recognizer.current === recognition) recognizer.current = undefined;
       if (!active.current) return;
       const text = spoken.trim();
-      if (text) {
+      if (text && isStopPhrase(text)) {
+        // « Terminé », « stop », « au revoir »… : rien n'est envoyé à Hive, il dit au revoir et rend le micro.
+        setSaid('À plus tard.');
+        void speak('À plus tard.').then(() => active.current && stop());
+      } else if (text) {
         silent.current = 0;
         void ask(text);
       } else if (failure && FATAL.has(failure)) {

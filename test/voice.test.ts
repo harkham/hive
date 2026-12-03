@@ -1,7 +1,7 @@
 // Le texte lu à voix haute en conversation vocale (web/src/voice-text.ts) : sans Markdown, adresses ni sources.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sentences, toSpeech } from '../web/src/voice-text.ts';
+import { isStopPhrase, sentences, toSpeech } from '../web/src/voice-text.ts';
 
 test('le Markdown devient des phrases à dire ; adresses, code et liste des sources ne sont pas lus', () => {
   const reply = [
@@ -33,4 +33,13 @@ test('découpage en morceaux courts, coupés à la ponctuation puis aux espaces'
   assert.ok(parts.every((p) => p.length <= 100), JSON.stringify(parts));
   assert.equal(parts.join(' ').replace(/\s+/g, ' '), long.replace(/\s+/g, ' ').trim());
   assert.deepEqual(sentences(''), []);
+});
+
+test('une formule seule termine la conversation vocale ; une phrase plus longue part à Hive', () => {
+  for (const said of ['Terminé.', 'terminer', 'C’est terminé !', 'Stop', 'Arrête', 'Merci, c’est tout.', 'c\'est tout', 'Au revoir Hive', 'Hive, stop']) {
+    assert.equal(isStopPhrase(said), true, said);
+  }
+  for (const said of ['termine ma liste de courses', 'Arrête le rappel de demain', 'stop ou encore', 'au revoir et merci pour tout', '']) {
+    assert.equal(isStopPhrase(said), false, said);
+  }
 });

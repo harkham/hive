@@ -520,7 +520,11 @@ son harnais est lisible et modifiable, son rôle se modifie sur sa page.
   demandes pas. C'est la consigne ajoutée à ton message (`VOICE_NOTE` dans `src/api-chat.ts`) ; s'il confie la
   question à un agent, il ne lui demande que ce qu'il faut pour répondre. Pour répondre plus vite, Hive réfléchit en
   effort faible à l'oral (l'écrit garde l'effort réglé pour l'agent). Le chat garde tout l'échange. Un toucher sur
-  l'alvéole coupe la lecture ; trois silences de suite, « Terminer », Échap ou l'app en arrière-plan arrêtent tout.
+  l'alvéole coupe la lecture. Pour finir, dis « terminé » (ou « stop », « arrête », « c'est tout », « merci, c'est
+  tout », « au revoir », avec ou sans « Hive ») : la formule seule n'est pas envoyée à Hive, qui répond « À plus tard »
+  et ferme ; une phrase plus longue (« termine ma liste de courses ») lui part normalement. Le mot marche quand il
+  t'écoute, pas pendant qu'il parle (le micro est alors coupé). Trois silences de suite, « Terminer », Échap ou l'app en
+  arrière-plan arrêtent tout aussi.
 - **La personnalité de Hive** (Réglages, « Personnalité de Hive ») : deux textes libres, à l'écrit et à l'oral. Des
   styles tout faits (Direct, Chaleureux, Pince-sans-rire, Majordome) remplissent le texte en un clic, et tu peux le
   retoucher. Vide, c'est le ton de son rôle. La personnalité écrite s'ajoute à son rôle dans le prompt système (en

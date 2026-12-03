@@ -52,3 +52,23 @@ export function sentences(text: string, max = 200): string[] {
   }
   return parts;
 }
+
+/**
+ * Les formules qui terminent la conversation vocale, quand la phrase dite n'est que cela (« Terminé. », « Merci, c'est
+ * tout », « Au revoir Hive ») : une phrase plus longue (« termine ma liste de courses ») part à Hive. Comparées sans
+ * accents, ponctuation ni majuscules, car la dictée écrit parfois « terminer » pour « terminé ».
+ */
+const STOP_PHRASES = new Set(['termine', 'terminer', 'c est termine', 'stop', 'arrete', 'arreter', 'c est tout', 'merci c est tout', 'au revoir']);
+
+export function isStopPhrase(text: string): boolean {
+  const plain = text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    // « Hive » avant ou après la formule : « Stop, Hive », « Hive, c'est terminé ».
+    .replace(/^hive /, '')
+    .replace(/ hive$/, '');
+  return STOP_PHRASES.has(plain);
+}
