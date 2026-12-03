@@ -739,6 +739,7 @@ interdit de rediffuser les offres à des tiers.
 | `npm run agent -- <id> [--simulation] [--detail] "tâche"` | lancer un agent dans le terminal |
 | `npm run agent:debug -- <id> "tâche"` | la même chose, en attendant le débogueur |
 | `npm run nouveau-harnais -- <id> "Nom"` | créer un harnais sur mesure à partir du modèle (les agents se créent sur le site) |
+| `npm run apercu` | l'interface sur des données jetables, mot de passe déjà posé (voir CLAUDE.md) : pour regarder le rendu |
 | `npm test` | les tests, avec un faux Claude : rien n'est facturé |
 | `npm run typecheck` | vérifier les types (serveur et interface) |
 | `npm run build` | construire l'interface (`web/dist`), servie par l'API en production |

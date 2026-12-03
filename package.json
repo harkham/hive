@@ -16,6 +16,7 @@
     "mot-de-passe-oublie": "node --disable-warning=ExperimentalWarning src/mot-de-passe-oublie.ts",
     "agent:debug": "node --disable-warning=ExperimentalWarning --inspect-brk src/cli.ts",
     "nouveau-harnais": "node --disable-warning=ExperimentalWarning scripts/nouveau-harnais.ts",
+    "apercu": "node --disable-warning=ExperimentalWarning scripts/apercu.ts",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p web",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\""
   },
