@@ -17,8 +17,10 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
       - **Un serveur réel**, et une commande « avec ton accord » répondue depuis le téléphone. Vérifié avec un serveur
         SSH jetable : une réponse donnée après 6 minutes arrive bien à Claude Code (délai du serveur `hive` dans sa
         configuration MCP : sans lui, Claude Code abandonne un outil silencieux au bout de 5 minutes).
-      - **La production** : le conteneur Claude Code (deploy/README.md, « Claude Code sur le serveur ») est vérifié
-        dans un pod imité par Docker (cloison, vraie tâche, pont, attente de 6 minutes), pas encore sur nipoji.
+      - **La production** : le conteneur Claude Code (deploy/README.md, « Claude Code sur le serveur ») tourne sur
+        nipoji depuis le 2026-12-03 (cloison vérifiée : /data réduit aux clones, pas de clé du coffre, API de Hive
+        refusée depuis le pod, pont introuvable d'Internet). Vérifié en vrai dans un pod imité par Docker (tâche, pont,
+        attente de 6 minutes), pas encore sur nipoji : la première tâche attend le token dans la page du serveur.
       - **L'interface** vue sur captures seulement (clair, sombre, 400 px), avec des données d'exemple.
 
 - [ ] **Aucun vrai appel à Claude pour l'instant** (pas de clé API sur le Mac au moment de l'écriture). Saisir la clé
