@@ -254,6 +254,12 @@ function Reglages({ projet, models, onChange }: { projet: DevProjetDetail; model
             <ModeFusion projet={projet} onChange={onChange} />
           </SettingRow>
         )}
+        {/* Le déploiement n'a de sens que si le travail arrive seul dans la branche principale (fusion automatique, push direct). */}
+        {projet.depot && mode.mode !== 'pr' && (
+          <SettingRow id="projet-deploiement" {...etatDeploiement(projet)} name="Déploiement">
+            <DeploiementProjet projet={projet} onChange={onChange} />
+          </SettingRow>
+        )}
       </div>
       <p className="muted small projet-reglages-note">
         Pas de plafond en dollars : Claude Code travaille avec l’abonnement, jusqu’au seuil réglé dans{' '}
@@ -314,6 +320,70 @@ function AdvisorProjet({ projet, onChange }: { projet: DevProjetDetail; onChange
   );
 }
 
+/** La ligne du déploiement, repliée : où et quoi, ou ce qui l'empêche (un serveur supprimé, ou qui demande ton accord). */
+function etatDeploiement(projet: DevProjetDetail): { state: 'ok' | 'bad' | 'neutre'; info: string } {
+  if (!projet.deploiement) return { state: 'neutre', info: 'Aucun' };
+  const serveur = projet.serveurs.find((s) => s.id === projet.deploiement!.serveur);
+  if (!serveur) return { state: 'bad', info: 'Son serveur n’existe plus : choisis-en un autre' };
+  if (serveur.mode === 'accord') return { state: 'bad', info: `${serveur.name} demande ton accord pour chaque commande : pas de déploiement` };
+  return { state: 'ok', info: `Sur ${serveur.name} : ${projet.deploiement.commande}` };
+}
+
+function DeploiementProjet({ projet, onChange }: { projet: DevProjetDetail; onChange: () => void }) {
+  // Le serveur réglé, s'il existe encore ; sinon le premier (une fois enregistré, le réglage est réparé).
+  const [serveur, setServeur] = useState(projet.serveurs.find((s) => s.id === projet.deploiement?.serveur)?.id ?? projet.serveurs[0]?.id);
+  const [commande, setCommande] = useState(projet.deploiement?.commande ?? '');
+  const { busy, run, erreur } = useAction();
+  const principale = projet.vue.principale ?? projet.depot?.defaultBranch ?? 'main';
+  const modifie = commande.trim() !== (projet.deploiement?.commande ?? '') || (commande.trim() !== '' && serveur !== projet.deploiement?.serveur);
+  if (!projet.serveurs.length) {
+    return (
+      <p className="muted small">
+        Ajoute d’abord le serveur où déployer, dans <a href="#/dev">Développement</a> (Serveurs) : Hive y lance la commande en SSH.
+      </p>
+    );
+  }
+  return (
+    <>
+      <form
+        className="row form-pair with-action"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(() => projetApi.deploiement(projet.id, commande.trim() && serveur !== undefined ? { serveur, commande: commande.trim() } : null)).then((ok) => ok && onChange());
+        }}
+      >
+        <label className="field deploiement-serveur">
+          <span>Serveur</span>
+          <select value={serveur} onChange={(e) => setServeur(Number(e.target.value))}>
+            {projet.serveurs.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+                {s.mode === 'accord' ? ' (avec ton accord)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Commande</span>
+          <input className="mono" value={commande} onChange={(e) => setCommande(e.target.value)} placeholder="cd ~/mon-projet && ./deploy.sh" />
+        </label>
+        {modifie && (
+          <button className="primary" disabled={busy}>
+            Enregistrer
+          </button>
+        )}
+      </form>
+      <p className="muted small">
+        Quand le travail arrive dans {principale} (pull request fusionnée par Hive, ou poussé directement), Hive lance cette commande en SSH sur le serveur, 15 minutes au plus :
+        c’est elle qui récupère le code (<code>git pull</code>…) et le met en ligne. Le résultat va sur le ticket ; raté, une notification, et le ticket reste fini. Pas de
+        déploiement pour une pull request que tu fusionnes toi-même, ni sur un serveur « avec ton accord ». Vide : aucun déploiement.
+      </p>
+      {!projet.verification && <p className="muted small">Aucune vérification n’est réglée : du code que personne n’a testé partira en ligne.</p>}
+      <ErrorBox message={erreur} />
+    </>
+  );
+}
+
 const MODES: Array<{ mode: ModePublication; titre: string; detail: (principale: string) => string }> = [
   { mode: 'pr', titre: 'Pull request', detail: () => 'Hive ouvre une pull request ; tu relis et tu fusionnes. Le ticket attend dans « À valider ».' },
   {
@@ -360,7 +430,8 @@ function ensuite(projet: DevProjetDetail): string {
   const publication = !projet.depot
     ? 'gardé sur sa branche'
     : { pr: 'publié en pull request à relire', fusion: 'fusionné automatiquement', main: `poussé directement sur ${principale}` }[projet.depot.publication ?? 'pr'];
-  return projet.verification ? `Chaque ticket est vérifié par Hive, puis ${publication}.` : `Chaque ticket est ${publication}, sans vérification par Hive.`;
+  const deploye = projet.depot?.publication && projet.depot.publication !== 'pr' && projet.deploiement ? ' et déployé' : '';
+  return projet.verification ? `Chaque ticket est vérifié par Hive, puis ${publication}${deploye}.` : `Chaque ticket est ${publication}${deploye}, sans vérification par Hive.`;
 }
 
 // ---- Les tickets

@@ -560,6 +560,16 @@ textarea:focus {
 .form-pair.with-action {
   align-items: flex-end;
 }
+/* Le serveur du déploiement : un nom court, la place va à la commande. */
+.form-pair > .field.deploiement-serveur {
+  flex: 0 1 240px;
+}
+/* Sur téléphone, l'un sous l'autre : la liste prend toute la largeur, comme la commande. */
+@media (max-width: 600px) {
+  .form-pair > .field.deploiement-serveur {
+    flex-basis: 100%;
+  }
+}
 .compact-form {
   gap: 12px;
 }

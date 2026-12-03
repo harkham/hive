@@ -24,14 +24,15 @@ import { githubToken } from '../../src/core/github.ts';
 import { explicationPublication, publierTravail, type ModePublication, type Publication } from '../../src/core/publication.ts';
 import { lancerClaude } from '../../src/core/lanceur.ts';
 import { ouvrirPont, outilsPont } from '../../src/core/pont-mcp.ts';
-import { advisorDe, depotDe, verificationDe } from '../../src/core/projets.ts';
+import { advisorDe, deploiementDe, depotDe, verificationDe } from '../../src/core/projets.ts';
+import { decrireDeploiement, deployerApres, sectionDeploiement, type Deploiement } from '../../src/core/deploiement.ts';
 import { decrireVerification, verifier, type Verification } from '../../src/core/verification.ts';
 import { recordEvent } from '../../src/core/journal.ts';
 import { addUsage } from '../../src/core/runs.ts';
 import { sendPush } from '../../src/core/push.ts';
 import { askUser } from '../../src/core/questions.ts';
 import { isRunning } from '../../src/core/runner.ts';
-import { finirTicket, getTicket, prendreTicket, prochainTicket, recupererTickets, type Statut, type Ticket } from '../../src/core/tickets.ts';
+import { completerBilan, finirTicket, getTicket, prendreTicket, prochainTicket, recupererTickets, type Statut, type Ticket } from '../../src/core/tickets.ts';
 import { defineHarness, defineTool, z, type AgentContext } from '../../src/sdk.ts';
 
 /** Au-delà, Claude Code est arrêté (une attente de ton accord sur un serveur peut durer jusqu'à 4 heures). */
@@ -397,6 +398,7 @@ async function traiterTickets(
   const compte: Partial<Record<Exclude<Statut, 'en_cours'>, number>> = {};
   let arret: string | null = null;
   let panne: string | null = null;
+  let deploiementsRates = 0;
   for (let traites = 0; ; ) {
     if (consigne.mode === 'nombre' && traites >= consigne.n) break;
     let ticket: Ticket | undefined;
@@ -431,6 +433,7 @@ async function traiterTickets(
     compte[issue.statut] = (compte[issue.statut] ?? 0) + 1;
     faits.push(`- n°${ticket.id} « ${ticket.titre} » : ${LIBELLE[issue.statut]}${issue.detail ? ` (${issue.detail})` : ''}`);
     if (issue.panne) panne = issue.panne;
+    if (issue.deploiementRate) deploiementsRates++;
     if (issue.stop) {
       arret = issue.stop;
       break;
@@ -440,10 +443,10 @@ async function traiterTickets(
   ctx.signal.throwIfAborted();
   if (panne) throw new Error(`Tickets non traités : ${panne} (le ticket est resté « À faire »).`);
   if (!faits.length) return arret ? `Aucun ticket traité : ${arret}` : 'Aucun ticket à faire.';
-  const resume = (['a_valider', 'bloque', 'fini', 'a_faire'] as const)
-    .filter((s) => compte[s])
-    .map((s) => `${compte[s]} ${LIBELLE[s]}`)
-    .join(', ');
+  const resume = [
+    ...(['a_valider', 'bloque', 'fini', 'a_faire'] as const).filter((s) => compte[s]).map((s) => `${compte[s]} ${LIBELLE[s]}`),
+    ...(deploiementsRates ? [`${deploiementsRates} déploiement${deploiementsRates > 1 ? 's' : ''} raté${deploiementsRates > 1 ? 's' : ''}`] : []),
+  ].join(', ');
   // Prévenir sur le téléphone : un ticket bloqué attend ta réponse, une pull request ta relecture.
   void sendPush('agent', { title: `${ctx.agent.name} : tickets traités`, body: resume, url: `#/dev/${ctx.agent.id}`, tag: `tickets-${ctx.agent.id}-${ctx.run.id}` }).catch(() => undefined);
   return [`${faits.length} ticket${faits.length > 1 ? 's' : ''} traité${faits.length > 1 ? 's' : ''} : ${resume}.`, faits.join('\n'), arret ? `Arrêt : ${arret}` : null]
@@ -459,7 +462,7 @@ async function traiterUnTicket(
   mode: ModePublication,
   ticket: Ticket,
   contexte: string,
-): Promise<{ statut: Exclude<Statut, 'en_cours'>; detail: string | null; stop?: string; panne?: string }> {
+): Promise<{ statut: Exclude<Statut, 'en_cours'>; detail: string | null; stop?: string; panne?: string; deploiementRate?: boolean }> {
   ctx.log(`Ticket n°${ticket.id} : ${ticket.titre}`);
   const passage = { ticketId: ticket.id, bilan: null as string | null, question: null as string | null, masquer: (t: string) => t.replaceAll(token, '[secret masqué]') };
   passages.set(ctx.run.id, passage);
@@ -538,8 +541,23 @@ async function traiterUnTicket(
   });
   if (!range) ctx.log(`Ticket n°${ticket.id} déplacé ou supprimé pendant le travail : laissé tel quel.`);
   ctx.log(`Ticket n°${ticket.id} : ${LIBELLE[issue.statut]}`, issue);
-  const detail = publication && github ? decrirePublication(publication, github) : issue.statut === 'bloque' ? extrait(issue.question ?? '', 120) : null;
-  return { statut: issue.statut, detail, ...(issue.stop ? { stop: issue.stop } : {}), ...(issue.panne ? { panne: issue.panne } : {}) };
+  // Arrivé dans la branche principale : le déploiement du projet, s'il est réglé. Le ticket est déjà rangé (« Fini ») :
+  // un redémarrage pendant le déploiement ne le remet pas à faire. Le résultat s'ajoute à son bilan ; raté, il reste fini.
+  const deploiement = publication ? await deployer(ctx, publication) : null;
+  if (deploiement && range) completerBilan(ticket.id, sectionDeploiement(deploiement));
+  const detail =
+    publication && github
+      ? `${decrirePublication(publication, github)}${deploiement ? (deploiement.ok ? ', déployé' : ', déploiement raté') : ''}`
+      : issue.statut === 'bloque'
+        ? extrait(issue.question ?? '', 120)
+        : null;
+  return {
+    statut: issue.statut,
+    detail,
+    ...(issue.stop ? { stop: issue.stop } : {}),
+    ...(issue.panne ? { panne: issue.panne } : {}),
+    ...(deploiement && !deploiement.ok ? { deploiementRate: true } : {}),
+  };
 }
 
 /** La vérification du projet, si elle est réglée (et l'exécution pas arrêtée) ; null sinon. */
@@ -550,6 +568,16 @@ async function verifierTravail(ctx: AgentContext): Promise<Verification | null> 
   const verif = await verifier(ctx.agent.id, commande, ctx.signal);
   ctx.log(`Vérification ${decrireVerification(verif)}`, verif);
   return verif;
+}
+
+/** Le déploiement du projet, si le travail est arrivé dans la branche principale et qu'il est réglé ; null sinon. */
+async function deployer(ctx: AgentContext, publication: Publication): Promise<Deploiement | null> {
+  const reglage = publication.etat === 'pr' ? null : deploiementDe(ctx.agent.id);
+  if (!reglage) return null;
+  ctx.log(`Déploiement : ${reglage.commande}`);
+  const d = await deployerApres(ctx.agent.id, publication, ctx.signal);
+  if (d) ctx.log(`Déploiement ${decrireDeploiement(d)}`, d);
+  return d;
 }
 
 /** Le résultat de la vérification, pour la pull request (avec la fin de sa sortie si elle a échoué). */
@@ -575,7 +603,8 @@ async function publier(ctx: AgentContext, github: AccesGithub, mode: ModePublica
     });
     ctx.log(`Publication : ${decrirePublication(publication, github)}`, publication);
     const ligne = publication.etat === 'principale' ? `Poussé directement sur ${github.defaultBranch}.` : `Pull request${publication.etat === 'fusionnee' ? ' fusionnée' : ''} : ${publication.pr?.url}`;
-    return publication.note ? `${ligne}\n${publication.note}` : ligne;
+    const deploiement = await deployer(ctx, publication);
+    return [ligne, publication.note, deploiement ? sectionDeploiement(deploiement) : null].filter(Boolean).join('\n');
   } catch (error) {
     // Le travail n'est pas perdu : la branche reste dans l'espace de travail (« Publier » sur la page du projet).
     const message = explicationPublication(error);

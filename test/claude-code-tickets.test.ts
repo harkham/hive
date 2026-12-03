@@ -165,6 +165,30 @@ test('le mode de fusion : réglé par projet relié à GitHub, refusé pour un p
   db().prepare("DELETE FROM dev_settings WHERE key = 'projets'").run();
 });
 
+test('le déploiement : réglé par projet (un serveur et une commande), la page le montre avec les serveurs, null le retire', async () => {
+  const { createServeur, deleteServeur } = await import('../src/core/serveurs.ts');
+  const page = async () => (await app.inject({ method: 'GET', url: '/api/dev/projets/projet' })).json();
+  assert.equal((await page()).deploiement, null, 'aucun par défaut');
+  const inconnu = await app.inject({ method: 'PUT', url: '/api/dev/projets/projet/deploiement', payload: { deploiement: { serveur: 9999, commande: 'x' } } });
+  assert.equal(inconnu.statusCode, 400, 'un serveur qui n’existe pas');
+  const serveur = createServeur({ name: 'nipo', host: '192.0.2.1', port: 22, username: 'hive', mode: 'auto' });
+  const ok = await app.inject({ method: 'PUT', url: '/api/dev/projets/projet/deploiement', payload: { deploiement: { serveur: serveur.id, commande: 'cd ~/p && ./deploy.sh' } } });
+  assert.equal(ok.statusCode, 200, ok.body);
+  const vue = await page();
+  assert.deepEqual(vue.deploiement, { serveur: serveur.id, commande: 'cd ~/p && ./deploy.sh' });
+  assert.deepEqual(vue.serveurs, [{ id: serveur.id, name: 'nipo', mode: 'auto' }]);
+  await app.inject({ method: 'PUT', url: '/api/dev/projets/projet/deploiement', payload: { deploiement: null } });
+  assert.equal((await page()).deploiement, null);
+  deleteServeur(serveur.id);
+  // Le résultat d'un déploiement s'ajoute au bilan du ticket déjà rangé (ou le fait, s'il n'en avait pas).
+  const ticket = t.creerTicket('projet', { titre: 'déployé' });
+  t.completerBilan(ticket.id, '**Déploiement** sur nipo : réussi en 3 s.');
+  assert.equal(t.getTicket(ticket.id)!.bilan, '**Déploiement** sur nipo : réussi en 3 s.');
+  t.completerBilan(ticket.id, 'Et encore.');
+  assert.equal(t.getTicket(ticket.id)!.bilan, '**Déploiement** sur nipo : réussi en 3 s.\n\nEt encore.');
+  viderTickets();
+});
+
 test('l’advisor : coché ou décoché par projet (local ou relié à GitHub), la page du projet le montre', async () => {
   const page = async () => (await app.inject({ method: 'GET', url: '/api/dev/projets/projet' })).json();
   assert.equal((await page()).advisor, false, 'décoché par défaut');

@@ -22,7 +22,19 @@ import { explicationPublication, publierBranche } from './core/publication.ts';
 import { deLaBoucleLocale } from './api-auth.ts';
 import { contenuMcp, pontPour } from './core/pont-mcp.ts';
 import { versionClaude } from './core/lanceur.ts';
-import { advisorDe, choisirAdvisor, choisirPublication, choisirVerification, connecterDepot, depotDe, listProjets, oublierEspace, verificationDe } from './core/projets.ts';
+import {
+  advisorDe,
+  choisirAdvisor,
+  choisirDeploiement,
+  choisirPublication,
+  choisirVerification,
+  connecterDepot,
+  deploiementDe,
+  depotDe,
+  listProjets,
+  oublierEspace,
+  verificationDe,
+} from './core/projets.ts';
 import { deleteAgent, getAgent } from './core/registry.ts';
 import { isAgentRunning, isRunning, startRun } from './core/runner.ts';
 import {
@@ -152,6 +164,9 @@ export async function registerDevApi(app: FastifyInstance): Promise<void> {
       name: projet.def!.name,
       depot: depotDe(projet.id),
       verification: verificationDe(projet.id),
+      deploiement: deploiementDe(projet.id),
+      // De quoi choisir le serveur du déploiement (et dire s'il demande ton accord).
+      serveurs: listServeurs().map(({ id, name, mode }) => ({ id, name, mode })),
       advisor: advisorDe(projet.id),
       running,
       lastRun: lastRun(projet.id) ?? null,
@@ -220,6 +235,12 @@ export async function registerDevApi(app: FastifyInstance): Promise<void> {
     const projet = projetOu404(AgentId.parse(req.params).id);
     const { commande } = z.object({ commande: z.string().max(1000).nullable() }).parse(req.body);
     return { verification: choisirVerification(projet.id, commande) };
+  });
+  // Le déploiement : la commande que Hive lance sur un serveur quand le travail arrive dans la branche principale (null : aucun).
+  app.put('/api/dev/projets/:id/deploiement', async (req) => {
+    const projet = projetOu404(AgentId.parse(req.params).id);
+    const { deploiement } = z.object({ deploiement: z.object({ serveur: z.number().int(), commande: z.string().max(1000) }).nullable() }).parse(req.body);
+    return { deploiement: choisirDeploiement(projet.id, deploiement) };
   });
   // L'advisor : Claude Code consulte Fable quand il le juge utile (décoché par défaut).
   app.put('/api/dev/projets/:id/advisor', async (req) => {

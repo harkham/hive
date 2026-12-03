@@ -308,8 +308,8 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
 - **Un tableau de tickets par projet** (page du projet, depuis Développement) : la page a trois onglets, **Tickets**
   (le tableau, ouvert par défaut ; le nombre de tickets qui attendent ton geste, bloqués ou à valider, sur l'onglet),
   **Dépôt** et **Réglages** (tout ce qui règle le projet au même endroit : le lancement automatique et son horaire, la
-  tâche habituelle, le modèle, l'advisor, la vérification et le mode de fusion ; les trois premiers sont ceux de son
-  agent, repris de sa page). Un ticket s'ouvre dans un panneau à droite,
+  tâche habituelle, le modèle, l'advisor, la vérification, le mode de fusion et le déploiement ; les trois premiers sont
+  ceux de son agent, repris de sa page). Un ticket s'ouvre dans un panneau à droite,
   par-dessus le tableau (tout l'écran sur téléphone). Cinq colonnes, À faire, En cours, Bloqué, À valider et Fini.
   Tu écris les tickets (un titre, ce que Claude Code doit savoir) et tu les ordonnes ;
   « Traiter… » lance le premier, les N premiers, ceux que tu coches, ou tous. La tâche s'écrit en clair (« Traiter
@@ -338,6 +338,17 @@ plutôt qu'avec la clé API, et lui donne accès à tes serveurs en SSH.
   sortie) va sur le ticket et dans la pull request ; ratée, pas de fusion automatique ni de push direct : une pull
   request attend ta décision. Claude Code n'a alors pas à la lancer en entier : il installe ce qu'il faut et lance des
   commandes ciblées.
+
+  **Le déploiement** : avec la fusion automatique ou le push direct, un réglage de plus, un serveur (de la liste des
+  serveurs, plus bas) et une commande (par exemple `cd ~/mon-projet && ./deploy.sh`). Chaque fois qu'un travail arrive
+  dans la branche principale, Hive lance cette commande lui-même, en SSH sur ce serveur, 15 minutes au plus
+  (`src/core/deploiement.ts`) : c'est elle qui récupère le code et le met en ligne, Hive ne fait que la lancer. Le
+  résultat va dans le bilan du ticket (avec la fin de la sortie s'il a raté) ; raté, le ticket reste **Fini** (le
+  travail est déjà dans la branche principale) et la notification le dit. Pas de déploiement pour une pull request que
+  tu fusionnes toi-même, ni sur un serveur « avec ton accord » (personne n'est là pour répondre) ; un déploiement raté
+  ne se relance pas depuis Hive. La commande a les droits de l'utilisateur du serveur : sans relecture, ce que Claude
+  Code a écrit part en ligne avec ces droits. Pas de déploiement sur le projet de Hive lui-même : redéployer son pod
+  couperait Hive en pleine commande.
 
   **L'advisor Fable** : un interrupteur dans les réglages du projet (désactivé par défaut). Cochée, Hive lance Claude Code avec
   `--advisor fable` : il demande l'avis de Fable, un modèle plus fort, quand il le juge utile (en général avant de se

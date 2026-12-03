@@ -10,6 +10,7 @@ import { authGithub, espaceDe, espacesDir, git, infoEspace, type EspaceInfo } fr
 import { getGithubRepo, githubToken } from './github.ts';
 import type { ModePublication } from './publication.ts';
 import { createAgent, getReadyAgent, listAgents } from './registry.ts';
+import { getServeur } from './serveurs.ts';
 import { getSettings } from './settings.ts';
 
 export interface ProjetDepot {
@@ -158,6 +159,36 @@ export function choisirVerification(agentId: string, commande: string | null): s
   else delete all[agentId];
   db()
     .prepare("INSERT INTO dev_settings (key, value, updated_at) VALUES ('verifications', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+    .run(JSON.stringify(all), now());
+  return all[agentId] ?? null;
+}
+
+// ---- Le déploiement d'un projet : la commande que Hive lance sur un de tes serveurs quand le travail arrive dans la
+// branche principale (src/core/deploiement.ts)
+
+export interface ReglageDeploiement {
+  /** L'id du serveur (il garde le réglage s'il est renommé). */
+  serveur: number;
+  commande: string;
+}
+
+function deploiements(): Record<string, ReglageDeploiement> {
+  const row = db().prepare("SELECT value FROM dev_settings WHERE key = 'deploiements'").get() as { value: string } | undefined;
+  return parseJson<Record<string, ReglageDeploiement>>(row?.value) ?? {};
+}
+
+/** Le déploiement réglé pour le projet, ou null. */
+export function deploiementDe(agentId: string): ReglageDeploiement | null {
+  return deploiements()[agentId] ?? null;
+}
+
+export function choisirDeploiement(agentId: string, reglage: ReglageDeploiement | null): ReglageDeploiement | null {
+  if (reglage && !getServeur(reglage.serveur)) throw Object.assign(new Error(`Serveur inconnu : ${reglage.serveur}`), { statusCode: 400 });
+  const all = deploiements();
+  if (reglage?.commande.trim()) all[agentId] = { serveur: reglage.serveur, commande: reglage.commande.trim() };
+  else delete all[agentId];
+  db()
+    .prepare("INSERT INTO dev_settings (key, value, updated_at) VALUES ('deploiements', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
     .run(JSON.stringify(all), now());
   return all[agentId] ?? null;
 }

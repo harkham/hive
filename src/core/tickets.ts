@@ -146,6 +146,13 @@ export function recupererTickets(agentId: string, enCours: (runId: number) => bo
 
 // ---- Pour le traitement par Claude Code (harnais/claude-code)
 
+/** Ajoute un paragraphe au bilan d'un ticket déjà rangé : le déploiement, qui suit sa fusion. */
+export function completerBilan(id: number, texte: string): void {
+  const ticket = getTicket(id);
+  if (!ticket) return;
+  db().prepare('UPDATE dev_tickets SET bilan = ?, updated_at = ? WHERE id = ?').run(ticket.bilan ? `${ticket.bilan}\n\n${texte}` : texte, now(), id);
+}
+
 /** Le prochain ticket « À faire », dans l'ordre de la colonne. */
 export function prochainTicket(agentId: string): Ticket | undefined {
   return db().prepare("SELECT * FROM dev_tickets WHERE agent_id = ? AND statut = 'a_faire' ORDER BY position, id LIMIT 1").get(agentId) as unknown as
