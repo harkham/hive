@@ -102,6 +102,321 @@
   --write: #a78bfa;
 }
 
+/*
+ * Les palettes complètes (Palenight, Catppuccin, Tokyo Night, Rosé Pine, Menthe et rose) : elles changent aussi les
+ * fonds, les textes et les traits, en clair et en sombre (le thème reste au choix). Chaque bloc redonne toutes les
+ * variables, sinon celles du clair resteraient en sombre. Texte à 4,5:1 au moins sur tous les fonds, et pastilles
+ * comprises sur les cartes ; en clair, une pastille posée sur le fond de la page ou un fond creusé descend vers 4:1,
+ * comme avec Miel.
+ */
+/* « Palenight » : le fond indigo du thème d'éditeur Material Palenight, son violet pour ton geste, son bleu pour
+ * Claude. Il n'existe qu'en sombre : la version claire est à nous, dans les mêmes teintes. */
+:root[data-palette='palenight'] {
+  --paper: #eeeff8;
+  --surface: #ffffff;
+  --raised: #f6f6fc;
+  --sunken: #e2e4f2;
+  --ink: #232635;
+  --muted: #4c5275;
+  --faint: #5d6389;
+  --line: #d8dbec;
+  --line-strong: #adb2d0;
+  --honey: #8a3fb8;
+  --honey-fill: #c792ea;
+  --honey-ink: #1b1e2b;
+  --claude: #3459ce;
+  --write: #0b6c87;
+  --ok: #376e19;
+  --bad: #bc2442;
+  --shadow: 0 1px 2px rgb(35 38 53 / 0.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette='palenight']:not([data-theme='light']) {
+    --paper: #232635;
+    --surface: #292d3e;
+    --raised: #30344a;
+    --sunken: #1b1e2b;
+    --ink: #dde1f6;
+    --muted: #a6accd;
+    --faint: #969cc2;
+    --line: #363a52;
+    --line-strong: #4e5374;
+    --honey: #dda3f0;
+    --honey-fill: #c792ea;
+    --honey-ink: #1b1e2b;
+    --claude: #91b4ff;
+    --write: #89ddff;
+    --ok: #c3e88d;
+    --bad: #ff94a4;
+    --shadow: none;
+  }
+}
+:root[data-palette='palenight'][data-theme='dark'] {
+  --paper: #232635;
+  --surface: #292d3e;
+  --raised: #30344a;
+  --sunken: #1b1e2b;
+  --ink: #dde1f6;
+  --muted: #a6accd;
+  --faint: #969cc2;
+  --line: #363a52;
+  --line-strong: #4e5374;
+  --honey: #dda3f0;
+  --honey-fill: #c792ea;
+  --honey-ink: #1b1e2b;
+  --claude: #91b4ff;
+  --write: #89ddff;
+  --ok: #c3e88d;
+  --bad: #ff94a4;
+  --shadow: none;
+}
+/* « Catppuccin » : Mocha en sombre, Latte en clair. Les teintes de Latte sont assombries (même teinte) : telles quelles,
+ * plusieurs passent sous 4,5:1. Le texte aussi, pour que le secondaire se distingue du plus discret. */
+:root[data-palette='catppuccin'] {
+  --paper: #e6e9ef;
+  --surface: #eff1f5;
+  --raised: #f5f6f9;
+  --sunken: #dce0e8;
+  --ink: #393b4e;
+  --muted: #4c4e5f;
+  --faint: #5e6170;
+  --line: #ccd0da;
+  --line-strong: #acb0be;
+  --honey: #7920ef;
+  --honey-fill: #8839ef;
+  --honey-ink: #eff1f5;
+  --claude: #0a52e1;
+  --write: #0d6a6d;
+  --ok: #296c1e;
+  --bad: #b90f34;
+  --shadow: 0 1px 2px rgb(57 59 78 / 0.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette='catppuccin']:not([data-theme='light']) {
+    --paper: #181825;
+    --surface: #1e1e2e;
+    --raised: #262637;
+    --sunken: #11111b;
+    --ink: #cdd6f4;
+    --muted: #a6adc8;
+    --faint: #9399b2;
+    --line: #313244;
+    --line-strong: #45475a;
+    --honey: #cba6f7;
+    --honey-fill: #cba6f7;
+    --honey-ink: #11111b;
+    --claude: #89b4fa;
+    --write: #94e2d5;
+    --ok: #a6e3a1;
+    --bad: #f38ba8;
+    --shadow: none;
+  }
+}
+:root[data-palette='catppuccin'][data-theme='dark'] {
+  --paper: #181825;
+  --surface: #1e1e2e;
+  --raised: #262637;
+  --sunken: #11111b;
+  --ink: #cdd6f4;
+  --muted: #a6adc8;
+  --faint: #9399b2;
+  --line: #313244;
+  --line-strong: #45475a;
+  --honey: #cba6f7;
+  --honey-fill: #cba6f7;
+  --honey-ink: #11111b;
+  --claude: #89b4fa;
+  --write: #94e2d5;
+  --ok: #a6e3a1;
+  --bad: #f38ba8;
+  --shadow: none;
+}
+/* « Tokyo Night » : Night en sombre, Day en clair. Le bleu pour ton geste, le magenta (un peu plus rose que l'original,
+ * pour ne pas se confondre avec le bleu) pour Claude. Le texte de Day, bleu à l'origine, est ici un bleu nuit. */
+:root[data-palette='tokyo'] {
+  --paper: #e1e2e7;
+  --surface: #eef0f5;
+  --raised: #f5f6f9;
+  --sunken: #d5d6db;
+  --ink: #343b58;
+  --muted: #444c6a;
+  --faint: #545c7c;
+  --line: #c4c8da;
+  --line-strong: #a8aecb;
+  --honey: #145ab6;
+  --honey-fill: #2a72d8;
+  --honey-ink: #ffffff;
+  --claude: #7418f1;
+  --write: #006183;
+  --ok: #47632d;
+  --bad: #b60a38;
+  --shadow: 0 1px 2px rgb(52 59 88 / 0.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette='tokyo']:not([data-theme='light']) {
+    --paper: #16161e;
+    --surface: #1a1b26;
+    --raised: #222333;
+    --sunken: #121218;
+    --ink: #c0caf5;
+    --muted: #a5aed9;
+    --faint: #8a92bd;
+    --line: #292e42;
+    --line-strong: #3b4261;
+    --honey: #7aa2f7;
+    --honey-fill: #7aa2f7;
+    --honey-ink: #16161e;
+    --claude: #d2a6f7;
+    --write: #7dcfff;
+    --ok: #9ece6a;
+    --bad: #f7768e;
+    --shadow: none;
+  }
+}
+:root[data-palette='tokyo'][data-theme='dark'] {
+  --paper: #16161e;
+  --surface: #1a1b26;
+  --raised: #222333;
+  --sunken: #121218;
+  --ink: #c0caf5;
+  --muted: #a5aed9;
+  --faint: #8a92bd;
+  --line: #292e42;
+  --line-strong: #3b4261;
+  --honey: #7aa2f7;
+  --honey-fill: #7aa2f7;
+  --honey-ink: #16161e;
+  --claude: #d2a6f7;
+  --write: #7dcfff;
+  --ok: #9ece6a;
+  --bad: #f7768e;
+  --shadow: none;
+}
+/* « Rosé Pine » : Main en sombre, Dawn en clair. Le rose pour ton geste, l'iris pour Claude, l'or pour les écritures.
+ * Assombris pour Dawn, le rose, l'or et le rouge se rejoignaient : le rose y tire vers la terre cuite, l'or vers
+ * l'olive, le rouge vers le framboise. */
+:root[data-palette='rosepine'] {
+  --paper: #f2e9e1;
+  --surface: #fffaf3;
+  --raised: #faf4ed;
+  --sunken: #ebe0d6;
+  --ink: #423e63;
+  --muted: #534f6f;
+  --faint: #64607b;
+  --line: #dfdad9;
+  --line-strong: #bdb5b8;
+  --honey: #a5462a;
+  --honey-fill: #d7827e;
+  --honey-ink: #191724;
+  --claude: #6f5989;
+  --write: #776200;
+  --ok: #286983;
+  --bad: #9c2a63;
+  --shadow: 0 1px 2px rgb(66 62 99 / 0.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette='rosepine']:not([data-theme='light']) {
+    --paper: #191724;
+    --surface: #1f1d2e;
+    --raised: #26233a;
+    --sunken: #14121d;
+    --ink: #e0def4;
+    --muted: #b7b4cc;
+    --faint: #8e8aa3;
+    --line: #2c2a3e;
+    --line-strong: #403d52;
+    --honey: #ebbcba;
+    --honey-fill: #ebbcba;
+    --honey-ink: #191724;
+    --claude: #c4a7e7;
+    --write: #f6c177;
+    --ok: #9ccfd8;
+    --bad: #ee7c9b;
+    --shadow: none;
+  }
+}
+:root[data-palette='rosepine'][data-theme='dark'] {
+  --paper: #191724;
+  --surface: #1f1d2e;
+  --raised: #26233a;
+  --sunken: #14121d;
+  --ink: #e0def4;
+  --muted: #b7b4cc;
+  --faint: #8e8aa3;
+  --line: #2c2a3e;
+  --line-strong: #403d52;
+  --honey: #ebbcba;
+  --honey-fill: #ebbcba;
+  --honey-ink: #191724;
+  --claude: #c4a7e7;
+  --write: #f6c177;
+  --ok: #9ccfd8;
+  --bad: #ee7c9b;
+  --shadow: none;
+}
+/* « Menthe et rose » : un fond ardoise, la menthe pour ton geste, le rose pour Claude, le bleu qui les relie pour les
+ * écritures ; le rouge tire vers l'orangé pour ne pas se confondre avec le rose. Pensée en sombre : la version claire
+ * est à nous. */
+:root[data-palette='menthe'] {
+  --paper: #f1f3f4;
+  --surface: #ffffff;
+  --raised: #f7f8f9;
+  --sunken: #e8eaed;
+  --ink: #202124;
+  --muted: #4d5156;
+  --faint: #5f6368;
+  --line: #dadce0;
+  --line-strong: #bdc1c6;
+  --honey: #0b6d62;
+  --honey-fill: #5dcdbb;
+  --honey-ink: #0d2420;
+  --claude: #a04374;
+  --write: #4a5bb8;
+  --ok: #3b6e13;
+  --bad: #bd201d;
+  --shadow: 0 1px 2px rgb(32 33 36 / 0.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette='menthe']:not([data-theme='light']) {
+    --paper: #222329;
+    --surface: #272930;
+    --raised: #2e3038;
+    --sunken: #1c1d22;
+    --ink: #e4e6eb;
+    --muted: #a8adb7;
+    --faint: #9298a3;
+    --line: #34363f;
+    --line-strong: #4a4d58;
+    --honey: #5dcdbb;
+    --honey-fill: #5dcdbb;
+    --honey-ink: #0d2420;
+    --claude: #e09bb8;
+    --write: #a3b4f0;
+    --ok: #a5d98c;
+    --bad: #ff8e61;
+    --shadow: none;
+  }
+}
+:root[data-palette='menthe'][data-theme='dark'] {
+  --paper: #222329;
+  --surface: #272930;
+  --raised: #2e3038;
+  --sunken: #1c1d22;
+  --ink: #e4e6eb;
+  --muted: #a8adb7;
+  --faint: #9298a3;
+  --line: #34363f;
+  --line-strong: #4a4d58;
+  --honey: #5dcdbb;
+  --honey-fill: #5dcdbb;
+  --honey-ink: #0d2420;
+  --claude: #e09bb8;
+  --write: #a3b4f0;
+  --ok: #a5d98c;
+  --bad: #ff8e61;
+  --shadow: none;
+}
+
 /* ---- Base */
 *,
 *::before,
@@ -4477,6 +4792,10 @@ label.file-button.primary:hover {
 }
 .palette-nuancier > span + span {
   margin-left: -8px;
+}
+/* Le fond de la palette : cerné, sinon il disparaît sur une carte de même couleur. */
+.palette-nuancier > span:first-child {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
 /* ---- La page d'un projet : la vue du dépôt */

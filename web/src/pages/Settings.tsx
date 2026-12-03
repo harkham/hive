@@ -281,6 +281,7 @@ function PaletteRow() {
           <label key={id} className={`palette-option${palette === id ? ' choisie' : ''}`}>
             <input type="radio" name="palette" checked={palette === id} onChange={() => choose(id)} />
             <span className="palette-nuancier" aria-hidden>
+              <span style={{ background: PALETTES[id].fond }} />
               <span style={{ background: PALETTES[id].accent }} />
               <span style={{ background: PALETTES[id].second }} />
             </span>

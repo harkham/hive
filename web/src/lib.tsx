@@ -273,10 +273,16 @@ export function useTheme(): [Theme, () => void] {
   return [theme, toggle];
 }
 
-// ---- Palette : miel (par défaut) ou fuchsia et cyan, choisie pour chaque appareil (gardée dans ce navigateur)
+// ---- Palette : miel (par défaut) ou une autre, choisie pour chaque appareil (gardée dans ce navigateur).
+// fond : le fond sombre de la palette, montré dans le nuancier ; favicon : la couleur de l'alvéole dans l'onglet.
 export const PALETTES = {
-  miel: { label: 'Miel', detail: 'Le thème de Hive : le miel pour ce qui demande ton geste, le pervenche pour Claude.', accent: '#f2b23a', second: '#3d4bd6' },
-  fuchsia: { label: 'Fuchsia et cyan', detail: 'Le fuchsia pour ce qui demande ton geste, le cyan pour Claude.', accent: '#c2187f', second: '#0b6b86' },
+  miel: { label: 'Miel', detail: 'Le thème de Hive : le miel pour ce qui demande ton geste, le pervenche pour Claude.', fond: '#0b1322', accent: '#f2b23a', second: '#3d4bd6', favicon: '#f4b740' },
+  fuchsia: { label: 'Fuchsia et cyan', detail: 'Le fuchsia pour ce qui demande ton geste, le cyan pour Claude.', fond: '#0b1322', accent: '#c2187f', second: '#0b6b86', favicon: '#f472b6' },
+  palenight: { label: 'Palenight', detail: 'Inspirée du thème d’éditeur : un fond indigo, le violet pour ton geste, le bleu pour Claude.', fond: '#292d3e', accent: '#c792ea', second: '#82aaff', favicon: '#c792ea' },
+  catppuccin: { label: 'Catppuccin', detail: 'Mocha en sombre, Latte en clair : le mauve pour ton geste, le bleu pour Claude.', fond: '#1e1e2e', accent: '#cba6f7', second: '#89b4fa', favicon: '#cba6f7' },
+  tokyo: { label: 'Tokyo Night', detail: 'Night en sombre, Day en clair : le bleu pour ton geste, le magenta pour Claude.', fond: '#1a1b26', accent: '#7aa2f7', second: '#d2a6f7', favicon: '#7aa2f7' },
+  rosepine: { label: 'Rosé Pine', detail: 'Main en sombre, Dawn en clair : le rose pour ton geste, l’iris pour Claude.', fond: '#191724', accent: '#ebbcba', second: '#c4a7e7', favicon: '#ebbcba' },
+  menthe: { label: 'Menthe et rose', detail: 'Un fond ardoise, la menthe pour ton geste, le rose pour Claude.', fond: '#272930', accent: '#5dcdbb', second: '#e09bb8', favicon: '#5dcdbb' },
 } as const;
 export type Palette = keyof typeof PALETTES;
 
@@ -287,7 +293,7 @@ const faviconSvg = (fill: string) =>
 export function storedPalette(): Palette {
   try {
     const value = localStorage.getItem('hive-palette');
-    return value === 'fuchsia' ? value : 'miel';
+    return value && Object.hasOwn(PALETTES, value) ? (value as Palette) : 'miel';
   } catch {
     return 'miel';
   }
@@ -298,7 +304,7 @@ export function applyPalette(palette: Palette): void {
   if (palette === 'miel') delete document.documentElement.dataset.palette;
   else document.documentElement.dataset.palette = palette;
   const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-  if (icon) icon.href = palette === 'miel' ? '/favicon.svg' : `data:image/svg+xml,${encodeURIComponent(faviconSvg('#f472b6'))}`;
+  if (icon) icon.href = palette === 'miel' ? '/favicon.svg' : `data:image/svg+xml,${encodeURIComponent(faviconSvg(PALETTES[palette].favicon))}`;
 }
 
 export function usePalette(): [Palette, (palette: Palette) => void] {
