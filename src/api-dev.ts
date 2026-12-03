@@ -24,7 +24,7 @@ import { contenuMcp, pontPour } from './core/pont-mcp.ts';
 import { versionClaude } from './core/lanceur.ts';
 import { connecterDepot, depotDe, listProjets, oublierEspace } from './core/projets.ts';
 import { deleteAgent, getAgent } from './core/registry.ts';
-import { isAgentRunning, isRunning } from './core/runner.ts';
+import { isAgentRunning, isRunning, startRun } from './core/runner.ts';
 import {
   compterTickets,
   creerTicket,
@@ -37,6 +37,7 @@ import {
   repondreTicket,
   STATUTS,
   supprimerTicket,
+  ticketsFusionnes,
 } from './core/tickets.ts';
 import { lastRun } from './core/runs.ts';
 import { nextRunOf } from './core/scheduler.ts';
@@ -155,6 +156,28 @@ export async function registerDevApi(app: FastifyInstance): Promise<void> {
     };
   });
 
+  // Traiter des tickets : le premier, les N premiers, ceux choisis, ou tous (jusqu'au seuil de l'abonnement). La tâche
+  // est écrite en clair (« Traiter les tickets : 3 premiers ») : on la retrouve dans l'historique, et un horaire ou un
+  // scénario peut donner la même.
+  app.post('/api/dev/projets/:id/traiter', async (req) => {
+    const projet = projetOu404(AgentId.parse(req.params).id);
+    const choix = z
+      .discriminatedUnion('mode', [
+        z.object({ mode: z.literal('tous') }),
+        z.object({ mode: z.literal('nombre'), nombre: z.number().int().min(1).max(50) }),
+        z.object({ mode: z.literal('liste'), ids: z.array(z.number().int()).min(1).max(50) }),
+      ])
+      .parse(req.body);
+    if (isAgentRunning(projet.id)) throw Object.assign(new Error('Claude Code travaille déjà sur ce projet.'), { statusCode: 409 });
+    const task =
+      choix.mode === 'tous'
+        ? 'Traiter les tickets : tous'
+        : choix.mode === 'nombre'
+          ? `Traiter les tickets : ${choix.nombre} premier${choix.nombre > 1 ? 's' : ''}`
+          : `Traiter les tickets ${choix.ids.map((id) => `n°${id}`).join(', ')}`;
+    return { runId: startRun(projet.id, { trigger: 'manuel', task }).runId };
+  });
+
   // ---- Les tickets d'un projet
   const TicketId = z.object({ id: z.coerce.number().int() });
   const TicketInput = z.object({ titre: z.string().trim().min(1).max(200), description: z.string().max(20_000).optional() });
@@ -187,7 +210,9 @@ export async function registerDevApi(app: FastifyInstance): Promise<void> {
     const depot = depotDe(projet.id);
     if (!depot || !githubToken()) return { branches: [], prs: [], disponible: false };
     const [branches, prs] = await Promise.all([branchesHiveSurGithub(depot.repo), pullRequestsHive(depot.repo)]);
-    return { branches, prs, disponible: true };
+    // Une pull request fusionnée : son ticket « À valider » passe « Fini ».
+    const finis = ticketsFusionnes(projet.id, prs.filter((pr) => pr.etat === 'fusionnee').map((pr) => pr.numero));
+    return { branches, prs, disponible: true, finis };
   });
   // Publier une branche restée dans l'espace de travail (une publication ratée, un jeton corrigé depuis).
   app.post('/api/dev/projets/:id/publier', async (req) => {

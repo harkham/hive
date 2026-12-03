@@ -255,3 +255,24 @@ test('les tickets : création, ordre, déplacement (« En cours » réservé à 
   t.supprimerTicket(a.id);
   assert.deepEqual(t.compterTickets('proj'), { a_faire: 0, en_cours: 0, bloque: 0, a_valider: 0, fini: 1 });
 });
+
+test('la consigne « Traiter les tickets » et la décision après un passage', async () => {
+  const { lireConsigne, decider } = await import('../harnais/claude-code/harnais.ts');
+  assert.deepEqual(lireConsigne('Traiter les tickets'), { consigne: { mode: 'tous' }, contexte: '' });
+  assert.deepEqual(lireConsigne('Traiter les tickets : tous'), { consigne: { mode: 'tous' }, contexte: '' });
+  assert.deepEqual(lireConsigne('Traiter les tickets : 3 premiers'), { consigne: { mode: 'nombre', n: 3 }, contexte: '' });
+  assert.deepEqual(lireConsigne('traiter le ticket n°12'), { consigne: { mode: 'liste', ids: [12] }, contexte: '' });
+  assert.deepEqual(lireConsigne('Traiter les tickets n°4, n°7\n\nRésultat de la Veille : rien'), { consigne: { mode: 'liste', ids: [4, 7] }, contexte: 'Résultat de la Veille : rien' });
+  assert.equal(lireConsigne('Corrige le bug du minuteur'), null);
+  assert.equal(lireConsigne('Traiter les tickets : bientôt'), null);
+
+  const base = { arret: false, prevu: false, erreur: null, texte: 'Fait.', commits: 0, bilan: null, question: null };
+  assert.equal(decider({ ...base, commits: 2 }).statut, 'a_valider');
+  assert.equal(decider({ ...base, bilan: 'Rien à faire.' }).statut, 'fini');
+  assert.equal(decider(base).statut, 'bloque', 'ni commit ni bilan : rien n’est « fini »');
+  assert.deepEqual(decider({ ...base, question: 'Bleu ?', commits: 1 }).statut, 'bloque');
+  assert.equal(decider({ ...base, texte: 'Question : bleu ou vert ?' }).question, 'bleu ou vert ?');
+  assert.deepEqual(decider({ ...base, erreur: 'boum' }), { statut: 'bloque', question: 'Erreur : boum', stop: 'Arrêt après une erreur sur un ticket : boum' });
+  assert.equal(decider({ ...base, arret: true, commits: 3 }).statut, 'a_faire');
+  assert.equal(decider({ ...base, prevu: true, texte: 'Seuil atteint.' }).stop, 'Seuil atteint.');
+});

@@ -36,8 +36,26 @@ process.stdin.on('data', (d) => (task += d)).on('end', () => {
   out({ type: 'system', subtype: 'init', apiKeySource: task.includes('cle-api') ? 'ANTHROPIC_API_KEY' : 'none', model: 'faux', session_id: 's', tools: [] });
   if (task.includes('seuil')) out({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { seven_day: { utilization: 0.9, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } });
   if (/attendre|cle-api|seuil/.test(task)) return setInterval(() => {}, 1000);
-  require('fs').writeFileSync('fait.txt', 'fait');
-  out({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, result: task.includes('secret') ? 'voici ' + process.env.CLAUDE_CODE_OAUTH_TOKEN : 'Fait.' });
+  // Les tickets : appeler un outil de Hive par le pont (la configuration MCP donnée à --mcp-config), comme Claude Code.
+  const outil = async (name, args) => {
+    const i = process.argv.indexOf('--mcp-config');
+    if (i < 0) return;
+    const hive = JSON.parse(require('fs').readFileSync(process.argv[i + 1], 'utf8')).mcpServers.hive;
+    await fetch(hive.url, {
+      method: 'POST',
+      headers: { ...hive.headers, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    }).then((r) => r.text());
+  };
+  (async () => {
+    if (task.includes('ticket-question')) await outil('ticket_question', { question: 'Bleu ou vert ?' });
+    else if (task.includes('ticket-rien')) await outil('ticket_termine', { bilan: 'Rien à changer : c’était déjà bon.' });
+    else if (!task.includes('ticket-vide')) {
+      require('fs').writeFileSync('fait.txt', task);
+      if (task.includes('ticket-fini')) await outil('ticket_termine', { bilan: 'Fait et vérifié (jeton ' + process.env.CLAUDE_CODE_OAUTH_TOKEN + ').' });
+    }
+    out({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, result: task.includes('secret') ? 'voici ' + process.env.CLAUDE_CODE_OAUTH_TOKEN : 'Fait.' });
+  })();
 });
 `,
     { mode: 0o755 },

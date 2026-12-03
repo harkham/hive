@@ -40,7 +40,7 @@ export function outilsPont(ctx: AgentContext): OutilPont[] {
  * Ouvre le pont d'une exécution. null si Hive ne tourne pas en serveur, ou si l'agent n'a aucun outil à partager.
  * fermer() doit être appelé à la fin de l'exécution.
  */
-export function ouvrirPont(ctx: AgentContext): { url: string; secret: string; outils: OutilPont[]; fermer(): void } | null {
+export function ouvrirPont(ctx: AgentContext, masquer: (texte: string) => string = (t) => t): { url: string; secret: string; outils: OutilPont[]; fermer(): void } | null {
   const outils = outilsPont(ctx);
   if (!adresse || outils.length === 0) return null;
   const secret = crypto.randomBytes(32).toString('base64url');
@@ -50,7 +50,9 @@ export function ouvrirPont(ctx: AgentContext): { url: string; secret: string; ou
     outils,
     async executer(name, input) {
       if (!outils.some((o) => o.name === name)) throw new Error(`Outil inconnu : ${name}`);
-      const [result] = await ctx.runTools([{ type: 'tool_use', id: `toolu_hive_${ctx.run.id}_${++n}`, name, input: input ?? {} } as never]);
+      // Un secret dans les paramètres (Claude Code a recopié son environnement) : masqué avant le journal et l'outil.
+      const propre = JSON.parse(masquer(JSON.stringify(input ?? {})));
+      const [result] = await ctx.runTools([{ type: 'tool_use', id: `toolu_hive_${ctx.run.id}_${++n}`, name, input: propre } as never]);
       return result!;
     },
   });

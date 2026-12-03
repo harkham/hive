@@ -220,6 +220,19 @@ function Rayon({ used, limit }: { used: number | null; limit: number }) {
 
 // ---- Les projets
 
+/** « 3 à faire, 1 bloqué » : ce qui attend, sans les tickets finis. */
+function resumeTickets(p: DevProjet): string {
+  const t = p.tickets;
+  return [
+    t.a_faire ? `${t.a_faire} à faire` : '',
+    t.en_cours ? `${t.en_cours} en cours` : '',
+    t.bloque ? `${t.bloque} bloqué${t.bloque > 1 ? 's' : ''}` : '',
+    t.a_valider ? `${t.a_valider} à valider` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
 const etatProjet = (p: DevProjet): AgentState => (p.running ? 'running' : p.settings.enabled && p.settings.schedule ? 'scheduled' : 'manual');
 
 function Projets({ view, onView }: { view: DevView; onView: SetView }) {
@@ -266,7 +279,6 @@ function ProjetRow({ projet, onView }: { projet: DevProjet; onView: SetView }) {
   const [confirm, setConfirm] = useState(false);
   const state = etatProjet(projet);
   const repo = projet.depot?.repo ?? projet.espace.repo;
-  const branche = projet.espace.branches[0];
 
   return (
     <article className={`dev-projet ${state}`}>
@@ -306,8 +318,10 @@ function ProjetRow({ projet, onView }: { projet: DevProjet; onView: SetView }) {
           </dd>
         </div>
         <div>
-          <dt>Dernière branche</dt>
-          <dd>{branche ? <span className="mono" title={branche.subject}>{branche.name.replace(/^hive\//, '')}</span> : <span className="muted">Aucune</span>}</dd>
+          <dt>Tickets</dt>
+          <dd>
+            {resumeTickets(projet) || <span className="muted">Aucun</span>}
+          </dd>
         </div>
       </dl>
 

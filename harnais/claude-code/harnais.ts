@@ -24,7 +24,10 @@ import { explicationPublication, publierBranche } from '../../src/core/publicati
 import { lancerClaude } from '../../src/core/lanceur.ts';
 import { ouvrirPont, outilsPont } from '../../src/core/pont-mcp.ts';
 import { depotDe } from '../../src/core/projets.ts';
-import { defineHarness, type AgentContext } from '../../src/sdk.ts';
+import { sendPush } from '../../src/core/push.ts';
+import { isRunning } from '../../src/core/runner.ts';
+import { finirTicket, getTicket, prendreTicket, prochainTicket, recupererTickets, type Statut, type Ticket } from '../../src/core/tickets.ts';
+import { defineHarness, defineTool, z, type AgentContext } from '../../src/sdk.ts';
 
 /** Au-delà, Claude Code est arrêté (une attente de ton accord sur un serveur peut durer jusqu'à 4 heures). */
 const DUREE_MAX_MIN = 5 * 60;
@@ -33,6 +36,8 @@ const DUREE_MAX_MIN = 5 * 60;
  * le dit lui-même qu'au début, et une longue tâche pourrait sinon dépasser le seuil.
  */
 const SONDE_MIN = 10;
+/** Une exécution qui traite des tickets s'arrête de prendre le suivant au-delà de cette durée. */
+const DUREE_TOTALE_MAX_H = 8;
 /** Ce qu'un outil de Hive peut durer pour Claude Code : une commande « avec ton accord » attend ta réponse 4 h au plus. */
 const ATTENTE_OUTIL_MS = 4.25 * 3600_000;
 /** Ce que Claude Code peut faire sans demander. En headless, tout le reste est refusé (et noté dans le journal). */
@@ -123,6 +128,98 @@ export function ligneAbonnement(usage: Pick<NonNullable<ReturnType<typeof usageF
   return `Abonnement : semaine ${usage.week ? pourcent(usage.week.utilization) : '?'}${usage.session ? `, session ${pourcent(usage.session.utilization)}` : ''}`;
 }
 
+// ---- Les tickets (page du projet) : ce que Claude Code dit d'un ticket, par deux outils de Hive (le pont)
+
+/** Le passage en cours de chaque exécution : le ticket, et ce que Claude Code en a dit. */
+const passages = new Map<number, { ticketId: number; bilan: string | null; question: string | null; masquer: (t: string) => string }>();
+
+const ticketTermine = defineTool({
+  name: 'ticket_termine',
+  description:
+    'Quand tu as fini le ticket en cours : ton bilan, en quelques lignes (ce que tu as fait, comment tu l’as vérifié, ce qui reste). Hive commite, publie la branche et range le ticket.',
+  input: z.object({ bilan: z.string().min(1).max(6000).describe('Ce que tu as fait et comment tu l’as vérifié') }),
+  access: 'ecriture',
+  needsRun: true,
+  run: ({ bilan }, c) => {
+    const passage = c.runId !== null ? passages.get(c.runId) : undefined;
+    if (!passage) return 'Pas de ticket en cours : cet outil ne sert qu’en traitant un ticket.';
+    passage.bilan = passage.masquer(bilan);
+    return 'Bilan noté. Termine ta réponse : Hive s’occupe du commit, de la branche et de la pull request.';
+  },
+});
+
+const ticketQuestion = defineTool({
+  name: 'ticket_question',
+  description:
+    'S’il te manque une décision ou une information que tu ne peux pas trancher seul pour le ticket en cours : ta question, claire et autonome (l’utilisateur la lira sans ton contexte). Le ticket passe « Bloqué » ; arrête-toi ensuite, sans deviner.',
+  input: z.object({ question: z.string().min(1).max(3000).describe('La question, et les choix possibles si tu en vois') }),
+  access: 'ecriture',
+  needsRun: true,
+  run: ({ question }, c) => {
+    const passage = c.runId !== null ? passages.get(c.runId) : undefined;
+    if (!passage) return 'Pas de ticket en cours : pose ta question dans ta réponse.';
+    passage.question = passage.masquer(question);
+    return 'Question notée : le ticket passera « Bloqué » et l’utilisateur répondra. Arrête-toi là.';
+  },
+});
+
+/** Ce que demande la tâche : traiter des tickets (et lesquels), ou null pour une tâche libre. */
+export type Consigne = { mode: 'tous' } | { mode: 'nombre'; n: number } | { mode: 'liste'; ids: number[] };
+
+/**
+ * La première ligne de la tâche, si elle demande des tickets : « Traiter les tickets » (ou « : tous »),
+ * « Traiter les tickets : 3 », « Traiter le ticket n°12 », « Traiter les tickets n°4, n°7 ». Le reste de la tâche (les
+ * données d'un scénario, par exemple) est donné à Claude Code avec chaque ticket.
+ */
+export function lireConsigne(tache: string): { consigne: Consigne; contexte: string } | null {
+  const [premiere = '', ...reste] = tache.trim().split('\n');
+  const m = premiere.trim().match(/^traiter\s+(?:les\s+tickets|le\s+ticket)\s*(.*)$/i);
+  if (!m) return null;
+  const suite = m[1]!.replace(/^:\s*/, '').trim().replace(/\.$/, '');
+  const contexte = reste.join('\n').trim();
+  const ids = [...suite.matchAll(/n°\s*(\d+)/gi)].map((x) => Number(x[1]));
+  if (ids.length) return { consigne: { mode: 'liste', ids }, contexte };
+  const nombre = suite.match(/^(\d+)(?:\s+premiers?)?$/i);
+  if (nombre) return { consigne: { mode: 'nombre', n: Math.max(1, Number(nombre[1])) }, contexte };
+  if (suite === '' || /^tous$/i.test(suite)) return { consigne: { mode: 'tous' }, contexte };
+  return null;
+}
+
+/**
+ * Où va le ticket après le passage, d'après ce que Hive a observé. Ce que Claude Code a dit (bilan, question) aide,
+ * mais ne décide pas seul : sans commit et sans bilan, rien n'est « fini ». Un échec ne revient jamais seul « À faire »
+ * (la planification le retenterait chaque soir) : il est « Bloqué », avec ce qui s'est passé.
+ */
+export function decider(o: {
+  arret: boolean;
+  prevu: boolean;
+  erreur: string | null;
+  texte: string;
+  commits: number;
+  bilan: string | null;
+  question: string | null;
+}): { statut: Exclude<Statut, 'en_cours'>; question?: string; bilan?: string; stop?: string } {
+  const gardee = o.commits ? ' Le travail commencé reste sur sa branche, dans l’espace de travail (non publiée).' : '';
+  if (o.arret) return { statut: 'a_faire', bilan: `Arrêté à la demande avant la fin.${gardee}`, stop: 'Arrêté à la demande.' };
+  if (o.prevu) return { statut: 'a_faire', bilan: `${o.texte}${gardee}`, stop: o.texte };
+  if (o.erreur) return { statut: 'bloque', question: `Erreur : ${o.erreur}`, stop: `Arrêt après une erreur sur un ticket : ${o.erreur}` };
+  const question = o.question ?? o.texte.match(/^question\s*:\s*([\s\S]+)/i)?.[1]?.trim() ?? null;
+  if (question) return { statut: 'bloque', question, ...(gardee ? { bilan: gardee.trim() } : {}) };
+  if (o.commits > 0) return { statut: 'a_valider', bilan: o.bilan ?? o.texte };
+  if (o.bilan) return { statut: 'fini', bilan: o.bilan };
+  return { statut: 'bloque', question: `Claude Code n’a rien modifié et n’a pas dit avoir fini. Sa réponse : ${extrait(o.texte, 600) || '(vide)'}` };
+}
+
+/** Le texte du ticket, tel que Claude Code le reçoit. */
+export function texteTicket(ticket: Pick<Ticket, 'id' | 'titre' | 'description'>, contexte: string): string {
+  return [`Ticket n°${ticket.id} : ${ticket.titre}`, ticket.description, contexte ? `Contexte donné avec la tâche :\n${contexte}` : ''].filter(Boolean).join('\n\n');
+}
+
+const CONSIGNES_TICKET = (avecPont: boolean) =>
+  avecPont
+    ? 'Tu traites un ticket du tableau du projet (la tâche ci-dessous). Fais-le en entier et vérifie-le. Puis : appelle l’outil mcp__hive__ticket_termine avec ton bilan. S’il te manque une décision ou une information que tu ne peux pas trancher seul, appelle mcp__hive__ticket_question avec une question claire, puis arrête-toi sans deviner.'
+    : 'Tu traites un ticket du tableau du projet (la tâche ci-dessous). Fais-le en entier et vérifie-le, puis donne ton bilan. S’il te manque une décision que tu ne peux pas trancher seul, commence ta réponse finale par « Question : » suivie de ta question, et arrête-toi sans deviner.';
+
 /** Un seul Claude Code à la fois par projet (un lancement à la main pendant un lancement planifié). */
 const occupes = new Set<string>();
 
@@ -131,12 +228,12 @@ const occupes = new Set<string>();
 export default defineHarness({
   name: 'Claude Code',
   description:
-    'Confie la tâche à Claude Code (headless, avec ton abonnement) sur le dépôt de l’agent : il travaille sur sa propre branche et commite. S’arrête au seuil d’abonnement choisi dans Développement.',
-  tools: [],
+    'Confie le travail à Claude Code (headless, avec ton abonnement) sur le dépôt de l’agent : les tickets de son tableau (« Traiter les tickets »), ou une tâche libre. Une branche et une pull request par travail. S’arrête au seuil d’abonnement choisi dans Développement.',
+  tools: [ticketTermine, ticketQuestion],
   defaults: {
     model: 'claude-sonnet-5-5',
     effort: 'medium',
-    task: 'Lis CLAUDE.md, puis fais la prochaine tâche du projet.',
+    task: 'Traiter les tickets : tous',
     schedule: null,
   },
 
@@ -149,39 +246,179 @@ export default defineHarness({
     if (occupes.has(ctx.agent.id)) throw new Error('Claude Code travaille déjà sur ce projet : réessaie quand il aura fini.');
     occupes.add(ctx.agent.id);
     try {
-      const simulation = ctx.run.dryRun;
       // Le dépôt GitHub retenu à la connexion du projet, et le jeton : sans eux, le travail reste dans l'espace.
       const depot = depotDe(ctx.agent.id);
       const jeton = githubToken();
       const github: AccesGithub | null = depot && jeton ? { repo: depot.repo, defaultBranch: depot.defaultBranch, token: jeton } : null;
-      if (depot && !jeton) ctx.log('Pas de jeton GitHub : la branche restera dans l’espace de travail, sans pull request.');
-      const preparation = simulation ? null : await preparer(ctx.agent.id, `hive/execution-${ctx.run.id}`, github);
-      if (preparation?.recupere) ctx.log(`Travail d’une exécution interrompue rangé sur ${preparation.recupere}`);
-      if (preparation?.avertissement) ctx.log(preparation.avertissement);
-      if (preparation) ctx.log(`Branche ${preparation.branche}, depuis ${preparation.base}`);
-      let texte: string;
-      let bilan: Bilan | null = null;
-      try {
-        texte = await lancer(ctx, token, preparation);
-      } finally {
-        if (preparation) {
-          bilan = await terminer(ctx.agent.id, preparation);
-          if (bilan.recupere) ctx.log(`Travail laissé hors de la branche de l’exécution : rangé sur ${bilan.recupere}`);
-          ctx.log(bilan.branche ? `${bilan.commits} commit${bilan.commits > 1 ? 's' : ''} sur ${bilan.branche}` : 'Aucune modification : branche supprimée', bilan);
-        }
-      }
-      const lignes = [texte];
-      if (bilan?.recupere) lignes.push(`Du travail laissé hors de la branche a été rangé sur ${bilan.recupere} (dans l’espace de travail).`);
-      if (bilan?.branche) {
-        lignes.push(`Branche ${bilan.branche} : ${bilan.commits} commit${bilan.commits > 1 ? 's' : ''}${bilan.enCours ? ' (dont le travail en cours, commité par Hive)' : ''}.`);
-        if (github) lignes.push(await publier(ctx, github, bilan.branche, bilan, texte));
-      }
-      return lignes.join('\n\n');
+      if (depot && !jeton) ctx.log('Pas de jeton GitHub : les branches resteront dans l’espace de travail, sans pull request.');
+      const tickets = lireConsigne(ctx.task);
+      return tickets ? await traiterTickets(ctx, token, github, tickets.consigne, tickets.contexte) : await travailLibre(ctx, token, github);
     } finally {
       occupes.delete(ctx.agent.id);
     }
   },
 });
+
+/** Une tâche libre : une branche, un passage de Claude Code, une pull request. */
+async function travailLibre(ctx: AgentContext, token: string, github: AccesGithub | null): Promise<string> {
+  const preparation = ctx.run.dryRun ? null : await preparer(ctx.agent.id, `hive/execution-${ctx.run.id}`, github);
+  if (preparation?.recupere) ctx.log(`Travail d’une exécution interrompue rangé sur ${preparation.recupere}`);
+  if (preparation?.avertissement) ctx.log(preparation.avertissement);
+  if (preparation) ctx.log(`Branche ${preparation.branche}, depuis ${preparation.base}`);
+  let texte: string;
+  let bilan: Bilan | null = null;
+  try {
+    texte = (await lancer(ctx, token, preparation, { tache: ctx.task })).texte;
+  } finally {
+    if (preparation) {
+      bilan = await terminer(ctx.agent.id, preparation);
+      if (bilan.recupere) ctx.log(`Travail laissé hors de la branche de l’exécution : rangé sur ${bilan.recupere}`);
+      ctx.log(bilan.branche ? `${bilan.commits} commit${bilan.commits > 1 ? 's' : ''} sur ${bilan.branche}` : 'Aucune modification : branche supprimée', bilan);
+    }
+  }
+  const lignes = [texte];
+  if (bilan?.recupere) lignes.push(`Du travail laissé hors de la branche a été rangé sur ${bilan.recupere} (dans l’espace de travail).`);
+  if (bilan?.branche) {
+    lignes.push(`Branche ${bilan.branche} : ${bilan.commits} commit${bilan.commits > 1 ? 's' : ''}${bilan.enCours ? ' (dont le travail en cours, commité par Hive)' : ''}.`);
+    if (github) lignes.push(await publier(ctx, github, bilan.branche, bilan, texte));
+  }
+  return lignes.join('\n\n');
+}
+
+const LIBELLE: Record<Exclude<Statut, 'en_cours'>, string> = { a_faire: 'remis à faire', bloque: 'bloqué', a_valider: 'à valider', fini: 'fini' };
+
+/**
+ * Traiter des tickets, l'un après l'autre : chacun a sa branche (partie de la branche principale à jour) et son passage
+ * de Claude Code, puis Hive le range. On s'arrête quand il n'y en a plus, au nombre demandé, au seuil de l'abonnement,
+ * sur « Arrêter », après une erreur, ou au bout de DUREE_TOTALE_MAX_H.
+ */
+async function traiterTickets(ctx: AgentContext, token: string, github: AccesGithub | null, consigne: Consigne, contexte: string): Promise<string> {
+  recupererTickets(ctx.agent.id, isRunning);
+  if (ctx.run.dryRun) {
+    const premier = prochainTicket(ctx.agent.id);
+    return premier ? `Simulation : les tickets ne sont pas traités. Le premier serait le n°${premier.id} « ${premier.titre} ».` : 'Simulation : aucun ticket à faire.';
+  }
+  const debut = Date.now();
+  const liste = consigne.mode === 'liste' ? [...consigne.ids] : null;
+  const faits: string[] = [];
+  const compte: Partial<Record<Exclude<Statut, 'en_cours'>, number>> = {};
+  let arret: string | null = null;
+  for (let traites = 0; ; ) {
+    if (consigne.mode === 'nombre' && traites >= consigne.n) break;
+    let ticket: Ticket | undefined;
+    if (liste) {
+      const id = liste.shift();
+      if (id === undefined) break;
+      ticket = getTicket(id);
+      if (!ticket || ticket.agent_id !== ctx.agent.id || ticket.statut !== 'a_faire') {
+        ctx.log(`Ticket n°${id} laissé de côté : ${ticket && ticket.agent_id === ctx.agent.id ? 'il n’est plus « À faire »' : 'il n’existe pas dans ce projet'}.`);
+        continue;
+      }
+    } else {
+      ticket = prochainTicket(ctx.agent.id);
+      if (!ticket) break;
+    }
+    if (ctx.signal.aborted) {
+      arret = 'Arrêté à la demande.';
+      break;
+    }
+    const depasse = overLimit(getUsage());
+    if (depasse) {
+      arret = `Seuil atteint : ${depasse}.`;
+      break;
+    }
+    if (Date.now() - debut > DUREE_TOTALE_MAX_H * 3600_000) {
+      arret = `Durée maximale de l’exécution atteinte (${DUREE_TOTALE_MAX_H} h).`;
+      break;
+    }
+    if (!prendreTicket(ticket.id, ctx.run.id)) continue;
+    traites++;
+    const issue = await traiterUnTicket(ctx, token, github, ticket, contexte);
+    compte[issue.statut] = (compte[issue.statut] ?? 0) + 1;
+    faits.push(`- n°${ticket.id} « ${ticket.titre} » : ${LIBELLE[issue.statut]}${issue.detail ? ` (${issue.detail})` : ''}`);
+    if (issue.stop) {
+      arret = issue.stop;
+      break;
+    }
+  }
+  if (!faits.length) return arret ? `Aucun ticket traité : ${arret}` : 'Aucun ticket à faire.';
+  const resume = (['a_valider', 'bloque', 'fini', 'a_faire'] as const)
+    .filter((s) => compte[s])
+    .map((s) => `${compte[s]} ${LIBELLE[s]}`)
+    .join(', ');
+  // Prévenir sur le téléphone : un ticket bloqué attend ta réponse, une pull request ta relecture.
+  void sendPush('agent', { title: `${ctx.agent.name} : tickets traités`, body: resume, url: `#/dev/${ctx.agent.id}`, tag: `tickets-${ctx.agent.id}-${ctx.run.id}` }).catch(() => undefined);
+  return [`${faits.length} ticket${faits.length > 1 ? 's' : ''} traité${faits.length > 1 ? 's' : ''} : ${resume}.`, faits.join('\n'), arret ? `Arrêt : ${arret}` : null]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+/** Un ticket : sa branche, le passage de Claude Code, le rangement de l'espace, la publication, puis son statut. */
+async function traiterUnTicket(
+  ctx: AgentContext,
+  token: string,
+  github: AccesGithub | null,
+  ticket: Ticket,
+  contexte: string,
+): Promise<{ statut: Exclude<Statut, 'en_cours'>; detail: string | null; stop?: string }> {
+  ctx.log(`Ticket n°${ticket.id} : ${ticket.titre}`);
+  const passage = { ticketId: ticket.id, bilan: null as string | null, question: null as string | null, masquer: (t: string) => t.replaceAll(token, '[secret masqué]') };
+  passages.set(ctx.run.id, passage);
+  let preparation: Preparation | null = null;
+  let resultat: { texte: string; prevu: boolean } | null = null;
+  let erreur: string | null = null;
+  let bilanGit: Bilan | null = null;
+  try {
+    preparation = await preparer(ctx.agent.id, `hive/ticket-${ticket.id}-r${ctx.run.id}`, github);
+    if (preparation.recupere) ctx.log(`Travail d’une exécution interrompue rangé sur ${preparation.recupere}`);
+    if (preparation.avertissement) ctx.log(preparation.avertissement);
+    resultat = await lancer(ctx, token, preparation, { tache: texteTicket(ticket, contexte), consignes: CONSIGNES_TICKET });
+  } catch (error) {
+    erreur = error instanceof Error ? error.message : String(error);
+  } finally {
+    passages.delete(ctx.run.id);
+    if (preparation) {
+      try {
+        bilanGit = await terminer(ctx.agent.id, preparation);
+      } catch (error) {
+        erreur ??= `rangement de l’espace de travail : ${error instanceof Error ? error.message : String(error)}`;
+      }
+    }
+  }
+  let issue = decider({
+    arret: ctx.signal.aborted,
+    prevu: resultat?.prevu ?? false,
+    erreur,
+    texte: resultat?.texte ?? '',
+    commits: bilanGit?.commits ?? 0,
+    bilan: passage.bilan,
+    question: passage.question,
+  });
+  let pr: { number: number; url: string } | null = null;
+  if (issue.statut === 'a_valider' && github && bilanGit?.branche) {
+    try {
+      pr = await publierBranche(ctx.agent.id, github, bilanGit.branche, {
+        titre: ticket.titre,
+        corps: `${issue.bilan ?? ''}\n\n---\nTicket n°${ticket.id} « ${ticket.titre} », traité par Claude Code depuis Hive (exécution n°${ctx.run.id} de ${ctx.agent.name}).\n\n\`\`\`\n${bilanGit.stat}\n\`\`\``,
+      });
+      ctx.log(`Ticket n°${ticket.id} : pull request n°${pr.number}`, pr);
+    } catch (error) {
+      issue = { statut: 'bloque', question: `Publication impossible : ${explicationPublication(error)} La branche ${bilanGit.branche} reste dans l’espace de travail.`, bilan: issue.bilan };
+    }
+  }
+  const range = finirTicket(ticket.id, ctx.run.id, {
+    statut: issue.statut,
+    question: issue.question ?? null,
+    bilan: issue.bilan ?? null,
+    branche: bilanGit?.branche ?? null,
+    pr_url: pr?.url ?? null,
+    pr_numero: pr?.number ?? null,
+  });
+  if (!range) ctx.log(`Ticket n°${ticket.id} déplacé ou supprimé pendant le travail : laissé tel quel.`);
+  ctx.log(`Ticket n°${ticket.id} : ${LIBELLE[issue.statut]}`, issue);
+  const detail = pr ? `PR n°${pr.number}` : issue.statut === 'bloque' ? extrait(issue.question ?? '', 120) : null;
+  return { statut: issue.statut, detail, ...(issue.stop ? { stop: issue.stop } : {}) };
+}
 
 /** Pousse la branche et ouvre sa pull request : c'est là que tu relis et décides. Renvoie la ligne du résultat. */
 async function publier(ctx: AgentContext, github: AccesGithub, branche: string, bilan: Bilan, texte: string): Promise<string> {
@@ -200,8 +437,16 @@ async function publier(ctx: AgentContext, github: AccesGithub, branche: string, 
   }
 }
 
-/** Lance Claude Code et suit son flux jusqu'au bout ; renvoie sa réponse finale (ou la raison d'un arrêt prévu). */
-function lancer(ctx: AgentContext, token: string, preparation: Preparation | null): Promise<string> {
+/**
+ * Lance Claude Code sur un travail (sa tâche, des consignes en plus) et suit son flux jusqu'au bout. Renvoie sa réponse
+ * finale, ou la raison d'un arrêt prévu (le seuil de l'abonnement : prevu = true).
+ */
+function lancer(
+  ctx: AgentContext,
+  token: string,
+  preparation: Preparation | null,
+  travail: { tache: string; consignes?: (avecPont: boolean) => string },
+): Promise<{ texte: string; prevu: boolean }> {
   // Arrêté pendant la préparation (git fetch…) : on ne lance rien (le signal déjà annulé ne préviendrait plus).
   ctx.signal.throwIfAborted();
   // Ce que Claude Code affiche peut contenir son environnement (un « npm run env ») : le token et le secret du pont
@@ -210,9 +455,14 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
   const masquer = (texte: string) => secrets.reduce((t, s) => t.replaceAll(s, '[secret masqué]'), texte);
   const log = (titre: string, data?: unknown) => ctx.log(masquer(titre), data === undefined ? undefined : JSON.parse(masquer(JSON.stringify(data))));
   const projet = instructionsProjet(espaceDe(ctx.agent.id));
+  // Les outils de Hive activés pour l'agent (carnet, serveurs, tickets…), par le pont MCP de cette exécution. Sa
+  // configuration (avec le secret du pont) va dans le dossier privé du lancement, effacé à la fin.
+  const pont = ouvrirPont(ctx, (t) => masquer(t));
+  if (pont) secrets.push(pont.secret);
   const consignes = [
     ctx.instructions().trim(),
     projet ? `Les instructions du projet (son CLAUDE.md, lu pour toi par Hive) :\n\n${projet}` : null,
+    travail.consignes?.(pont !== null) ?? null,
     'Tu travailles pour Hive, sans personne pour te répondre en direct : ne pose pas de question, fais au mieux et dis-le dans ta réponse finale.',
     preparation
       ? `Tu es sur la branche ${preparation.branche}, créée pour toi. Commite ton travail avec des messages clairs. Ne change pas de branche et ne pousse rien : Hive s'en charge.`
@@ -221,10 +471,6 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
   ]
     .filter(Boolean)
     .join('\n\n');
-  // Les outils de Hive activés pour l'agent (carnet, serveurs…), par le pont MCP de cette exécution. Sa configuration
-  // (avec le secret du pont) va dans le dossier privé du lancement, effacé à la fin.
-  const pont = ouvrirPont(ctx);
-  if (pont) secrets.push(pont.secret);
   if (!pont && outilsPont(ctx).length > 0) ctx.log('Outils de Hive indisponibles pour Claude Code : Hive ne tourne pas en serveur (lancé depuis le terminal).');
   if (pont) ctx.log(`Outils de Hive pour Claude Code : ${pont.outils.map((o) => o.name).join(', ')}`);
   // timeout : Claude Code abandonne un outil resté silencieux 5 minutes ; celui de Hive peut attendre ta réponse.
@@ -248,7 +494,7 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
     '--disallowedTools', ...INTERDITS,
   ];
 
-  return new Promise<string>((resolve, reject) => {
+  return new Promise<{ texte: string; prevu: boolean }>((resolve, reject) => {
     let arret: { raison: string; erreur: boolean } | null = null;
     let resultat: Extract<Suite, { type: 'resultat' }> | null = null;
     let erreurs = '';
@@ -289,7 +535,7 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
           // Un outil de Hive peut attendre ta réponse (une commande sur un serveur « avec ton accord ») : 4 h au plus.
           MCP_TOOL_TIMEOUT: String(ATTENTE_OUTIL_MS),
         }),
-        stdin: ctx.task,
+        stdin: travail.tache,
         ...(configMcp ? { fichiers: { 'mcp.json': configMcp } } : {}),
       },
       {
@@ -324,11 +570,11 @@ function lancer(ctx: AgentContext, token: string, preparation: Preparation | nul
           finirSuivi();
           if (ctx.signal.aborted) return reject(new Error('Arrêté à la demande'));
           const fin = arret as { raison: string; erreur: boolean } | null;
-          if (fin) return fin.erreur ? reject(new Error(fin.raison)) : resolve(fin.raison);
+          if (fin) return fin.erreur ? reject(new Error(fin.raison)) : resolve({ texte: fin.raison, prevu: true });
           const final = resultat as Extract<Suite, { type: 'resultat' }> | null;
           if (!final) return reject(new Error(masquer(`Claude Code s’est arrêté sans résultat (code ${code}).${erreurs.trim() ? `\n${erreurs.trim()}` : ''}`)));
           log('Bilan de Claude Code', final.data);
-          if (final.ok) resolve(masquer(final.texte));
+          if (final.ok) resolve({ texte: masquer(final.texte), prevu: false });
           else reject(new Error(masquer(final.texte) || `Claude Code a échoué (${String(final.data.fin)}).`));
         },
       },

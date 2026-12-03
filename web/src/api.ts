@@ -755,6 +755,8 @@ export const projetApi = {
   /** disponible : false sans dépôt GitHub ou sans jeton (l'état des branches sur GitHub n'est alors pas connu). */
   github: (id: string) => request<{ branches: string[]; prs: EtatPullRequest[]; disponible: boolean }>('GET', `/api/dev/projets/${encodeURIComponent(id)}/github`),
   publier: (id: string, branche: string) => request<{ number: number; url: string }>('POST', `/api/dev/projets/${encodeURIComponent(id)}/publier`, { branche }),
+  traiter: (id: string, choix: { mode: 'tous' } | { mode: 'nombre'; nombre: number } | { mode: 'liste'; ids: number[] }) =>
+    request<{ runId: number }>('POST', `/api/dev/projets/${encodeURIComponent(id)}/traiter`, choix),
 };
 
 // ---- Les tickets d'un projet

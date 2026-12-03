@@ -70,6 +70,10 @@ const TITRE = Object.fromEntries(COLONNES.map((c) => [c.statut, c.titre])) as Re
 function Tickets({ projet, onChange }: { projet: DevProjetDetail; onChange: () => void }) {
   const [choisi, setChoisi] = useState<number | null>(null);
   const [creation, setCreation] = useState(false);
+  const [traitement, setTraitement] = useState(false);
+  // Les tickets cochés, pour « ceux que je coche ».
+  const [coches, setCoches] = useState<number[]>([]);
+  const [cocher, setCocher] = useState(false);
   // Sur téléphone, une colonne à la fois.
   const [colonne, setColonne] = useState<StatutTicket>('a_faire');
   const ticket = projet.tickets.find((t) => t.id === choisi) ?? null;
@@ -79,12 +83,36 @@ function Tickets({ projet, onChange }: { projet: DevProjetDetail; onChange: () =
     <section aria-labelledby="tickets-titre">
       <div className="row between dev-section-head">
         <h2 id="tickets-titre">Tickets</h2>
-        {!creation && (
-          <button className="primary" onClick={() => setCreation(true)}>
-            <Icon name="plus" /> Ticket
-          </button>
-        )}
+        <div className="row">
+          {!traitement && (
+            <button disabled={projet.running || !parStatut('a_faire').length} onClick={() => setTraitement(true)} title={projet.running ? 'Claude Code travaille déjà sur ce projet' : undefined}>
+              <Icon name="play" /> Traiter…
+            </button>
+          )}
+          {!creation && (
+            <button className="primary" onClick={() => setCreation(true)}>
+              <Icon name="plus" /> Ticket
+            </button>
+          )}
+        </div>
       </div>
+      {traitement && (
+        <Traitement
+          projet={projet}
+          coches={coches}
+          onCocher={setCocher}
+          onDone={() => {
+            setTraitement(false);
+            setCocher(false);
+            setCoches([]);
+            onChange();
+          }}
+          onCancel={() => {
+            setTraitement(false);
+            setCocher(false);
+          }}
+        />
+      )}
       {creation && (
         <NouveauTicket
           projet={projet.id}
@@ -117,7 +145,15 @@ function Tickets({ projet, onChange }: { projet: DevProjetDetail; onChange: () =
               {liste.length ? (
                 <ol className="tableau-cartes">
                   {liste.map((t) => (
-                    <li key={t.id}>
+                    <li key={t.id} className={cocher && t.statut === 'a_faire' ? 'avec-case' : undefined}>
+                      {cocher && t.statut === 'a_faire' && (
+                        <input
+                          type="checkbox"
+                          aria-label={`Traiter le ticket n°${t.id}`}
+                          checked={coches.includes(t.id)}
+                          onChange={(e) => setCoches(e.target.checked ? [...coches, t.id] : coches.filter((id) => id !== t.id))}
+                        />
+                      )}
                       <button className={`carte${choisi === t.id ? ' choisie' : ''}`} aria-pressed={choisi === t.id} onClick={() => setChoisi(choisi === t.id ? null : t.id)}>
                         <span className="carte-numero">n°{t.id}</span>
                         <strong className="carte-titre">{t.titre}</strong>
@@ -138,6 +174,100 @@ function Tickets({ projet, onChange }: { projet: DevProjetDetail; onChange: () =
       </div>
       {ticket && <DetailTicket key={ticket.id} ticket={ticket} running={projet.running} onChange={onChange} onClose={() => setChoisi(null)} />}
     </section>
+  );
+}
+
+type Mode = 'premier' | 'nombre' | 'coches' | 'tous';
+
+/** Lancer le traitement : le premier ticket, les N premiers, ceux cochés, ou tous (jusqu'au seuil de l'abonnement). */
+function Traitement({
+  projet,
+  coches,
+  onCocher,
+  onDone,
+  onCancel,
+}: {
+  projet: DevProjetDetail;
+  coches: number[];
+  onCocher: (actif: boolean) => void;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const [mode, setMode] = useState<Mode>('premier');
+  const [nombre, setNombre] = useState(3);
+  const [lance, setLance] = useState<number>();
+  const { busy, run, erreur } = useAction();
+  const aFaire = projet.tickets.filter((t) => t.statut === 'a_faire');
+  // Dans l'ordre de la colonne, pas dans l'ordre où ils ont été cochés.
+  const choisis = aFaire.filter((t) => coches.includes(t.id)).map((t) => t.id);
+  const choisir = (m: Mode) => {
+    setMode(m);
+    onCocher(m === 'coches');
+  };
+  const pret = mode !== 'coches' || choisis.length > 0;
+  async function lancer() {
+    const choix =
+      mode === 'tous' ? ({ mode: 'tous' } as const) : mode === 'coches' ? ({ mode: 'liste', ids: choisis } as const) : ({ mode: 'nombre', nombre: mode === 'premier' ? 1 : nombre } as const);
+    let runId: number | undefined;
+    if (await run(async () => (runId = (await projetApi.traiter(projet.id, choix)).runId))) setLance(runId);
+  }
+  if (lance) {
+    return (
+      <div className="panel traitement">
+        <p className="success-box">
+          C’est parti : <a href={`#/runs/${lance}`}>exécution n°{lance}</a>. Le tableau se met à jour pendant le travail.
+        </p>
+        <div className="row">
+          <button onClick={onDone}>Fermer</button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="panel traitement">
+      <fieldset className="traitement-choix">
+        <legend>Traiter</legend>
+        <label className={mode === 'premier' ? 'choisi' : undefined}>
+          <input type="radio" name="traiter" checked={mode === 'premier'} onChange={() => choisir('premier')} />
+          le premier ticket
+        </label>
+        <label className={mode === 'nombre' ? 'choisi' : undefined}>
+          <input type="radio" name="traiter" checked={mode === 'nombre'} onChange={() => choisir('nombre')} />
+          les
+          <input
+            type="number"
+            min={1}
+            max={50}
+            value={nombre}
+            onChange={(e) => setNombre(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}
+            onFocus={() => choisir('nombre')}
+            aria-label="Nombre de tickets"
+          />
+          premiers
+        </label>
+        <label className={mode === 'coches' ? 'choisi' : undefined}>
+          <input type="radio" name="traiter" checked={mode === 'coches'} onChange={() => choisir('coches')} />
+          ceux que je coche{mode === 'coches' ? ` (${choisis.length})` : ''}
+        </label>
+        <label className={mode === 'tous' ? 'choisi' : undefined}>
+          <input type="radio" name="traiter" checked={mode === 'tous'} onChange={() => choisir('tous')} />
+          tous ({aFaire.length})
+        </label>
+      </fieldset>
+      <p className="muted small">
+        Dans l’ordre de « À faire ». Chaque ticket a sa branche, partie de la branche principale, et sa pull request. Hive s’arrête au seuil de
+        l’abonnement, sur « Arrêter » ou après une erreur.
+      </p>
+      <ErrorBox message={erreur} />
+      <div className="row">
+        <button className="primary" disabled={busy || !pret} onClick={lancer}>
+          <Icon name="play" /> Lancer
+        </button>
+        <button className="ghost" onClick={onCancel}>
+          Annuler
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -330,7 +460,8 @@ function DetailTicket({ ticket, running, onChange, onClose }: { ticket: Ticket; 
 
 function Depot({ projet, onChange }: { projet: DevProjetDetail; onChange: () => void }) {
   const { vue } = projet;
-  const github = useData(() => (projet.depot ? projetApi.github(projet.id) : Promise.resolve({ branches: [], prs: [], disponible: false })), [projet.id]);
+  // Toutes les minutes : une pull request fusionnée fait passer son ticket « Fini ».
+  const github = useData(() => (projet.depot ? projetApi.github(projet.id) : Promise.resolve({ branches: [], prs: [], disponible: false })), [projet.id], 60_000);
   const prDe = (branche: string): EtatPullRequest | undefined => github.data?.prs.find((pr) => pr.branche === branche);
 
   if (!vue.pret) {

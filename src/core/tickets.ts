@@ -141,3 +141,65 @@ export function recupererTickets(agentId: string, enCours: (runId: number) => bo
       .run(positionDans(agentId, 'a_faire', 'debut'), 'Interrompu avant la fin (Hive a redémarré, ou l’exécution a été coupée) : remis à faire.', now(), t.id);
   }
 }
+
+// ---- Pour le traitement par Claude Code (harnais/claude-code)
+
+/** Le prochain ticket « À faire », dans l'ordre de la colonne. */
+export function prochainTicket(agentId: string): Ticket | undefined {
+  return db().prepare("SELECT * FROM dev_tickets WHERE agent_id = ? AND statut = 'a_faire' ORDER BY position, id LIMIT 1").get(agentId) as unknown as
+    | Ticket
+    | undefined;
+}
+
+/** Claude Code prend le ticket : seulement s'il est toujours « À faire » (tu as pu le déplacer entre-temps). */
+export function prendreTicket(id: number, runId: number): boolean {
+  const { changes } = db()
+    .prepare("UPDATE dev_tickets SET statut = 'en_cours', run_id = ?, question = NULL, updated_at = ? WHERE id = ? AND statut = 'a_faire'")
+    .run(runId, now(), id);
+  return Number(changes) === 1;
+}
+
+/**
+ * Range le ticket à la fin du passage, d'après ce que Hive a observé : seulement s'il est toujours « En cours » pour
+ * cette exécution (tu as pu le supprimer). Remis « À faire » (arrêt, seuil), il repart en tête de la colonne.
+ */
+export function finirTicket(
+  id: number,
+  runId: number,
+  fin: { statut: Exclude<Statut, 'en_cours'>; question?: string | null; bilan?: string | null; branche?: string | null; pr_url?: string | null; pr_numero?: number | null },
+): boolean {
+  const ticket = getTicket(id);
+  if (!ticket || ticket.statut !== 'en_cours' || ticket.run_id !== runId) return false;
+  const { changes } = db()
+    .prepare(
+      `UPDATE dev_tickets SET statut = ?, position = ?, question = ?, bilan = COALESCE(?, bilan), branche = COALESCE(?, branche),
+         pr_url = COALESCE(?, pr_url), pr_numero = COALESCE(?, pr_numero), updated_at = ?
+       WHERE id = ? AND statut = 'en_cours' AND run_id = ?`,
+    )
+    .run(
+      fin.statut,
+      positionDans(ticket.agent_id, fin.statut, fin.statut === 'a_faire' ? 'debut' : 'fin'),
+      fin.question ?? null,
+      fin.bilan ?? null,
+      fin.branche ?? null,
+      fin.pr_url ?? null,
+      fin.pr_numero ?? null,
+      now(),
+      id,
+      runId,
+    );
+  return Number(changes) === 1;
+}
+
+/** Les tickets « À valider » dont la pull request a été fusionnée passent « Fini ». Renvoie leur nombre. */
+export function ticketsFusionnes(agentId: string, fusionnees: number[]): number {
+  if (!fusionnees.length) return 0;
+  let n = 0;
+  for (const ticket of listTickets(agentId).filter((t) => t.statut === 'a_valider' && t.pr_numero !== null && fusionnees.includes(t.pr_numero))) {
+    const { changes } = db()
+      .prepare("UPDATE dev_tickets SET statut = 'fini', position = ?, updated_at = ? WHERE id = ? AND statut = 'a_valider'")
+      .run(positionDans(agentId, 'fini', 'fin'), now(), ticket.id);
+    n += Number(changes);
+  }
+  return n;
+}

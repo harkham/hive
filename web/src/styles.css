@@ -4706,3 +4706,47 @@ label.file-button.primary:hover {
     display: none;
   }
 }
+.traitement {
+  margin-top: 12px;
+}
+.traitement-choix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.traitement-choix legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 620;
+}
+.traitement-choix label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.traitement-choix label.choisi {
+  border-color: var(--honey);
+  background: color-mix(in srgb, var(--honey-fill) 10%, transparent);
+}
+.traitement-choix input[type='number'] {
+  width: 64px;
+  padding: 4px 8px;
+  font-family: var(--mono);
+  text-align: right;
+}
+.tableau-cartes li.avec-case {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+.tableau-cartes li.avec-case > input {
+  margin-top: 12px;
+}

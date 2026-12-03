@@ -81,7 +81,7 @@ export async function connecterDepot(input: { repo: string; name?: string }): Pr
     await createAgent({
       id,
       name: input.name?.trim() || repo.fullName.split('/')[1]!,
-      description: `Développe ${repo.fullName} avec Claude Code : une branche par tâche, puis une pull request.`,
+      description: `Développe ${repo.fullName} avec Claude Code : les tickets de son tableau, une branche et une pull request par ticket.`,
       harness: CLAUDE_CODE,
       instructions: ROLE(repo.fullName),
     });
