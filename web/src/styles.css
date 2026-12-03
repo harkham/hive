@@ -1529,6 +1529,12 @@ pre.plain {
   max-width: 75ch;
   font-size: 15px;
 }
+/* Ton retour sur une exécution : l'avis, la phrase et le bouton, à la largeur d'une lecture. */
+.retour {
+  display: grid;
+  gap: 10px;
+  max-width: 75ch;
+}
 
 .timeline {
   display: grid;

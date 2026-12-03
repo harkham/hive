@@ -295,6 +295,7 @@ export const api = {
   runs: (agent?: string, limit = 50) => request<Run[]>('GET', `/api/runs?limit=${limit}${agent ? `&agent=${agent}` : ''}`),
   run: (id: number, after = 0) => request<{ run: Run; events: RunEvent[] }>('GET', `/api/runs/${id}?after=${after}`),
   cancelRun: (id: number) => request<{ cancelled: boolean }>('POST', `/api/runs/${id}/cancel`),
+  addRetour: (id: number, avis: 'bien' | 'a_corriger', texte: string) => request<Note>('POST', `/api/runs/${id}/retour`, { avis, texte }),
   notes: () => request<Note[]>('GET', '/api/notes'),
   createNote: (note: NoteInput) => request<Note>('POST', '/api/notes', note),
   updateNote: (id: number, note: Partial<NoteInput>) => request<Note>('PUT', `/api/notes/${id}`, note),

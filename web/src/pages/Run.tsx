@@ -54,6 +54,10 @@ export function RunPage({ id }: { id: number }) {
 
   if (error && !run) return <ErrorBox message={error} />;
   if (!run) return <p className="muted">Chargement…</p>;
+  const agent = agents?.find((a) => a.id === run.agent_id);
+  // Ton retour va dans le carnet, que les harnais modèle et chat mettent dans leur prompt. Claude Code ne l'y met pas :
+  // il ne le relirait pas. Un agent supprimé depuis n'en reçoit plus non plus.
+  const retourPossible = run.status !== 'en_cours' && agent !== undefined && agent.harness !== 'claude-code';
 
   const choisirMode = (choix: Mode) => {
     setMode(choix);
@@ -71,7 +75,7 @@ export function RunPage({ id }: { id: number }) {
         <div>
           <a className="crumb" href={`#/agents/${run.agent_id}`}>
             <Icon name="back" size={16} />
-            {agents?.find((a) => a.id === run.agent_id)?.name ?? run.agent_id}
+            {agent?.name ?? run.agent_id}
           </a>
           <h1>
             Exécution {run.id}
@@ -164,6 +168,7 @@ export function RunPage({ id }: { id: number }) {
         </section>
       )}
       <RunFiles runId={run.id} status={run.status} />
+      {retourPossible && <Retour key={run.id} runId={run.id} agentName={agent.name} />}
 
       <div className="journal-head">
         <h2 className="section-title">Journal</h2>
@@ -181,6 +186,71 @@ export function RunPage({ id }: { id: number }) {
 }
 
 /** Les fichiers de l'exécution : téléchargeables tant qu'ils ne sont pas effacés (à la fin de l'exécution ou du scénario). */
+/**
+ * Ton retour sur l'exécution : ajouté à la note de retours de l'agent dans le carnet (épinglée, lue par lui seul), qu'il
+ * relit à chaque exécution. La saisie reste ici, à l'abri du rafraîchissement de l'exécution toutes les 10 secondes.
+ */
+function Retour({ runId, agentName }: { runId: number; agentName: string }) {
+  const [avis, setAvis] = useState<'bien' | 'a_corriger'>();
+  const [texte, setTexte] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [ajoute, setAjoute] = useState<string>();
+
+  async function envoyer() {
+    if (!avis) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      setAjoute((await api.addRetour(runId, avis, texte)).title);
+      setAvis(undefined);
+      setTexte('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  }
+
+  return (
+    <section className="retour">
+      <h2 className="section-title">Ton retour</h2>
+      <p className="muted small">
+        Ce que {agentName} doit retenir pour la suite. Ton retour s’ajoute à sa note de retours dans le carnet, épinglée : il la relit à chaque
+        exécution, et tu peux la réécrire.
+      </p>
+      <div className="visibility" role="radiogroup" aria-label="Ton avis">
+        <label className="check">
+          <input type="radio" name="retour-avis" checked={avis === 'bien'} onChange={() => setAvis('bien')} />
+          <span>Bien</span>
+        </label>
+        <label className="check">
+          <input type="radio" name="retour-avis" checked={avis === 'a_corriger'} onChange={() => setAvis('a_corriger')} />
+          <span>À corriger</span>
+        </label>
+      </div>
+      <textarea
+        rows={3}
+        maxLength={1000}
+        value={texte}
+        onChange={(e) => setTexte(e.target.value)}
+        aria-label="Ce qu’il doit retenir"
+        placeholder={avis === 'bien' ? 'ex. Ce format est parfait, garde-le.' : 'ex. Trop long : trois lignes au plus. Pas d’offres en CDD.'}
+      />
+      <ErrorBox message={error} />
+      <div className="row">
+        <button className="primary" disabled={busy || !avis || !texte.trim()} onClick={envoyer}>
+          Ajouter au carnet
+        </button>
+        {ajoute && (
+          <span className="muted small">
+            Ajouté à la note <a href="#/carnet">« {ajoute} »</a>.
+          </span>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function RunFiles({ runId, status }: { runId: number; status: string }) {
   const { data: files } = useData(() => api.runFiles(runId), [runId, status]);
   if (!files || files.length === 0) return null;

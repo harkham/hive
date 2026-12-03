@@ -3,6 +3,7 @@
 // table note_agents). Un agent ne reçoit jamais une note qui ne lui est pas destinée.
 // Épinglée : l'agent la reçoit en entier dans son prompt. Les autres n'y figurent que par leur titre.
 import { db, now } from './db.ts';
+import { stateFor } from './state.ts';
 import type { Note, NotesApi } from './types.ts';
 
 // Ce que le prompt d'un agent peut contenir au plus : les notes épinglées en entier jusqu'à ~20 000 caractères
@@ -116,6 +117,29 @@ export function adoptNote(id: number): Note {
 export function deleteNote(id: number): void {
   const { changes } = db().prepare('DELETE FROM notes WHERE id = ?').run(id);
   if (!changes) throw new Error(`Note n°${id} introuvable`);
+}
+
+/**
+ * Ton retour sur une exécution : une ligne ajoutée à la note de retours de l'agent, épinglée et lue par lui seul, qu'il
+ * relit donc en entier à chaque exécution. Tu la lis, la réécris ou la condenses dans le carnet comme les autres.
+ * Son numéro est gardé dans l'état de l'agent, pour la retrouver même renommée ; supprimée, le retour suivant en recrée une.
+ */
+export function ajouterRetour(input: { agentId: string; agentName: string; runId: number; avis: 'bien' | 'a_corriger'; texte: string }): Note {
+  const state = stateFor(input.agentId);
+  // Une ligne par retour : un texte sur plusieurs lignes est remis sur la sienne.
+  const line = `- ${now().slice(0, 10)} · exécution ${input.runId} · ${input.avis === 'bien' ? 'Bien' : 'À corriger'} : ${input.texte.trim().replace(/\s+/g, ' ')}`;
+  const existing = getNote(state.get<number>('retours_note') ?? 0);
+  if (existing) return updateNote(existing.id, { content: `${existing.content.trimEnd()}\n${line}` });
+  const note = createNote({
+    title: `Retours pour ${input.agentName}`,
+    content: `Ce que je t’ai dit de tes exécutions passées : tiens-en compte à chaque fois, sauf si ta tâche dit le contraire.\n\n${line}`,
+    author: 'moi',
+    scope: 'agents',
+    agents: [input.agentId],
+    pinned: true,
+  });
+  state.set('retours_note', note.id);
+  return note;
 }
 
 // Les notes qu'un agent lit : les globales, et celles où il figure dans note_agents.

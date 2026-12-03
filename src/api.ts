@@ -9,7 +9,7 @@ import { answerQuestion, countPendingQuestions, listQuestions, type Question } f
 import { countUnreadNotifications } from './core/push.ts';
 import { MODELS } from './core/cost.ts';
 import { listEvents } from './core/journal.ts';
-import { adoptNote, createNote, deleteNote, getNote, listNotes, updateNote } from './core/notes.ts';
+import { adoptNote, ajouterRetour, createNote, deleteNote, getNote, listNotes, updateNote } from './core/notes.ts';
 import { CHAT_AGENT } from './api-chat.ts';
 import {
   agentFilePath,
@@ -289,6 +289,17 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
   app.post('/api/runs/:id/cancel', async (req) => {
     const { id } = Id.parse(req.params);
     return { cancelled: cancelRun(id) };
+  });
+
+  // Ton retour sur une exécution : ajouté à la note de retours de l'agent dans le carnet, qu'il relit à chaque exécution.
+  app.post('/api/runs/:id/retour', async (req) => {
+    const { id } = Id.parse(req.params);
+    const { avis, texte } = z.object({ avis: z.enum(['bien', 'a_corriger']), texte: z.string().trim().min(1).max(1000) }).parse(req.body);
+    const run = getRun(id);
+    if (!run) throw notFound(`Exécution n°${id} introuvable`);
+    const agent = getAgent(run.agent_id);
+    if (!agent) throw notFound(`L’agent ${run.agent_id} n’existe plus.`);
+    return ajouterRetour({ agentId: agent.id, agentName: agent.def?.name ?? agent.id, runId: id, avis, texte });
   });
 
   // ---- Carnet

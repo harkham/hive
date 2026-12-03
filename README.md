@@ -455,6 +455,15 @@ n'a jamais vu. Le filtre « Lues par… » de la page Carnet montre exactement c
 Les outils `carnet_*` permettent aux agents de chercher, de lire et d'ajouter ce qu'ils apprennent, pour eux seuls ou
 pour tous (choisir d'autres agents reste ta décision). Les notes écrites par un agent sont marquées comme telles.
 
+**Tes retours** : sous le résultat d'une exécution terminée, « Ton retour » (« Bien » ou « À corriger », et ce que
+l'agent doit retenir : « trop long, trois lignes au plus »). Le premier crée la note « Retours pour <agent> »,
+épinglée et lue par cet agent seul ; les suivants y ajoutent une ligne datée, avec le numéro de l'exécution. L'agent
+la relit donc en entier à chaque exécution (les harnais modèle et chat mettent le carnet dans leur prompt ; Claude Code
+ne l'y met pas, et ses exécutions n'ont pas « Ton retour »). Tu la lis, la réécris ou la condenses dans le carnet comme les autres : son numéro est gardé dans l'état de
+l'agent (`retours_note`), si bien qu'une note renommée reçoit encore les retours suivants ; supprimée, le retour
+suivant en recrée une. C'est une note comme les autres : un agent qui a les outils du carnet peut aussi la modifier,
+et elle compte dans les 20 000 caractères d'épinglées (`ajouterRetour`, `src/core/notes.ts`).
+
 Le harnais modèle met le carnet dans le prompt système, sans le laisser grossir avec lui :
 
 - **les notes épinglées** y sont en entier : tes règles s'appliquent à chaque exécution sans que l'agent ait à
