@@ -92,7 +92,7 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
       compte rendu, tâche confiée). Les essais réels de la Veille et d'Offres du 2026-12-03 (exécutions 55 et 56),
       réussis, ne l'ont pas appelé à tort ; reste à voir un agent qui échoue vraiment l'appeler.
 - [ ] **Page Notifications** : vérifiée sur une instance jetable avec des lignes insérées à la main (liste, compteur du
-      menu et de « Plus », marquées vues seulement si la page est visible) ; pas encore avec un vrai envoi en production.
+      menu, barre du haut et cloche sur téléphone, marquées vues seulement si la page est visible) ; pas encore avec un vrai envoi en production.
 - [ ] Interface vérifiée seulement sur des captures (Chrome sans interface, 500 px de large minimum) : regarder sur
       un vrai téléphone.
 - [ ] Tarifs de `src/core/cost.ts` : estimation à recouper avec la facture sur platform.claude.com.

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, chatApi, type ChatMessage, type ConversationAbout, type ConversationDetail, type Overview } from '../api';
 import { Markdown } from '../markdown';
-import { ago, base64Of, duration, ErrorBox, FileChips, go, HexGlyph, Icon, Logo, useData, usd } from '../lib';
+import { ago, base64Of, duration, ErrorBox, FileChips, go, HexGlyph, Icon, Logo, NotificationBell, useData, usd } from '../lib';
 import { DICTATION_ERRORS, SpeechRecognitionApi, useVoiceConversation, VoicePanel, voiceSupported, type Dictation } from '../voice';
 
 export function ChatPage({ id, aboutRunId, overview }: { id?: number; aboutRunId?: number; overview?: Overview }) {
@@ -89,7 +89,7 @@ export function ChatPage({ id, aboutRunId, overview }: { id?: number; aboutRunId
 
   return (
     <div className={`chat-page${id === undefined ? ' empty' : ''}`}>
-      {/* La barre : les conversations à gauche, le titre au centre, une nouvelle conversation à droite. */}
+      {/* La barre : les conversations à gauche, le titre au centre, une nouvelle conversation à droite (et la cloche, sur téléphone). */}
       <div className="chat-bar">
         <div className="chat-history" ref={history}>
           <button className="ghost chat-bar-button" aria-expanded={listOpen} aria-controls="chat-list" onClick={() => setListOpen(!listOpen)}>
@@ -122,12 +122,16 @@ export function ChatPage({ id, aboutRunId, overview }: { id?: number; aboutRunId
           )}
         </div>
         <h1 className="chat-bar-title">{id === undefined ? <span className="sr-only">Chat</span> : (detail?.conversation.title ?? '')}</h1>
-        {id !== undefined && (
-          <a className="button ghost chat-bar-button chat-bar-new" href="#/chat">
-            <Icon name="plus" size={18} />
-            <span className="chat-bar-label">Nouvelle conversation</span>
-          </a>
-        )}
+        <div className="chat-bar-end">
+          {id !== undefined && (
+            <a className="button ghost chat-bar-button" href="#/chat">
+              <Icon name="plus" size={18} />
+              <span className="chat-bar-label">Nouvelle conversation</span>
+            </a>
+          )}
+          {/* Téléphone seulement : la page n'a pas la barre du haut. */}
+          <NotificationBell count={overview?.unreadNotifications ?? 0} />
+        </div>
       </div>
 
       <section className="chat-thread" aria-live="polite">

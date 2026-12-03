@@ -210,6 +210,21 @@ export function Icon({ name, size = 18 }: { name: keyof typeof ICONS; size?: num
 }
 
 /** Le logo : une alvéole pleine dans une alvéole. */
+/** La cloche du téléphone (barre du haut, barre du Chat) : vers la page Notifications, avec le nombre de non vues. */
+export function NotificationBell({ count, active }: { count: number; active?: boolean }) {
+  const label = count ? `Notifications, ${count} non vue${count > 1 ? 's' : ''}` : 'Notifications';
+  return (
+    <a className="bell" href="#/notifications" aria-label={label} aria-current={active ? 'page' : undefined}>
+      <Icon name="bell" size={21} />
+      {count ? (
+        <span className="bell-count" aria-hidden>
+          {count}
+        </span>
+      ) : null}
+    </a>
+  );
+}
+
 export function Logo({ size = 26 }: { size?: number }) {
   return (
     <svg className="logo" width={size} height={size} viewBox="0 0 32 32" aria-hidden>

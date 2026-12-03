@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { api, type AuthState } from './api';
-import { ErrorBox, Icon, Logo, useData, useRoute } from './lib';
+import { ErrorBox, Icon, Logo, NotificationBell, useData, useRoute } from './lib';
 import { AgentPage } from './pages/Agent';
 import { AgentsPage } from './pages/Agents';
 import { NewAgentPage } from './pages/NewAgent';
@@ -82,7 +82,6 @@ function Shell() {
     return () => window.removeEventListener('keydown', close);
   }, [moreOpen]);
   const moreAlert = more.some((item) => 'alert' in item && item.alert);
-  const moreCount = more.reduce((n, item) => n + ('count' in item ? item.count : 0), 0);
 
   let page;
   if (section === 'agents' && param) page = <AgentPage id={param} tab={sub} overview={overview} />;
@@ -157,6 +156,16 @@ function Shell() {
           )}
         </div>
       </aside>
+      {/* Téléphone : une barre fine en haut, avec la cloche. Pas sur le Chat, qui a déjà la sienne (la cloche y est). */}
+      {section !== 'chat' && (
+        <header className="topbar">
+          <a className="brand" href="#/" aria-label="Hive, accueil">
+            <Logo size={22} />
+            <span>Hive</span>
+          </a>
+          <NotificationBell count={overview?.unreadNotifications ?? 0} active={section === 'notifications'} />
+        </header>
+      )}
       <main className="main">{page}</main>
 
       {/* Téléphone : la navigation sous le pouce. */}
@@ -183,13 +192,7 @@ function Shell() {
         >
           <span className="tab-icon">
             <Icon name="menu" size={22} />
-            {moreCount ? (
-              <span className="tab-count" aria-label={`${moreCount} notification${moreCount > 1 ? 's' : ''} non lue${moreCount > 1 ? 's' : ''}`}>
-                {moreCount}
-              </span>
-            ) : (
-              moreAlert && <span className="tab-dot" aria-label="Un réglage à compléter" />
-            )}
+            {moreAlert && <span className="tab-dot" aria-label="Un réglage à compléter" />}
           </span>
           <span className="tab-label">Plus</span>
         </button>
