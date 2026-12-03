@@ -674,7 +674,7 @@ adresse qui sert à la fois à Drive et à l'envoi n'est jamais révoquée par H
 pourrait retirer les deux à la fois ; l'accès se retire alors depuis ton compte Google.
 
 Droits demandés : lire tout ton Drive, et créer des fichiers (Hive ne peut modifier que ceux qu'il a créés).
-Outils : `drive_chercher`, `drive_lister`, `drive_lire` (Docs, Sheets, fichiers texte, PDF), `drive_creer_document` et
+Outils : `drive_chercher`, `drive_lister`, `drive_lire` (Docs, Sheets, fichiers texte, Word `.docx` en texte, PDF), `drive_creer_document` et
 `drive_tableur_ajouter`.
 
 - **Les tableurs** : `drive_tableur_ajouter` complète un Google Sheets retrouvé par son titre dans le dossier, créé au

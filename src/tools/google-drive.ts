@@ -5,6 +5,7 @@
 // Hive : l'autorisation Google, elle, couvre toujours tout le Drive.
 import crypto from 'node:crypto';
 import { config } from '../config.ts';
+import { texteDocx } from '../core/docx.ts';
 import { deleteSecret, getSecret, setSecret } from '../core/vault.ts';
 import { defineTool, ToolContent, z } from '../sdk.ts';
 
@@ -33,6 +34,9 @@ const MAX_CHARS = 60_000;
  * repart à chaque message : la limite de l'API (32 Mo par requête) laisse ainsi de la place pour plusieurs PDF.
  */
 const MAX_PDF_BYTES = 5_000_000;
+/** Un fichier Word est lu par Hive, qui n'en garde que le texte : les images le rendent lourd sans compter dans le texte. */
+const MAX_DOCX_BYTES = 10_000_000;
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 export const redirectUri = (): string => `${config.publicUrl}/api/oauth/google/callback`;
 
@@ -345,7 +349,7 @@ const isText = (mime: string) => mime.startsWith('text/') || /^application\/(x-)
 export const driveLire = defineTool({
   name: 'drive_lire',
   description:
-    'Lit le contenu d’un fichier du Google Drive : Google Docs et Slides en texte, Google Sheets en CSV (première feuille), fichiers texte tels quels, PDF en entier (texte et images des pages, 5 Mo au plus). Les autres fichiers binaires (images, Word…) ne sont pas lus. Si l’accès est limité à un dossier, seulement les fichiers qui s’y trouvent.',
+    'Lit le contenu d’un fichier du Google Drive : Google Docs et Slides en texte, Google Sheets en CSV (première feuille), fichiers texte tels quels, Word (.docx) en texte, PDF en entier (texte et images des pages, 5 Mo au plus). Les autres fichiers binaires (images, Excel, PowerPoint, ancien Word .doc…) ne sont pas lus. Si l’accès est limité à un dossier, seulement les fichiers qui s’y trouvent.',
   input: z.object({ id: z.string().describe('Id du fichier (donné par drive_chercher ou drive_lister)') }),
   access: 'lecture',
   run: async ({ id }) => {
@@ -371,6 +375,12 @@ export const driveLire = defineTool({
       content = await (await drive(`/files/${encodeURIComponent(id)}/export`, { mimeType: EXPORTS[file.mimeType]! })).text();
     } else if (isText(file.mimeType) && Number(file.size ?? 0) < 2_000_000) {
       content = await (await drive(`/files/${encodeURIComponent(id)}`, { alt: 'media' })).text();
+    } else if (file.mimeType === DOCX) {
+      const size = Number(file.size ?? 0);
+      if (size > MAX_DOCX_BYTES) {
+        return { ...describe(file), contenu: null, remarque: `Fichier Word de ${(size / 1e6).toFixed(1)} Mo : trop gros pour être lu (10 Mo au plus).` };
+      }
+      content = texteDocx(Buffer.from(await (await drive(`/files/${encodeURIComponent(id)}`, { alt: 'media' })).arrayBuffer()));
     } else {
       return { ...describe(file), contenu: null, remarque: `Fichier de type ${file.mimeType} : contenu non lisible par cet outil.` };
     }

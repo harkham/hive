@@ -198,7 +198,7 @@ test('Google Drive : recherche et lecture d’un Google Doc (API Google simulée
   }
 });
 
-test('Google Drive : un fichier Word, Excel ou PowerPoint n’est pas lu comme du texte ; XML et JSON le sont', async () => {
+test('Google Drive : un fichier Word est lu en texte ; Excel et PowerPoint ne sont pas lus comme du texte ; XML et JSON le sont', async () => {
   setSecret('google.client_id', 'id-client');
   setSecret('google.client_secret', 'secret-client');
   setSecret('google.refresh_token', 'refresh');
@@ -210,6 +210,24 @@ test('Google Drive : un fichier Word, Excel ou PowerPoint n’est pas lu comme d
     json: 'application/json',
     flux: 'application/atom+xml',
   };
+  // Un vrai .docx minimal : une archive zip (fichier stocké) avec word/document.xml.
+  const xml = Buffer.from(
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Développeuse web</w:t></w:r></w:p></w:body></w:document>',
+  );
+  const nom = Buffer.from('word/document.xml');
+  const entete = Buffer.alloc(26);
+  entete.writeUInt32LE(xml.length, 14);
+  entete.writeUInt32LE(xml.length, 18);
+  entete.writeUInt16LE(nom.length, 22);
+  const local = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), entete, nom, xml]);
+  const central = Buffer.alloc(46);
+  central.writeUInt32LE(0x02014b50, 0);
+  entete.copy(central, 6);
+  const fin = Buffer.alloc(22);
+  fin.writeUInt32LE(0x06054b50, 0);
+  fin.writeUInt16LE(1, 10);
+  fin.writeUInt32LE(local.length, 16);
+  const docx = Buffer.concat([local, central, nom, fin]);
   const downloads: string[] = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL) => {
@@ -219,20 +237,21 @@ test('Google Drive : un fichier Word, Excel ou PowerPoint n’est pas lu comme d
     const id = /\/files\/([a-z]+)\?/.exec(url)?.[1];
     if (id && url.includes('alt=media')) {
       downloads.push(id);
-      return new Response(id === 'word' || id === 'excel' || id === 'powerpoint' ? 'PK\u0003\u0004 archive zip' : `contenu ${id}`);
+      return new Response(id === 'word' ? docx : id === 'excel' || id === 'powerpoint' ? 'PK\u0003\u0004 archive zip' : `contenu ${id}`);
     }
     if (id && types[id]) return json({ id, name: id, mimeType: types[id], size: '100' });
     return new Response('{}', { status: 404 });
   }) as typeof fetch;
   try {
     const ctx = {} as ToolContext;
-    for (const id of ['word', 'excel', 'powerpoint']) {
+    assert.equal(((await driveLire.run({ id: 'word' }, ctx)) as { contenu: string }).contenu, 'Développeuse web');
+    for (const id of ['excel', 'powerpoint']) {
       const lu = (await driveLire.run({ id }, ctx)) as { contenu: string | null; remarque?: string };
       assert.equal(lu.contenu, null, id);
       assert.match(lu.remarque ?? '', /non lisible/);
     }
     for (const id of ['xml', 'json', 'flux']) assert.equal(((await driveLire.run({ id }, ctx)) as { contenu: string }).contenu, `contenu ${id}`);
-    assert.deepEqual(downloads, ['xml', 'json', 'flux']);
+    assert.deepEqual(downloads, ['word', 'xml', 'json', 'flux']);
   } finally {
     globalThis.fetch = realFetch;
   }
