@@ -100,6 +100,9 @@ test('par le lanceur, Claude Code a un navigateur limité au local, ses captures
   const sortie = navigateur.args[navigateur.args.indexOf('--output-dir') + 1]!;
   assert.match(sortie, /^\/.+\/lancement-[^/]+\/navigateur$/, 'le vrai dossier privé, hors du clone');
   assert.ok(!sortie.includes('{{prive}}'));
+  // Démarré dans ce dossier, qui lui sert de dossier de travail : une capture nommée y va aussi, pas dans le clone.
+  assert.equal(navigateur.args[2], sortie);
+  assert.ok(navigateur.args.includes('--ignore-roots'));
   assert.equal(navigateur.args[navigateur.args.indexOf('--allowed-origins') + 1], 'http://localhost:*;http://127.0.0.1:*');
   assert.match(navigateur.args[navigateur.args.indexOf('--blocked-origins') + 1]!, /127\.0\.0\.1:8090/);
   assert.equal(navigateur.env.PLAYWRIGHT_BROWSERS_PATH, '/ms-playwright');

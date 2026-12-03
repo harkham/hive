@@ -62,15 +62,19 @@ const INTERDITS = ['Bash(git push:*)', 'Bash(git switch:*)', 'Bash(git checkout:
 
 // Le navigateur de Claude Code : Chromium sans écran, par le serveur MCP de Playwright, installés dans son conteneur
 // (deploy/claude-code/Dockerfile) ; donc seulement par le lanceur, et pour une vraie exécution. Il n'ouvre que les
-// adresses locales (le serveur de développement du projet), ni Hive (8080) ni le lanceur (8090). Ses captures vont
-// dans le dossier privé du lancement, effacé à la fin : jamais dans le clone, donc jamais dans une pull request.
+// adresses locales (le serveur de développement du projet), ni Hive (8080) ni le lanceur (8090). Il est démarré dans
+// le dossier privé du lancement, effacé à la fin, qui lui sert de dossier de travail (--ignore-roots : pas le clone que
+// Claude Code lui annoncerait) : ses captures, même nommées par Claude Code, y vont, et il ne peut écrire nulle part
+// ailleurs. Jamais dans le clone, donc jamais dans une pull request.
 const NAVIGATEUR = {
   type: 'stdio',
-  command: 'playwright-mcp',
+  command: 'sh',
   args: [
+    '-c', 'mkdir -p "$0" && cd "$0" && exec playwright-mcp "$@"', '{{prive}}/navigateur',
     '--headless',
     '--browser', 'chromium',
     '--isolated',
+    '--ignore-roots',
     '--viewport-size', '1280x800',
     '--output-dir', '{{prive}}/navigateur',
     '--allowed-origins', 'http://localhost:*;http://127.0.0.1:*',
