@@ -127,18 +127,40 @@ export function DevProjetPage({ id, onglet: demande }: { id: string; onglet?: st
 
 // ---- Le panneau à droite (tout l'écran sur téléphone)
 
-/** Par-dessus la page : Échap, un clic à côté ou la croix le ferment, et le focus revient où il était. */
-function Panneau({ label, tete, pied, onClose, children }: { label: string; tete: ReactNode; pied?: ReactNode; onClose: () => void; children: ReactNode }) {
+/**
+ * Par-dessus la page : Échap, un clic à côté ou la croix le ferment, et le focus revient où il était. Avec une saisie
+ * pas encore enregistrée (modifie), il demande d'abord : rien de ce que tu as tapé ne se perd sur un clic à côté.
+ */
+function Panneau({
+  label,
+  tete,
+  pied,
+  modifie = false,
+  onClose,
+  children,
+}: {
+  label: string;
+  tete: ReactNode;
+  pied?: ReactNode;
+  modifie?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLElement>(null);
+  const [abandon, setAbandon] = useState(false);
   const fermer = useRef(onClose);
   fermer.current = onClose;
+  const demander = useRef(() => undefined as void);
+  demander.current = () => (modifie ? setAbandon(true) : onClose());
+  useEffect(() => {
+    if (!modifie) setAbandon(false);
+  }, [modifie]);
   // Lu au premier rendu, avant qu'un champ du panneau ne prenne le focus : le bouton ou la carte qui l'a ouvert.
   const [avant] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
   useEffect(() => {
     if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
     const touche = (e: KeyboardEvent) => {
-      // Pas depuis une zone de texte : on y perdrait une description en cours d'écriture.
-      if (e.key === 'Escape' && !(e.target instanceof HTMLTextAreaElement)) fermer.current();
+      if (e.key === 'Escape' && !e.isComposing) demander.current();
     };
     window.addEventListener('keydown', touche);
     return () => {
@@ -148,15 +170,26 @@ function Panneau({ label, tete, pied, onClose, children }: { label: string; tete
   }, [avant]);
   return (
     <>
-      <div className="panneau-fond" onClick={() => fermer.current()} aria-hidden />
+      <div className="panneau-fond" onClick={() => demander.current()} aria-hidden />
       <aside ref={ref} className="panneau" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
         <header className="panneau-tete">
           {tete}
-          <button className="ghost panneau-fermer" onClick={() => fermer.current()} aria-label="Fermer">
+          <button className="ghost panneau-fermer" onClick={() => demander.current()} aria-label="Fermer">
             <Icon name="close" />
           </button>
         </header>
         <div className="panneau-corps">{children}</div>
+        {abandon && (
+          <div className="panneau-abandon" role="alert">
+            <span>Ce que tu as tapé n’est pas enregistré.</span>
+            <button className="danger" onClick={() => fermer.current()}>
+              Abandonner
+            </button>
+            <button className="ghost" onClick={() => setAbandon(false)}>
+              Continuer
+            </button>
+          </div>
+        )}
         {pied && <footer className="panneau-pied">{pied}</footer>}
       </aside>
     </>
@@ -564,6 +597,7 @@ function NouveauTicket({ projet, onDone }: { projet: string; onDone: (cree: bool
     <Panneau
       label="Nouveau ticket"
       tete={<strong className="panneau-nom">Nouveau ticket</strong>}
+      modifie={titre.trim() !== '' || description.trim() !== ''}
       onClose={() => onDone(false)}
       pied={
         <>
@@ -633,6 +667,7 @@ function DetailTicket({ ticket, running, onChange, onClose }: { ticket: Ticket; 
           <span className={`badge ${colonne.ton === 'neutre' ? 'muted' : colonne.ton}`}>{colonne.titre}</span>
         </>
       }
+      modifie={modifie || reponse.trim() !== ''}
       onClose={onClose}
       pied={
         enCours ? undefined : (
