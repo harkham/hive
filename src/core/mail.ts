@@ -343,7 +343,7 @@ function explainGoogle(error: unknown, account: MailAccount): Error {
   const message = e.message ?? String(error);
   if (e.code === 'invalid_grant' || e.status === 401) {
     return new Error(
-      `L’accès Google de « ${account.label} » a été retiré ou a expiré : reconnecte ce compte (Outils → Mail, « Reconnecter »). Si cela revient chaque semaine, passe l’application Google en production (README, « Google Drive »).`,
+      `L’accès Google de « ${account.label} » a été retiré ou a expiré : reconnecte ce compte (Outils → Mail, « Reconnecter »). Si cela revient chaque semaine, passe l’application Google en production (docs/outils.md, « Google Drive »).`,
     );
   }
   if (e.status === 403 && /accessNotConfigured|SERVICE_DISABLED|has not been used|is disabled/i.test(`${e.reason} ${message}`)) {

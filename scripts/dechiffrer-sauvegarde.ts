@@ -2,7 +2,7 @@
 // Il faut la clé du coffre qui l'a faite (HIVE_VAULT_KEY, ou le contenu de data/vault.key sans Kubernetes) :
 //   HIVE_VAULT_KEY=… node scripts/dechiffrer-sauvegarde.ts hive-sauvegarde-2026-12-02_03h00.enc
 //   HIVE_VAULT_KEY=$(cat data/vault.key) node scripts/dechiffrer-sauvegarde.ts hive-sauvegarde-2026-12-02_03h00.enc
-// Puis : tar -xzf hive-sauvegarde-2026-12-02_03h00.tar.gz (hive.db, agents/, fichiers/). Voir le README, « Sauvegarde ».
+// Puis : tar -xzf hive-sauvegarde-2026-12-02_03h00.tar.gz (hive.db, agents/, fichiers/). Voir docs/exploitation.md, « La sauvegarde ».
 import fs from 'node:fs';
 import { decryptBackup } from '../src/core/backup.ts';
 
