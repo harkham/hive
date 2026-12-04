@@ -39,6 +39,15 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
         ce que voit l'agent, la route), et la commande sudoers contrôlée par `visudo -cf` en local. Installée sur nipogi
         le 2026-12-03 (accès complet, mode automatique), « Tester la connexion » réussi ; pas encore utilisé par un agent
         sur une vraie tâche.
+      - **Le déploiement du projet** (réglage serveur + commande, déployé le 2026-12-03) : testé face au faux serveur
+        SSH, jamais lancé pour de vrai. Pour parcoursIA (son `deploy/serveur.sh`, dans le dépôt depuis ca06fa9) :
+        1. Régler le déploiement de parcoursia : serveur Nipogi, commande
+           `cd ~/parcoursIA 2>/dev/null || { git clone -q https://github.com/harkham/parcoursIA.git ~/parcoursIA && cd ~/parcoursIA; } && git fetch -q origin main && git reset -q --hard origin/main && sudo -n bash deploy/serveur.sh`.
+        2. La lancer une fois à la main sur nipoji : `sudo -iu hive bash -c '<la commande>'`. Elle mettra aussi en ligne
+           le QCM fusionné par Hive (#3), pas encore sur le site.
+        3. Régler une vérification (aucune aujourd'hui, alors qu'il est en fusion automatique) : proposée,
+           `pnpm install --frozen-lockfile && pnpm typecheck && pnpm exec vite build --config platform/web/vite.config.ts`
+           (pas `check:all`, qui avait bloqué l'exécution 52), pas encore essayée.
 
 - [ ] **Aucun vrai appel à Claude pour l'instant** (pas de clé API sur le Mac au moment de l'écriture). Saisir la clé
       dans Réglages (le refus d'une fausse clé par l'API est vérifié), lancer `npm run agent -- carnet "Que sais-tu de moi ?"` et vérifier que l'API accepte les paramètres du harnais
@@ -69,10 +78,14 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
       `runalyze__get_activities` à 40 s d'écart ont donné exactement le même résultat (la comparaison du résultat
       entier convient), mais aucune vérification planifiée n'a encore tourné sur Runalyze.
 - [ ] **Conversation vocale sur un vrai téléphone** : testée avec un micro et une voix imités (boucle écoute → envoi →
-      lecture → écoute, Interrompre, Terminer, arrêt après trois silences). Piper vérifié pour de vrai sur nipoji
-      (0,5 s pour une phrase avec Siwis) et dans le navigateur (son reçu et joué, repli sur la voix de l'appareil s'il
-      ne répond pas). À vérifier dans Chrome Android : la permission du micro, la lecture d'une réponse Piper qui
-      arrive plusieurs secondes après l'appui, et l'écran qui reste allumé.
+      lecture → écoute, Interrompre, Terminer, arrêt après trois silences). Les voix du serveur sont celles de Google
+      (Chirp 3 HD, clé dans Réglages → Voix, en production depuis le 2026-12-03 ; Piper retiré le 2026-12-04). À
+      vérifier dans Chrome Android : la permission du micro, la lecture d'une réponse de Google qui arrive plusieurs
+      secondes après l'appui, et l'écran qui reste allumé.
+- [ ] **Nouveautés du 2026-12-04** : la réponse du chat en flux est vérifiée en vrai (une réponse de 3 100 caractères
+      affichée dès 1,2 s au lieu de 11,5 s, et un second message après un outil du carnet). Pas encore : une action
+      « À valider » décidée depuis le chat (par exemple un mail de Courrier demandé à Hive), et la notification de fin
+      d'un scénario sur le téléphone (cocher d'abord « Fin des scénarios » dans Réglages, sur le téléphone).
 - [ ] **Sauvegarde : une vraie restauration** : l'envoi, la rotation et le déchiffrement sont testés (Google simulé),
       et un envoi réel dans le dossier choisi a été vérifié. Restaurer une fois une sauvegarde sur une copie de Hive
       (en local) pour valider la marche à suivre du README.
@@ -153,14 +166,16 @@ le lobby (sans session : redirection vers la connexion, API comprise), certifica
       (ex. Actual après une synchro). Attention : en production l'API est derrière le lobby, donc appel interne
       par le Service Kubernetes.
 - [ ] Les agents ne savent pas ce que tu as décidé pour leurs demandes (acceptée, refusée) : le leur dire à
-      l'exécution suivante.
+      l'exécution suivante. Hive non plus, quand tu décides sous sa réponse dans le chat (son historique ne change pas).
 - [ ] **Purge du journal** : chaque tour enregistre la requête complète dans `run_events`, qui va grossir. Ajouter
       une durée de conservation.
-- [ ] Suivi en direct par SSE au lieu d'interroger le serveur chaque seconde (page d'une exécution, chat), et
-      réponse du chat affichée au fil de l'eau (streaming).
+- [ ] Suivi en direct par SSE au lieu d'interroger le serveur (page d'une exécution, chat). Le chat affiche déjà sa
+      réponse au fil de l'eau (depuis le 2026-12-04) en la relisant toutes les 400 ms : une réponse d'une phrase s'écrit
+      plus vite et apparaît d'un coup.
+- [ ] Chat : une liste numérotée dont les points sont séparés par des paragraphes s'affiche « 1. » à chaque point
+      (vu le 2026-12-04 : chaque point devient sa propre liste dans `web/src/markdown.tsx`). Existait avant le flux.
 - [ ] Chat : les longues conversations renvoient tout leur historique à chaque message (résultats de recherche
       compris). Au-delà d'une certaine taille : compaction (résumé côté API) ou nouvelle conversation proposée.
-- [ ] Chat : accepter ou refuser directement dans la conversation les actions qu'un agent a mises « À valider ».
 - [ ] Chat : renommer une conversation ; faire du chat la page d'accueil si c'est ce qui sert le plus.
 - [ ] Carnet : si un jour il compte des centaines de notes, une recherche par le sens (embeddings Voyage + Qdrant,
       comme le chat du lobby) à la place de la recherche par mot-clé de `carnet_chercher`.
@@ -180,13 +195,6 @@ code vient du dépôt ; les agents, eux, sont des données modifiables partout) 
       jointe, et une deuxième adresse. Vérifier aussi un mail de près de 10 Mo (point d'envoi « upload » de Gmail).
 
 ## Scénarios
-
-Les plus utiles, dans cet ordre (pour envoyer des candidatures sans risque et sans tout repayer) :
-
-- [ ] **Reprendre à l'étape en échec** : relancer depuis l'étape qui a échoué en gardant les résultats des étapes
-      d'avant, au lieu de tout refaire (et tout repayer).
-- [ ] **Notification de fin avec le résultat** (« Candidatures du jour : 2 lettres prêtes »), pas seulement en cas
-      d'échec.
 
 Pour les utiliser plus souvent :
 
@@ -211,7 +219,13 @@ Plus tard, si le besoin apparaît :
 - [ ] **Dépenses** (Actual Budget, `budget.fabienjegu.fr`) : le serveur MCP `actual-mcp` du catalogue donne déjà les
       outils (lecture seule par défaut, `--enable-write` pour modifier). Reste le harnais : transactions sans catégorie →
       catégorie proposée par Claude → appliquée ou mise en validation, et une règle Actual proposée après plusieurs
-      corrections identiques. Sinon, outil maison `src/tools/actual.ts` avec `@actual-app/api`. À préciser : comment arrivent les transactions (synchro bancaire ou import),
-      le budget est-il chiffré, les règles Actual sont-elles déjà utilisées.
+      corrections identiques. Sinon, outil maison `src/tools/actual.ts` avec `@actual-app/api`. Proposé en premier le
+      2026-12-04 (pas encore commencé).
+      Les transactions arrivent par la synchro bancaire (CronJob `budget-synchro` sur nipoji, 6 h et 18 h, depuis le
+      2026-12-04, dépôt `~/projets/budget`) : elle pourrait réveiller l'agent (`POST /hooks/<agent>`, avec sa clé)
+      seulement quand elle a ramené des transactions, pour ne rien payer les autres fois. En production, l'appel passe
+      par le Service Kubernetes de Hive (pas par le lobby), et la NetworkPolicy de `budget-synchro` n'autorise
+      aujourd'hui que le DNS et `budget:5006` : y ajouter une sortie vers Hive.
+      À préciser : le budget est-il chiffré, les règles Actual sont-elles déjà utilisées, quelles catégories.
 - [ ] **Mails** : fournisseur à préciser (Gmail ?). Lecture seule d'abord (résumé, tri, factures) ; toute action
       sortante passe par la validation, car le contenu d'un mail n'est pas fiable (injection de consignes).
