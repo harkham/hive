@@ -231,7 +231,7 @@ function BackupRow() {
       <p className="muted small">
         Gardé : la base (agents, carnet, conversations, historique, coffre), les consignes des agents et l’espace Fichiers ; les 7 dernières, puis
         une par semaine pendant un mois. Chiffrée avec la clé du coffre (HIVE_VAULT_KEY, ou le fichier data/vault.key) : garde-la ailleurs que sur
-        le serveur, sans elle la sauvegarde est illisible. Pour restaurer : README, « La sauvegarde ».
+        le serveur, sans elle la sauvegarde est illisible. Pour restaurer : docs/exploitation.md, « La sauvegarde ».
       </p>
       {message && (message.ok ? <p className="success-box">{message.text}</p> : <ErrorBox message={message.text} />)}
     </SettingRow>
