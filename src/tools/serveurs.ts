@@ -1,4 +1,4 @@
-// Le paquet Serveurs : un agent exécute des commandes en SSH sur les serveurs déclarés dans Développement.
+// Le paquet Serveurs : un agent exécute des commandes en SSH sur les serveurs déclarés dans Outils → Serveurs.
 // Chaque serveur a son mode. « Avec ton accord » : chaque commande t'est posée en question (notification et « À
 // valider »), l'agent attend ta réponse puis reçoit la sortie. Impossible là où personne ne peut attendre (le chat, une
 // tâche confiée) : la commande est alors refusée. « Automatique » : elle s'exécute directement.
@@ -15,7 +15,7 @@ export const serveursListe = defineTool({
   access: 'lecture',
   run: () => {
     const serveurs = listServeurs();
-    if (serveurs.length === 0) return 'Aucun serveur : l’utilisateur peut en ajouter dans Développement.';
+    if (serveurs.length === 0) return 'Aucun serveur : l’utilisateur peut en ajouter dans Outils → Serveurs.';
     return serveurs
       .map(
         (s) =>

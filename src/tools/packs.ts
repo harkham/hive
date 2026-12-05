@@ -73,11 +73,11 @@ export const packs: Pack[] = [
     id: 'serveurs',
     name: 'Serveurs',
     description:
-      'Exécuter des commandes en SSH sur tes serveurs (Développement). Selon le serveur, chaque commande attend ton accord (question sur ton téléphone) ou s’exécute directement.',
+      'Exécuter des commandes en SSH sur tes serveurs. Selon le serveur, chaque commande attend ton accord (question sur ton téléphone) ou s’exécute directement.',
     tools: serveursTools,
     status: () => {
       const count = listServeurs().length;
-      return count > 0 ? { ready: true, message: `${count} serveur${count > 1 ? 's' : ''}` } : { ready: false, message: 'Ajoute un serveur dans Développement' };
+      return count > 0 ? { ready: true, message: `${count} serveur${count > 1 ? 's' : ''}` } : { ready: false, message: 'Ajoute un serveur' };
     },
   },
   {

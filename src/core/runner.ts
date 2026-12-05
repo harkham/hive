@@ -93,7 +93,7 @@ const MAX_DELEGATION_DEPTH = 2;
 /**
  * Dire qu'une tâche n'a pas pu être faite : l'exécution finit « Erreur », avec cette raison, et garde le compte rendu de
  * l'agent (sinon, un agent qui explique poliment son échec finirait « Terminé »). Pas dans le chat (il le dit dans sa
- * réponse), ni pour Claude Code (ses tickets ont « Bloqué », et un échec au lancement finit déjà en erreur).
+ * réponse).
  */
 function failTool(onFail: (reason: string) => void): AnyTool {
   return {
@@ -122,7 +122,7 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
   let failure: string | null = null;
   const extra = [
     ...(options.extraTools ?? []),
-    ...(options.trigger !== 'chat' && agent.harness !== 'claude-code' ? [failTool((reason) => (failure = reason))] : []),
+    ...(options.trigger !== 'chat' ? [failTool((reason) => (failure = reason))] : []),
   ];
   const overrides = options.accessOverrides ?? {};
   const tools = [...resolveAgentTools(agent).filter((t) => !extra.some((e) => e.name === t.name)), ...extra].map((tool) => {
@@ -266,7 +266,7 @@ export function startRun(agentId: string, options: StartOptions): { runId: numbe
     } finally {
       running.delete(runId);
       writing.delete(runId);
-      // Ce qui traîne encore (une question sans réponse, un outil appelé par Claude Code juste avant d'être arrêté) :
+      // Ce qui traîne encore (une question sans réponse, un outil appelé juste avant l'arrêt) :
       // annulé, pour qu'une réponse tardive ne lance rien au nom d'une exécution finie.
       controller.abort();
       if (options.conversationId !== undefined) touchConversation(options.conversationId);

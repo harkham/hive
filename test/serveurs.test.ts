@@ -1,5 +1,5 @@
-// La section Développement sans réseau extérieur : le pont MCP (avec le vrai client MCP, comme Claude Code), et les
-// serveurs SSH face à un serveur SSH jetable écrit en JavaScript (ssh2), qui joue un petit shell.
+// Les serveurs SSH (paquet Serveurs, Outils → Serveurs) face à un serveur SSH jetable écrit en JavaScript (ssh2), qui
+// joue un petit shell.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -8,78 +8,23 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import ssh2 from 'ssh2';
 
-process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hive-dev-'));
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hive-serveurs-'));
 
 const { default: Fastify } = await import('fastify');
-const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-const { registerDevApi } = await import('../src/api-dev.ts');
-const { definirAdressePont, ouvrirPont } = await import('../src/core/pont-mcp.ts');
-const { createServeur, deleteServeur, executer, fichierSudoers, getServeur, listServeurs, testerServeur, updateServeur } = await import('../src/core/serveurs.ts');
-const { choisirDeploiement } = await import('../src/core/projets.ts');
-const { deployerApres, sectionDeploiement } = await import('../src/core/deploiement.ts');
+const { registerServeursApi } = await import('../src/api-serveurs.ts');
+const { createServeur, executer, fichierSudoers, getServeur, listServeurs, testerServeur, updateServeur } = await import('../src/core/serveurs.ts');
 const { serveurCommande, serveursListe } = await import('../src/tools/serveurs.ts');
 const { db } = await import('../src/core/db.ts');
-import type { AgentContext, ToolContext } from '../src/core/types.ts';
-
-// ---- Le pont MCP
+const { getSecret } = await import('../src/core/vault.ts');
+import type { ToolContext } from '../src/core/types.ts';
 
 const app = Fastify();
-await registerDevApi(app);
-await app.listen({ port: 0, host: '127.0.0.1' });
-definirAdressePont(`http://127.0.0.1:${(app.server.address() as AddressInfo).port}`);
+await registerServeursApi(app);
 after(() => app.close());
 
-/** Une exécution imitée : deux outils déclarés, dont un exécuté par l'API (pas transmissible), et runTools. */
-function fauxContexte(appels: unknown[]): AgentContext {
-  return {
-    run: { id: 7, trigger: 'test', dryRun: false },
-    toolDefinitions: () => [
-      { name: 'echo', description: 'Renvoie le texte', input_schema: { type: 'object', properties: { texte: { type: 'string' } }, required: ['texte'] } },
-      { type: 'web_search_20260209', name: 'web_search' },
-    ],
-    runTools: async (blocks: Array<{ id: string; name: string; input: { texte: string } }>) =>
-      blocks.map((b) => {
-        appels.push(b.input);
-        return { type: 'tool_result', tool_use_id: b.id, content: `écho : ${b.input.texte}` };
-      }),
-  } as unknown as AgentContext;
-}
-
-async function client(url: string, secret: string) {
-  const c = new Client({ name: 'test', version: '1.0.0' });
-  await c.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${secret}` } } }));
-  return c;
-}
-
-test('le pont : Claude Code voit les outils de l’agent exécutés par Hive, et les appelle par runTools', async () => {
-  const appels: unknown[] = [];
-  const pont = ouvrirPont(fauxContexte(appels))!;
-  assert.ok(pont);
-  const c = await client(pont.url, pont.secret);
-  const { tools } = await c.listTools();
-  assert.deepEqual(tools.map((t) => t.name), ['echo'], 'web_search est exécuté par l’API : pas sur le pont');
-  const result = await c.callTool({ name: 'echo', arguments: { texte: 'salut' } });
-  assert.deepEqual(result.content, [{ type: 'text', text: 'écho : salut' }]);
-  assert.deepEqual(appels, [{ texte: 'salut' }]);
-  const inconnu = await c.callTool({ name: 'web_search', arguments: {} });
-  assert.equal(inconnu.isError, true);
-  await c.close();
-  pont.fermer();
-});
-
-test('le pont : sans le bon secret, ou une fois fermé, rien ne passe', async () => {
-  const pont = ouvrirPont(fauxContexte([]))!;
-  await assert.rejects(client(pont.url, 'mauvais-secret'));
-  pont.fermer();
-  await assert.rejects(client(pont.url, pont.secret));
-  const response = await fetch(pont.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-  assert.equal(response.status, 401);
-  // Un secret de la bonne longueur en caractères mais pas en octets : 401, pas une erreur du serveur.
-  const autre = ouvrirPont(fauxContexte([]))!;
-  const accentue = await fetch(autre.url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${'é'.repeat(autre.secret.length)}` }, body: '{}' });
-  assert.equal(accentue.status, 401);
-  autre.fermer();
+test('la base : les tables de la section Développement (retirée) sont parties, celle des serveurs reste', () => {
+  const tables = (db().prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'dev_%'").all() as Array<{ name: string }>).map((t) => t.name);
+  assert.deepEqual(tables, ['dev_servers']);
 });
 
 // ---- Les serveurs SSH, face à un serveur jetable
@@ -220,61 +165,24 @@ test('l’accès : limité par défaut ; complet, le test vérifie sudo sans mot
   updateServeur(serveur.id, { ...reglages, acces: 'limite' });
   assert.match(String(await serveursListe.run({}, fauxOutil())), /\(commandes directes ; accès limité : pas de sudo\)/);
   // Par la route : l'accès se choisit à la création, et une valeur inconnue est refusée.
-  const cree = await app.inject({ method: 'POST', url: '/api/dev/serveurs', payload: { name: 'complet', host: '127.0.0.1', port, username: 'hive', acces: 'complet' } });
+  const cree = await app.inject({ method: 'POST', url: '/api/serveurs', payload: { name: 'complet', host: '127.0.0.1', port, username: 'hive', acces: 'complet' } });
   assert.equal(cree.statusCode, 200, cree.body);
   assert.equal(getServeur(cree.json().id)!.acces, 'complet');
-  const refus = await app.inject({ method: 'POST', url: '/api/dev/serveurs', payload: { name: 'x', host: 'h', username: 'u', acces: 'root' } });
+  const refus = await app.inject({ method: 'POST', url: '/api/serveurs', payload: { name: 'x', host: 'h', username: 'u', acces: 'root' } });
   assert.ok(refus.statusCode >= 400);
 });
 
-test('le déploiement : lancé en SSH seulement quand le travail arrive dans la branche principale ; raté, il le dit sans lever d’erreur', async () => {
-  const serveur = createServeur({ name: 'prod', host: '127.0.0.1', port, username: 'hive', mode: 'auto' });
-  autorisee = ssh2.utils.parseKey(serveur.public_key) as ReturnType<typeof ssh2.utils.parseKey>;
-  const fusionnee = { etat: 'fusionnee' as const, pr: { number: 4, url: 'https://github.com/h/p/pull/4' } };
-  // Rien de réglé : rien à faire.
-  assert.equal(await deployerApres('projet-deploye', fusionnee), null);
-  assert.throws(() => choisirDeploiement('projet-deploye', { serveur: 9999, commande: 'echo x' }), /Serveur inconnu/);
-  choisirDeploiement('projet-deploye', { serveur: serveur.id, commande: ' echo en ligne ' });
-  // Une pull request à relire (ou une fusion refusée, une vérification ratée : elles retombent en pull request) : pas de déploiement.
-  const avant = recues.length;
-  assert.equal(await deployerApres('projet-deploye', { etat: 'pr', pr: fusionnee.pr }), null);
-  assert.equal(recues.length, avant, 'aucune commande envoyée');
-  // Fusionnée par Hive, ou poussé directement : la commande part, telle que réglée.
-  const reussi = (await deployerApres('projet-deploye', fusionnee))!;
-  assert.deepEqual({ ...reussi, duree_s: 0 }, { serveur: 'prod', commande: 'echo en ligne', ok: true, code: 0, delai: false, duree_s: 0, sortie: 'en ligne' });
-  assert.equal(recues.at(-1), 'echo en ligne');
-  assert.match(sectionDeploiement(reussi), /^\*\*Déploiement\*\* sur prod : réussi en \d+ s\.$/);
-  choisirDeploiement('projet-deploye', { serveur: serveur.id, commande: 'erreur' });
-  const rate = (await deployerApres('projet-deploye', { etat: 'principale' }))!;
-  assert.equal(rate.ok, false);
-  assert.equal(rate.code, 3);
-  assert.match(sectionDeploiement(rate), /raté \(code 3, \d+ s\)\.\n\n```\nboum\n```$/);
-  // Un serveur « avec ton accord » : personne ne peut répondre, la commande n'est pas envoyée.
-  updateServeur(serveur.id, { name: 'prod', host: '127.0.0.1', port, username: 'hive', mode: 'accord' });
-  const envoyees = recues.length;
-  const accord = (await deployerApres('projet-deploye', fusionnee))!;
-  assert.equal(accord.ok, false);
-  assert.match(accord.sortie, /demande ton accord pour chaque commande/);
-  assert.equal(recues.length, envoyees);
-  // Arrêtée avant : rien n'est envoyé. Arrêtée pendant : la commande est coupée, et c'est dit (ce n'est pas le délai).
-  updateServeur(serveur.id, { name: 'prod', host: '127.0.0.1', port, username: 'hive', mode: 'auto' });
-  const deja = new AbortController();
-  deja.abort();
-  const avantArret = recues.length;
-  const arretee = (await deployerApres('projet-deploye', fusionnee, deja.signal))!;
-  assert.equal(arretee.ok, false);
-  assert.match(arretee.sortie, /Exécution arrêtée avant le déploiement/);
-  assert.equal(recues.length, avantArret);
-  choisirDeploiement('projet-deploye', { serveur: serveur.id, commande: 'attente' });
-  const pendant = new AbortController();
-  setTimeout(() => pendant.abort(), 300);
-  const coupee = (await deployerApres('projet-deploye', fusionnee, pendant.signal))!;
-  assert.deepEqual([coupee.ok, coupee.code, coupee.delai, coupee.sortie], [false, null, false, 'Arrêté pendant le déploiement.']);
-  // Le serveur supprimé : dit, sans erreur. Une commande vide retire le déploiement.
-  deleteServeur(serveur.id);
-  const supprime = (await deployerApres('projet-deploye', fusionnee))!;
-  assert.equal(supprime.ok, false);
-  assert.match(supprime.sortie, /n’existe plus/);
-  assert.equal(choisirDeploiement('projet-deploye', null), null);
-  assert.equal(await deployerApres('projet-deploye', fusionnee), null);
+test('les routes d’Outils → Serveurs : la liste, la modification, la suppression avec sa clé', async () => {
+  const noms = async () => ((await app.inject({ method: 'GET', url: '/api/serveurs' })).json() as { serveurs: Array<{ name: string }> }).serveurs.map((s) => s.name);
+  const cree = await app.inject({ method: 'POST', url: '/api/serveurs', payload: { name: 'jetable', host: '127.0.0.1', port, username: 'hive' } });
+  const { id } = cree.json() as { id: number };
+  assert.ok((await noms()).includes('jetable'));
+  const modifie = await app.inject({ method: 'PUT', url: `/api/serveurs/${id}`, payload: { name: 'jetable', host: '127.0.0.1', port, username: 'hive', mode: 'auto' } });
+  assert.equal(modifie.statusCode, 200, modifie.body);
+  assert.equal(getServeur(id)!.mode, 'auto');
+  const supprime = await app.inject({ method: 'DELETE', url: `/api/serveurs/${id}` });
+  assert.equal(supprime.statusCode, 200, supprime.body);
+  assert.ok(!(await noms()).includes('jetable'));
+  assert.equal(getSecret(`serveur.${id}.cle`), undefined, 'la clé privée a quitté le coffre');
+  assert.equal((await app.inject({ method: 'DELETE', url: `/api/serveurs/${id}` })).statusCode, 404);
 });

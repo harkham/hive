@@ -65,7 +65,7 @@ test('créer un agent : utilisable tout de suite, son rôle dans le prompt, Hive
   const { body: harnais } = await call('GET', '/api/harnais');
   assert.deepEqual(
     harnais.harnesses.map((h: { id: string }) => h.id),
-    ['modele', 'chat', 'claude-code'],
+    ['modele', 'chat'],
   );
   assert.match(harnais.roleTemplate, /NOM_AGENT/);
 

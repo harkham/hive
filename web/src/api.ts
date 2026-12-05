@@ -448,6 +448,11 @@ export const toolsApi = {
     request<MailView>('PUT', `/api/mail/comptes/${id}`, account),
   deleteMailAccount: (id: number) => request<MailView>('DELETE', `/api/mail/comptes/${id}`),
   testMailAccount: (id: number, a?: string) => request<{ ok: boolean; message: string }>('POST', `/api/mail/comptes/${id}/test`, a ? { a } : {}),
+  serveurs: () => request<ServeursView>('GET', '/api/serveurs'),
+  createServer: (serveur: ServeurInput) => request<ServeursView & { id: number }>('POST', '/api/serveurs', serveur),
+  updateServer: (id: number, serveur: ServeurInput) => request<ServeursView>('PUT', `/api/serveurs/${id}`, serveur),
+  deleteServer: (id: number) => request<ServeursView>('DELETE', `/api/serveurs/${id}`),
+  testServer: (id: number) => request<{ ok: boolean; message: string }>('POST', `/api/serveurs/${id}/tester`),
 };
 
 // ---- Fichiers (src/core/run-files.ts, src/core/shared-files.ts)
@@ -693,39 +698,8 @@ export const pushApi = {
   markRead: (jusqua: number) => request<{ ok: boolean }>('POST', '/api/notifications/lues', { jusqua }),
 };
 
-// ---- Développement (src/api-dev.ts) : l'abonnement Claude Code, GitHub, les projets et les serveurs SSH
-export interface UsageWindow {
-  /** La part utilisée, de 0 à 1. */
-  utilization: number;
-  resetsAt: string | null;
-}
-export interface DevView {
-  abonnement: {
-    token: boolean;
-    /** La version de Claude Code sur le serveur, ou null s'il n'y est pas installé. */
-    installe: string | null;
-    settings: { weekLimit: number; sessionLimit: number | null };
-    usage: { week: UsageWindow | null; session: UsageWindow | null; at: string } | null;
-    /** Le seuil dépassé, en une phrase (null : il reste de la marge). */
-    depasse: string | null;
-  };
-  github: { connecte: boolean; compte: string | null };
-  projets: DevProjet[];
-  serveurs: DevServeur[];
-}
-export interface DevProjet {
-  agentId: string;
-  name: string;
-  depot: { repo: string; defaultBranch: string; connectedAt: string } | null;
-  espace: { ready: boolean; remote: string | null; repo: string | null; defaultBranch: string | null; branches: Array<{ name: string; date: string; subject: string }> };
-  settings: { enabled: boolean; schedule: string | null; model: string };
-  running: boolean;
-  lastRun: Run | null;
-  nextRun: string | null;
-  /** Le nombre de tickets par colonne. */
-  tickets: Record<StatutTicket, number>;
-}
-export interface DevServeur {
+// ---- Serveurs SSH (src/api-serveurs.ts) : Outils → Serveurs, pour le paquet Serveurs
+export interface Serveur {
   id: number;
   name: string;
   host: string;
@@ -738,118 +712,7 @@ export interface DevServeur {
   host_key: string | null;
   created_at: string;
 }
-export type DevServeurInput = Pick<DevServeur, 'name' | 'host' | 'port' | 'username' | 'mode' | 'acces'>;
-export interface GithubRepo {
-  fullName: string;
-  description: string | null;
-  private: boolean;
-  defaultBranch: string;
-  pushedAt: string | null;
-  url: string;
+export type ServeurInput = Pick<Serveur, 'name' | 'host' | 'port' | 'username' | 'mode' | 'acces'>;
+export interface ServeursView {
+  serveurs: Serveur[];
 }
-
-export const devApi = {
-  view: () => request<DevView>('GET', '/api/dev'),
-  saveClaudeToken: (token: string) => request<DevView>('PUT', '/api/dev/abonnement/token', { token }),
-  forgetClaudeToken: () => request<DevView>('DELETE', '/api/dev/abonnement/token'),
-  saveLimits: (limits: { weekLimit?: number; sessionLimit?: number | null }) => request<DevView>('PUT', '/api/dev/abonnement', limits),
-  refreshUsage: () => request<DevView>('POST', '/api/dev/abonnement/actualiser'),
-  saveGithubToken: (token: string) => request<DevView>('PUT', '/api/dev/github', { token }),
-  forgetGithubToken: () => request<DevView>('DELETE', '/api/dev/github'),
-  githubRepos: () => request<GithubRepo[]>('GET', '/api/dev/github/depots'),
-  connectRepo: (repo: string) => request<DevView & { id: string }>('POST', '/api/dev/projets', { repo }),
-  removeProject: (id: string) => request<DevView>('DELETE', `/api/dev/projets/${encodeURIComponent(id)}`),
-  createServer: (serveur: DevServeurInput) => request<DevView & { id: number }>('POST', '/api/dev/serveurs', serveur),
-  updateServer: (id: number, serveur: DevServeurInput) => request<DevView>('PUT', `/api/dev/serveurs/${id}`, serveur),
-  deleteServer: (id: number) => request<DevView>('DELETE', `/api/dev/serveurs/${id}`),
-  testServer: (id: number) => request<{ ok: boolean; message: string }>('POST', `/api/dev/serveurs/${id}/tester`),
-};
-
-// ---- La page d'un projet (Développement)
-export interface VueDepot {
-  pret: boolean;
-  principale: string | null;
-  base: string | null;
-  /** null pendant que Claude Code travaille. */
-  modifications: string[] | null;
-  branches: Array<{ nom: string; date: string; sujet: string; commits: number }>;
-  commits: Array<{ sha: string; date: string; auteur: string; sujet: string }>;
-}
-export type ModePublication = 'pr' | 'fusion' | 'main';
-export interface DevProjetDetail {
-  id: string;
-  name: string;
-  depot: { repo: string; defaultBranch: string; connectedAt: string; publication?: ModePublication } | null;
-  /** La commande de vérification du projet, lancée par Hive après le travail (null : aucune). */
-  verification: string | null;
-  /** Le déploiement : la commande lancée sur un serveur quand le travail arrive dans la branche principale (null : aucun). */
-  deploiement: { serveur: number; commande: string } | null;
-  /** Les serveurs, pour choisir celui du déploiement. */
-  serveurs: Array<{ id: number; name: string; mode: 'accord' | 'auto' }>;
-  /** Claude Code consulte Fable (advisor) quand il le juge utile. */
-  advisor: boolean;
-  running: boolean;
-  lastRun: Run | null;
-  nextRun: string | null;
-  vue: VueDepot;
-  tickets: Ticket[];
-}
-export interface EtatPullRequest {
-  numero: number;
-  url: string;
-  branche: string;
-  etat: 'ouverte' | 'fusionnee' | 'fermee';
-  titre: string;
-}
-
-export const projetApi = {
-  projet: (id: string) => request<DevProjetDetail>('GET', `/api/dev/projets/${encodeURIComponent(id)}`),
-  /** disponible : false sans dépôt GitHub ou sans jeton (l'état des branches sur GitHub n'est alors pas connu). */
-  github: (id: string) => request<{ branches: string[]; prs: EtatPullRequest[]; disponible: boolean }>('GET', `/api/dev/projets/${encodeURIComponent(id)}/github`),
-  publier: (id: string, branche: string) => request<{ number: number; url: string }>('POST', `/api/dev/projets/${encodeURIComponent(id)}/publier`, { branche }),
-  publication: (id: string, mode: ModePublication) => request<unknown>('PUT', `/api/dev/projets/${encodeURIComponent(id)}/publication`, { mode }),
-  verification: (id: string, commande: string | null) => request<{ verification: string | null }>('PUT', `/api/dev/projets/${encodeURIComponent(id)}/verification`, { commande }),
-  deploiement: (id: string, deploiement: { serveur: number; commande: string } | null) =>
-    request<{ deploiement: { serveur: number; commande: string } | null }>('PUT', `/api/dev/projets/${encodeURIComponent(id)}/deploiement`, { deploiement }),
-  advisor: (id: string, actif: boolean) => request<{ advisor: boolean }>('PUT', `/api/dev/projets/${encodeURIComponent(id)}/advisor`, { actif }),
-  traiter: (id: string, choix: { mode: 'tous' } | { mode: 'nombre'; nombre: number } | { mode: 'liste'; ids: number[] }) =>
-    request<{ runId: number }>('POST', `/api/dev/projets/${encodeURIComponent(id)}/traiter`, choix),
-};
-
-// ---- Les tickets d'un projet
-export type StatutTicket = 'a_faire' | 'en_cours' | 'bloque' | 'a_valider' | 'fini';
-export interface Ticket {
-  id: number;
-  agent_id: string;
-  titre: string;
-  description: string;
-  statut: StatutTicket;
-  position: number;
-  question: string | null;
-  bilan: string | null;
-  branche: string | null;
-  pr_url: string | null;
-  pr_numero: number | null;
-  run_id: number | null;
-  /** JSON : { commande, ok, code, delai, duree_s, sortie }. */
-  verification: string | null;
-  created_at: string;
-  updated_at: string;
-}
-export interface Verification {
-  commande: string;
-  ok: boolean;
-  code: number | null;
-  delai: boolean;
-  duree_s: number;
-  sortie: string;
-}
-
-export const ticketApi = {
-  creer: (projet: string, ticket: { titre: string; description: string }) => request<Ticket>('POST', `/api/dev/projets/${encodeURIComponent(projet)}/tickets`, ticket),
-  modifier: (id: number, patch: { titre?: string; description?: string }) => request<Ticket>('PUT', `/api/dev/tickets/${id}`, patch),
-  deplacer: (id: number, statut: StatutTicket, ou: 'debut' | 'fin' = 'fin') => request<Ticket>('POST', `/api/dev/tickets/${id}/deplacer`, { statut, ou }),
-  ordonner: (id: number, sens: 'haut' | 'bas') => request<Ticket>('POST', `/api/dev/tickets/${id}/ordre`, { sens }),
-  repondre: (id: number, reponse: string) => request<Ticket>('POST', `/api/dev/tickets/${id}/repondre`, { reponse }),
-  supprimer: (id: number) => request<{ ok: boolean }>('DELETE', `/api/dev/tickets/${id}`),
-};

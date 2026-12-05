@@ -7,12 +7,12 @@ import { ZodError, z } from 'zod';
 import { registerApi } from './api.ts';
 import { registerAuth } from './api-auth.ts';
 import { registerChatApi } from './api-chat.ts';
-import { registerDevApi } from './api-dev.ts';
 import { registerHooksApi } from './api-hooks.ts';
 import { registerMailApi } from './api-mail.ts';
 import { registerFilesApi } from './api-files.ts';
 import { registerPushApi } from './api-push.ts';
 import { registerScenariosApi } from './api-scenarios.ts';
+import { registerServeursApi } from './api-serveurs.ts';
 import { registerToolsApi } from './api-tools.ts';
 import { registerVoiceApi } from './api-voice.ts';
 import { config } from './config.ts';
@@ -40,7 +40,7 @@ export async function buildApp(options: { webDist?: string } = {}): Promise<Fast
   await registerHooksApi(app);
   await registerMailApi(app);
   await registerFilesApi(app);
-  await registerDevApi(app);
+  await registerServeursApi(app);
 
   // En production, le serveur sert aussi l'interface construite (npm run build). En local, c'est Vite (port 5173).
   if (fs.existsSync(webDist)) {

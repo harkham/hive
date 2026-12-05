@@ -14,7 +14,6 @@ import { expireOrphanQuestions } from './core/questions.ts';
 import { refreshSchedules } from './core/scheduler.ts';
 import { startBackups } from './core/backup.ts';
 import { ensureSetupCode } from './core/auth.ts';
-import { definirAdressePont } from './core/pont-mcp.ts';
 
 db();
 markInterruptedRuns();
@@ -40,8 +39,6 @@ ensureSetupCode();
 const app = await buildApp();
 
 await app.listen({ port: config.port, host: config.host });
-// Le pont des exécutions Claude Code vers les outils de Hive : Claude Code tourne sur la même machine.
-definirAdressePont(`http://${['0.0.0.0', '::'].includes(config.host) ? '127.0.0.1' : config.host}:${config.port}`);
 const agents = listAgents();
 console.log(
   `Hive : http://${config.host}:${config.port}  (${agents.length} agent(s) : ${agents.map((a) => a.id + (a.error ? ' ⚠' : '')).join(', ') || 'aucun'})`,

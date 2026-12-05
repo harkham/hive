@@ -7,47 +7,12 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
 
 ## Pas encore vérifié
 
-- [ ] **Développement (branche `developpement`, pas encore déployée)**. Vérifié en vrai, en local, le 2026-12-02 :
-      Claude Code headless avec le token d'abonnement (`apiKeySource: none`), une tâche sur un dépôt local (branche,
-      tests, commit), un outil refusé, l'arrêt au seuil (avant de lancer, et au premier `rate_limit_event`), un appel
-      aux outils de Hive par le pont MCP jusqu'à un serveur SSH jetable, « Actualiser ». Reste à vérifier :
-      - **GitHub** : rien n'a tourné avec un vrai jeton (connexion d'un dépôt, clone privé, push, pull request).
-      - **Le seuil en cours de route** : Claude Code ne donne le niveau qu'au début ; Hive le redemande toutes les
-        10 minutes (testé avec un faux Claude Code, pas encore vu se déclencher sur une vraie longue tâche).
-      - **Un serveur réel**, et une commande « avec ton accord » répondue depuis le téléphone. Vérifié avec un serveur
-        SSH jetable : une réponse donnée après 6 minutes arrive bien à Claude Code (délai du serveur `hive` dans sa
-        configuration MCP : sans lui, Claude Code abandonne un outil silencieux au bout de 5 minutes).
-      - **La production** : le conteneur Claude Code (deploy/README.md, « Claude Code sur le serveur ») tourne sur
-        nipoji depuis le 2026-12-03 (cloison vérifiée : /data réduit aux clones, pas de clé du coffre, API de Hive
-        refusée depuis le pod, pont introuvable d'Internet). Vérifié en vrai dans un pod imité par Docker (tâche, pont,
-        attente de 6 minutes), pas encore sur nipoji : la première tâche attend le token dans la page du serveur.
-      - **L'interface** vue sur captures seulement (clair, sombre, 400 px), avec des données d'exemple.
-      - **Les tickets** (branche `tickets`) : vérifiés avec un faux Claude Code qui appelle leurs outils par le vrai
-        pont (à valider, bloqué, fini, choix, arrêt, seuil) et par une vraie exécution minuscule en local (ticket
-        traité, rangé « À valider » par Claude Code lui-même). Pas encore : sur le serveur, la pull request d'un ticket
-        sur un vrai dépôt, et le passage « Fini » quand elle est fusionnée. Les modes « fusion automatique » et
-        « directement sur main » n'ont jamais parlé à GitHub (fusion par l'API, push sans forcer).
-      - **La vérification du projet** (lancée par Hive) : testée en local et par le lanceur (entrée fermée, CI=true,
-        délai, espace remis au propre), pas encore sur un vrai projet du serveur (parcoursIA : `pnpm typecheck && pnpm
-        check:all`).
-      - **L'advisor Fable** (case du projet) : `--advisor fable` testé avec un faux Claude Code (en local et par le
-        lanceur), et en vrai avec l'abonnement : en local, et sur nipoji en lançant `claude` directement dans son
-        conteneur (HOME neuf, token du coffre, `claude-opus-5-5` de parcoursia) : advisor activé, Fable consulté, ni
-        consentement ni crédits demandés (l'usage en plus du forfait est désactivé sur le compte). Pas encore lancé par
-        Hive sur un vrai ticket.
-      - **L'accès complet d'un serveur** (sudo sans mot de passe) : testé face au faux serveur SSH (test de connexion,
-        ce que voit l'agent, la route), et la commande sudoers contrôlée par `visudo -cf` en local. Installée sur nipogi
-        le 2026-12-03 (accès complet, mode automatique), « Tester la connexion » réussi ; pas encore utilisé par un agent
-        sur une vraie tâche.
-      - **Le déploiement du projet** (réglage serveur + commande, déployé le 2026-12-03) : testé face au faux serveur
-        SSH, jamais lancé pour de vrai. Pour parcoursIA (son `deploy/serveur.sh`, dans le dépôt depuis ca06fa9) :
-        1. Régler le déploiement de parcoursia : serveur Nipogi, commande
-           `cd ~/parcoursIA 2>/dev/null || { git clone -q https://github.com/harkham/parcoursIA.git ~/parcoursIA && cd ~/parcoursIA; } && git fetch -q origin main && git reset -q --hard origin/main && sudo -n bash deploy/serveur.sh`.
-        2. La lancer une fois à la main sur nipoji : `sudo -iu hive bash -c '<la commande>'`. Elle mettra aussi en ligne
-           le QCM fusionné par Hive (#3), pas encore sur le site.
-        3. Régler une vérification (aucune aujourd'hui, alors qu'il est en fusion automatique) : proposée,
-           `pnpm install --frozen-lockfile && pnpm typecheck && pnpm exec vite build --config platform/web/vite.config.ts`
-           (pas `check:all`, qui avait bloqué l'exécution 52), pas encore essayée.
+- [ ] **Serveurs SSH** (Outils → Serveurs depuis le retrait de Développement, le 2026-12-05) : testés face à un serveur
+      SSH jetable (clés, clé du serveur retenue, commande avec accord, accès complet, routes). Reste à vérifier :
+      - **Un serveur réel**, et une commande « avec ton accord » répondue depuis le téléphone.
+      - **L'accès complet** : installé sur nipogi le 2026-12-03 (accès complet, mode automatique), « Tester la
+        connexion » réussi ; pas encore utilisé par un agent sur une vraie tâche.
+      - **Le réglage dans Outils** : vu dans l'aperçu seulement (clair, sombre, téléphone).
 
 - [ ] **Aucun vrai appel à Claude pour l'instant** (pas de clé API sur le Mac au moment de l'écriture). Saisir la clé
       dans Réglages (le refus d'une fausse clé par l'API est vérifié), lancer `npm run agent -- carnet "Que sais-tu de moi ?"` et vérifier que l'API accepte les paramètres du harnais
@@ -108,10 +73,6 @@ Tests : `npm test` (120 tests : faux Claude, vrai serveur MCP local, Google, reg
       k3s v1.37.2 refusait tout signal entre processus d'un même conteneur, voir deploy/README.md, « Signaux refusés
       dans les conteneurs »). À retirer de `/etc/apparmor.d` quand k3s embarquera la correction de containerd
       (#14487, v2.4.3 ; k3s-io/k3s#15079).
-- [ ] **Le navigateur de Claude Code** (Chromium et Playwright MCP) : éprouvé dans le pod le 2026-12-03, par le
-      lanceur (page lourde, clic, format téléphone, capture nommée dans le dossier privé, lanceur et Internet bloqués,
-      rien ne reste à la fin, 877 Mio au plus). Chromium tourne sans son bac à sable (Playwright le coupe sous Linux).
-      Reste un vrai Claude Code sur un ticket (par exemple sur Hive, avec `npm run apercu` et le CLAUDE.md).
 - [ ] **Page Notifications** : vérifiée sur une instance jetable avec des lignes insérées à la main (liste, compteur du
       menu, barre du haut et cloche sur téléphone, marquées vues seulement si la page est visible) ; pas encore avec un vrai envoi en production.
 - [ ] Interface vérifiée seulement sur des captures (Chrome sans interface, 500 px de large minimum) : regarder sur
@@ -139,6 +100,20 @@ le lobby (sans session : redirection vers la connexion, API comprise), certifica
       de l'ID client (le retour de Google passe par le lobby : il faut être connecté au lobby dans ce navigateur).
 - [ ] Facultatif : une ligne « Hive » dans l'espace privé du lobby (`APPS` dans `lobby/access.js`). Pas nécessaire pour
       la protection, et Hive doit rester privé (il garde des secrets et peut lancer des programmes).
+- [ ] **Après le déploiement qui retire Développement** (le dernier état est gardé par l'étiquette git
+      `developpement-archive`). Au démarrage, la migration 25 supprime les tickets et les réglages de Développement ;
+      les serveurs SSH restent. **Avant de déployer**, regarder si des branches `hive/…` n'ont jamais été publiées
+      (tickets bloqués, exécution coupée) : le bouton « Publier » disparaît, et l'image d'après n'a plus git. Par
+      exemple (pas encore essayé) :
+      `kubectl -n site exec deploy/hive -c hive -- sh -c 'cd /data/espaces && for d in */; do echo "== $d"; git -C "$d" log --oneline --branches="hive/*" --not --remotes; done'`.
+      (Le `data/espaces/` local est vide, vérifié le 2026-12-05.) Ensuite, à la main :
+      - supprimer les anciens projets (hive-2, parcoursia), qui apparaissent en erreur dans Agents (« Harnais inconnu :
+        claude-code ») ;
+      - supprimer le volume des clones : `kubectl -n site delete pvc hive-espaces` (pas retiré par `kubectl apply`) ;
+      - retirer le secret `claude-code.token` du coffre (Outils → Coffre) et révoquer ce token sur claude.ai ;
+      - garder `github.token`, qui sert au tri par étoiles du catalogue, mais le remplacer par un jeton en lecture seule
+        (celui de Développement avait Contents et Pull requests en écriture) ;
+      - l'image `hive-claude-code` peut quitter le registre local de nipoji.
 
 ## Plateforme
 

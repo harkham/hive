@@ -13,7 +13,7 @@ export type ElementAvancement<E extends EvenementJournal> = { type: 'evenement';
 
 const donnees = (event: EvenementJournal) => (event.data ?? {}) as Record<string, any>;
 
-/** Ce que Claude dit dans une réponse (ses blocs de texte), ou ce que Claude Code écrit entre deux actions. */
+/** Ce que Claude dit dans une réponse (ses blocs de texte). */
 export function paroleDe(event: EvenementJournal): string | null {
   const data = donnees(event);
   if (event.type === 'reponse_claude') {
@@ -25,8 +25,6 @@ export function paroleDe(event: EvenementJournal): string | null {
       .join('\n\n');
     return texte || null;
   }
-  // Le harnais de Claude Code écrit chacune de ses phrases en note : « Claude Code : … », le texte entier dans data.texte.
-  if (event.type === 'log' && event.title.startsWith('Claude Code : ') && typeof data.texte === 'string') return data.texte.trim() || null;
   return null;
 }
 
@@ -45,38 +43,19 @@ export function elementsAvancement<E extends EvenementJournal>(events: E[]): Arr
   return elements;
 }
 
-// Les outils de Claude Code, comptés par ce qu'ils font ; un autre outil est compté sous son nom.
-const FAMILLES: Array<[RegExp, (n: number) => string]> = [
-  [/^Read$/, (n) => (n > 1 ? `${n} fichiers lus` : '1 fichier lu')],
-  [/^(Grep|Glob|LS)$/, (n) => `${n} recherche${n > 1 ? 's' : ''}`],
-  [/^(Edit|MultiEdit|Write|NotebookEdit)$/, (n) => `${n} modification${n > 1 ? 's' : ''}`],
-  [/^Bash$/, (n) => `${n} commande${n > 1 ? 's' : ''}`],
-  [/^mcp__navigateur__/, (n) => `${n} action${n > 1 ? 's' : ''} dans le navigateur`],
-];
-
-/** Le résumé d'une suite d'étapes de détail : « 3 commandes, 2 fichiers lus, dont 1 en erreur ». */
+/** Le résumé d'une suite d'étapes de détail : « carnet_lire (2 fois), web_search, dont 1 en erreur ». */
 export function resumeDetails(events: EvenementJournal[]): string {
-  // Un outil de Hive appelé par Claude Code (mcp__hive__…) est aussi écrit au journal par le pont, sous son propre nom :
-  // l'appel vu dans le flux de Claude Code et son résultat ne sont pas comptés.
-  const doublons = new Set(
-    events.filter((e) => e.type === 'appel_outil' && String(donnees(e).name ?? '').startsWith('mcp__hive__')).map((e) => donnees(e).id),
-  );
-  const compte = (e: EvenementJournal) => !(donnees(e).id !== undefined && doublons.has(donnees(e).id));
-  const comptes = new Map<string, { n: number; dire: (n: number) => string }>();
+  const comptes = new Map<string, number>();
   for (const event of events) {
-    if (event.type !== 'appel_outil' || !compte(event)) continue;
+    if (event.type !== 'appel_outil') continue;
     const nom = String(donnees(event).name ?? event.title);
-    const famille = FAMILLES.find(([motif]) => motif.test(nom));
-    const cle = famille ? famille[0].source : nom;
-    const actuel = comptes.get(cle) ?? { n: 0, dire: famille?.[1] ?? ((n: number) => (n > 1 ? `${nom} (${n} fois)` : nom)) };
-    actuel.n++;
-    comptes.set(cle, actuel);
+    comptes.set(nom, (comptes.get(nom) ?? 0) + 1);
   }
-  const parties = [...comptes.values()].map(({ n, dire }) => dire(n));
+  const parties = [...comptes].map(([nom, n]) => (n > 1 ? `${nom} (${n} fois)` : nom));
   if (parties.length === 0) {
     const requetes = events.filter((e) => e.type === 'requete_claude').length;
     parties.push(requetes ? `${requetes} requête${requetes > 1 ? 's' : ''} à Claude` : `${events.length} étape${events.length > 1 ? 's' : ''}`);
   }
-  const erreurs = events.filter((e) => e.type === 'resultat_outil' && donnees(e).isError && compte(e)).length;
+  const erreurs = events.filter((e) => e.type === 'resultat_outil' && donnees(e).isError).length;
   return `${parties.join(', ')}${erreurs ? `, dont ${erreurs} en erreur` : ''}`;
 }

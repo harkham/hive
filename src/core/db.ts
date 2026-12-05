@@ -421,6 +421,12 @@ const migrations: string[] = [
     read_at    TEXT                        -- vue dans la page Notifications
   );
   `,
+  // 25 : la section Développement retirée (Claude Code, projets, tickets) : ses tickets et ses réglages partent. Les
+  // serveurs SSH restent (dev_servers), pour le paquet Serveurs.
+  `
+  DROP TABLE dev_tickets;
+  DROP TABLE dev_settings;
+  `,
 ];
 
 let database: DatabaseSync | undefined;

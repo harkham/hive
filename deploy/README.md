@@ -33,57 +33,11 @@ chemin donne une 404.
 Le paquet Mail parle SMTP sur les ports 465 et 587 : la NetworkPolicy de la base (`deploy/base/hive.yaml`) les laisse
 sortir vers Internet, en plus de HTTPS. Si ta configuration remplace cette politique, garde ces deux ports.
 
-### Claude Code sur le serveur (section Développement)
+### Se connecter à tes serveurs (paquet Serveurs)
 
-Claude Code tourne dans **son propre conteneur, dans le pod de Hive** (`deploy/claude-code/`), pas dans l'image de
-Hive : dans le même conteneur, lui qui exécute le code des dépôts pourrait lire la clé du coffre et `/data`, donc tous
-les secrets (détail dans le README, « Pourquoi Claude Code n'est pas dans l'image de Hive »).
-
-```
-pod hive
-├─ conteneur hive          /data entier (base, coffre), HIVE_VAULT_KEY, git
-│      │ « lance claude avec ces arguments » (lanceur, 127.0.0.1:8090)
-│      ▼
-└─ conteneur claude-code   Claude Code, pnpm et Chromium (versions figées dans son Dockerfile), git, node, npm
-                           ne voit que /data/espaces (volume hive-espaces : les clones)
-                           appelle les outils de Hive par le pont (127.0.0.1:8080, le même pod)
-```
-
-- **Le lanceur** (`deploy/claude-code/lanceur.mjs`) n'écoute que sur 127.0.0.1 : seuls les conteneurs du pod
-  l'appellent. Il ne lance que `claude`, dans un dossier sous `/data/espaces`, avec un HOME neuf à chaque fois, et
-  renvoie sa sortie ligne par ligne (avec un battement toutes les 30 s, pour qu'une longue attente ne coupe rien).
-  Hive l'utilise dès que `CLAUDE_CODE_LANCEUR` est défini (dans `deploy/base/hive.yaml`) ; sans elle (en local),
-  Hive lance `claude` lui-même.
-- **Ce que le conteneur ne voit pas** : la base, le coffre et sa clé (pas de `hive-env`), les processus de Hive.
-  Le token de l'abonnement arrive avec chaque lancement, et le secret du pont avec chaque exécution.
-- **Ce qu'il partage** : le réseau du pod. La NetworkPolicy vaut pour lui aussi (HTTPS, SMTP, SSH vers Internet,
-  et ce que ta configuration ajoute, comme le budget). Depuis le pod, Hive ne répond qu'au pont
-  (`/mcp/execution`) : le reste de son API refuse les connexions venues de 127.0.0.1. De l'extérieur, le pont
-  n'existe pas (404). Un dépôt piégé pourrait encore envoyer ailleurs le token de l'abonnement (Claude Code en a
-  besoin) : ne connecte que des dépôts dont tu connais le code.
-- **Son navigateur** : Chromium sans écran et le serveur MCP de Playwright (versions figées dans son Dockerfile),
-  sans le bac à sable de Chromium (Playwright le coupe sous Linux pour ce Chromium) : ce qui le contient, c'est le
-  conteneur (utilisateur node, sans privilège) et son profil jetable. Il n'ouvre que les adresses locales, ni Hive (8080) ni le lanceur (8090), mais
-  cette liste n'est pas une barrière : c'est le lanceur qui refuse toute requête venue d'un navigateur (en-tête
-  `Origin`, ou un autre nom que 127.0.0.1). Quand Claude Code (ou la vérification) finit, le lanceur arrête tout ce
-  que le lancement a lancé, repéré par une variable de son environnement (`HIVE_LANCEMENT`) : même dans une autre
-  session (Claude Code y met ses tâches de fond, Playwright son navigateur), rien ne reste en route. Claude Code peut
-  aussi arrêter lui-même une tâche de fond (`TaskStop`) : tant qu'elle tourne, il ne rend pas la main.
-- **Les projets ne sont pas cloisonnés entre eux** : dans le conteneur, tout tourne sous le même utilisateur. Le code
-  d'un dépôt peut lire le clone d'un autre projet, et le secret du pont d'une exécution en cours. Si c'est un problème,
-  ne fais tourner qu'un projet à la fois.
-- **SSH vers le réseau local** (nipoji lui-même, 192.168.…) : bloqué par la NetworkPolicy, qui exclut les adresses
-  privées de la sortie vers Internet. Il faut une règle dans ta configuration.
-- **Le déploiement** : `deploy.sh` construit l'image quand son dossier change, vérifie `claude --version` et le lanceur
-  avant de la déployer (un conteneur qui ne démarre pas rendrait tout le pod indisponible, Hive compris), puis
-  l'envoie au registre. Si un déploiement tourne mal : `kubectl -n site rollout undo deploy/hive`.
-- **Une nouvelle version de Claude Code** : change la version dans `deploy/claude-code/Dockerfile`, puis déploie.
-- **Le volume** `hive-espaces` (20 Go demandés ; avec local-path, c'est indicatif : la place libre du disque compte).
-- **SSH** : la NetworkPolicy laisse sortir le port 22 vers Internet (paquet Serveurs). Un serveur du réseau local, ou
-  sur un autre port, s'ajoute dans ta configuration.
-
-**Après le déploiement**, dans la page Développement du serveur : colle le token de l'abonnement (le coffre du
-serveur n'est pas celui de ton Hive local), le jeton GitHub, puis connecte un dépôt et donne-lui un horaire.
+La NetworkPolicy de la base laisse sortir le port 22 vers Internet. Un serveur du réseau local (nipoji lui-même,
+192.168.…) est bloqué, car elle exclut les adresses privées de la sortie vers Internet : il faut une règle dans ta
+configuration, comme pour un serveur sur un autre port.
 
 ## Le serveur
 
@@ -136,7 +90,7 @@ seulement un clone de ce dépôt et un accès SSH au serveur.
 
 - **Ton domaine** pointé vers le serveur, et les ports 80 et 443 ouverts depuis Internet : Let's Encrypt vérifie le
   domaine sur le port 80.
-- **De la mémoire** : les limites des conteneurs font 4 Gio en tout (Claude Code 3 Gio, Hive 1 Gio).
+- **De la mémoire** : la limite du conteneur de Hive fait 1 Gio (avec les serveurs MCP qu'il lance).
 - **Sur Ubuntu 26.04**, le profil AppArmor corrigé : voir « Signaux refusés dans les conteneurs », plus bas.
 
 ## Une seule fois
@@ -169,9 +123,9 @@ seulement un clone de ce dépôt et un accès SSH au serveur.
 ### Signaux refusés dans les conteneurs (Ubuntu 26.04)
 
 Sur Ubuntu 26.04 (noyau 7.0.0-41 et suivants), le profil AppArmor que le containerd de k3s (v1.37.2 et avant)
-applique aux conteneurs refuse tout signal entre processus d'un même conteneur : `kill` y répond EACCES. Pour Claude
-Code, ni « Arrêter », ni les délais, ni l'arrêt de ce qu'il laisse tourner n'agissent ; ailleurs, une base de données
-peut ne plus démarrer. Le journal du noyau le montre :
+applique aux conteneurs refuse tout signal entre processus d'un même conteneur : `kill` y répond EACCES. Un processus
+lancé ne s'arrête alors qu'avec son conteneur, et une base de données peut ne plus démarrer. Le journal du noyau le
+montre :
 
 ```bash
 ssh nipoji 'journalctl -k --since -1h | grep DENIED | grep operation=\"signal\" | grep cri-containerd'
@@ -196,6 +150,8 @@ suivant, containerd chargera de nouveau son propre profil.
 ```bash
 deploy/deploy.sh
 ```
+
+Si un déploiement tourne mal : `kubectl -n site rollout undo deploy/hive`.
 
 ## Sur nipoji
 

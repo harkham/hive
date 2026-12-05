@@ -1,4 +1,4 @@
-// Les serveurs de la section Développement, joignables en SSH par l'outil serveur_commande. Hive crée pour chacun sa
+// Les serveurs joignables en SSH par l'outil serveur_commande (Outils → Serveurs). Hive crée pour chacun sa
 // propre paire de clés : la clé privée reste dans le coffre (secret « serveur.<id>.cle »), seule la publique se montre,
 // pour être ajoutée dans ~/.ssh/authorized_keys d'un utilisateur dédié du serveur (jamais ton compte personnel).
 // La clé du serveur est retenue à la première connexion : si elle change ensuite, Hive refuse de se connecter.

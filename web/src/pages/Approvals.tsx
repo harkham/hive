@@ -169,7 +169,7 @@ export function QuestionCard({ question, agentName, onAnswered }: { question: Qu
 
 /**
  * Accepter, ou refuser en disant pourquoi : le motif, facultatif, s'ajoute à la note de retours de l'agent dans le carnet,
- * qu'il relit à chaque exécution. Claude Code ne relit pas le carnet : ses refus partent sans motif.
+ * qu'il relit à chaque exécution.
  */
 function Decision({ agent, busy, onDecide }: { agent?: AgentSummary; busy: boolean; onDecide: (accept: boolean, motif?: string) => void }) {
   const [refusing, setRefusing] = useState(false);
@@ -209,7 +209,7 @@ function Decision({ agent, busy, onDecide }: { agent?: AgentSummary; busy: boole
       <button className="primary" disabled={busy} onClick={() => onDecide(true)}>
         Accepter et exécuter
       </button>
-      <button disabled={busy} onClick={() => (agent && agent.harness !== 'claude-code' ? setRefusing(true) : onDecide(false))}>
+      <button disabled={busy} onClick={() => (agent ? setRefusing(true) : onDecide(false))}>
         Refuser
       </button>
     </div>

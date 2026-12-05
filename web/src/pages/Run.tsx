@@ -55,9 +55,9 @@ export function RunPage({ id }: { id: number }) {
   if (error && !run) return <ErrorBox message={error} />;
   if (!run) return <p className="muted">Chargement…</p>;
   const agent = agents?.find((a) => a.id === run.agent_id);
-  // Ton retour va dans le carnet, que les harnais modèle et chat mettent dans leur prompt. Claude Code ne l'y met pas :
-  // il ne le relirait pas. Un agent supprimé depuis n'en reçoit plus non plus.
-  const retourPossible = run.status !== 'en_cours' && agent !== undefined && agent.harness !== 'claude-code';
+  // Ton retour va dans le carnet, que les harnais modèle et chat mettent dans leur prompt. Un agent supprimé depuis n'en
+  // reçoit plus.
+  const retourPossible = run.status !== 'en_cours' && agent !== undefined;
 
   const choisirMode = (choix: Mode) => {
     setMode(choix);
@@ -371,7 +371,7 @@ function ElementAvancement({ event }: { event: RunEvent }) {
     return (
       <li className="event parole">
         <div className="event-head">
-          <span className="event-type">{event.type === 'log' ? 'Claude Code' : 'Claude'}</span>
+          <span className="event-type">Claude</span>
           {heure}
         </div>
         <div className="event-body">
@@ -709,7 +709,8 @@ function WebResult({ block }: { block: any }) {
 
 /**
  * Pendant qu'elle tourne : depuis quand rien n'a bougé dans le journal, et la dernière chose faite. Une commande longue
- * (des tests, un build) ne laisse rien au journal avant sa fin : sans ça, on croirait l'exécution figée.
+ * sur un serveur, ou une question qui attend ta réponse, ne laisse rien au journal avant sa fin : sans ça, on croirait
+ * l'exécution figée.
  */
 function DerniereActivite({ events }: { events: Array<{ at: string; title: string }> }) {
   const derniere = events.at(-1);
@@ -719,7 +720,7 @@ function DerniereActivite({ events }: { events: Array<{ at: string; title: strin
   return (
     <p className={`run-activite${minutes >= 5 ? ' calme' : ''}`}>
       {minutes < 1 ? 'Au travail' : `Rien de nouveau depuis ${minutes} min`}, dernière étape : <span>{titre.length > 120 ? `${titre.slice(0, 120)}…` : titre}</span>
-      {minutes >= 5 && ' (une commande longue, ou qui attend une saisie que personne ne peut faire).'}
+      {minutes >= 5 && ' (une commande longue sur un serveur, ou une question qui attend ta réponse).'}
     </p>
   );
 }

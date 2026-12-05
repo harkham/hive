@@ -350,8 +350,7 @@ function SettingsTab({ agent, models, onSaved }: { agent: AgentDetail; models: s
 }
 
 /** Quand l'agent travaille seul : l'horaire (dit en français), et « seulement s'il y a du nouveau ». */
-/** Le lancement automatique. projet : sur la page d'un projet (Développement), qui ne surveille pas d'outil et n'a pas d'onglet Lancer. */
-export function TriggerRow({ agent, onSaved, projet = false }: { agent: AgentDetail; onSaved: () => void; projet?: boolean }) {
+function TriggerRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => void }) {
   const settings = agent.settings!;
   const [enabled, setEnabled] = useState(settings.enabled);
   const [schedule, setSchedule] = useState(settings.schedule ?? '');
@@ -365,7 +364,7 @@ export function TriggerRow({ agent, onSaved, projet = false }: { agent: AgentDet
   const auto = settings.enabled && !!settings.schedule;
   const info = auto
     ? `${describeCron(settings.schedule!)}${settings.watch ? ', seulement s’il y a du nouveau' : ''}${agent.nextRun ? `, prochain ${ago(agent.nextRun)}` : ''}`
-    : `À la demande : ${projet ? '« Traiter… »' : 'onglet Lancer'}, tâche confiée par Hive, ou étape d’un scénario`;
+    : 'À la demande : onglet Lancer, tâche confiée par Hive, ou étape d’un scénario';
 
   const save = () =>
     run(async () => {
@@ -390,16 +389,14 @@ export function TriggerRow({ agent, onSaved, projet = false }: { agent: AgentDet
         <span>Lancer automatiquement, selon l’horaire</span>
       </label>
       <ScheduleField value={schedule} onChange={setSchedule} />
-      {!projet && (
-        <WatchSettings
-          agentId={agent.id}
-          watch={watch}
-          input={watchInput}
-          unsaved={JSON.stringify(watch?.tool ?? null) !== JSON.stringify(saved.watch?.tool ?? null) || (!!saved.watch && watchInput !== JSON.stringify(saved.watch.input))}
-          onChange={setWatch}
-          onInput={setWatchInput}
-        />
-      )}
+      <WatchSettings
+        agentId={agent.id}
+        watch={watch}
+        input={watchInput}
+        unsaved={JSON.stringify(watch?.tool ?? null) !== JSON.stringify(saved.watch?.tool ?? null) || (!!saved.watch && watchInput !== JSON.stringify(saved.watch.input))}
+        onChange={setWatch}
+        onInput={setWatchInput}
+      />
       <div className="row">
         <button className="primary" onClick={save} disabled={busy}>
           Enregistrer
@@ -411,7 +408,7 @@ export function TriggerRow({ agent, onSaved, projet = false }: { agent: AgentDet
 }
 
 /** La tâche des lancements automatiques (et de l'onglet Lancer quand on n'écrit rien). */
-export function TaskRow({ agent, onSaved, projet = false }: { agent: AgentDetail; onSaved: () => void; projet?: boolean }) {
+function TaskRow({ agent, onSaved }: { agent: AgentDetail; onSaved: () => void }) {
   const [task, setTask] = useState(agent.settings!.task);
   const { busy, run, feedback } = useSaver(onSaved);
   return (
@@ -421,19 +418,13 @@ export function TaskRow({ agent, onSaved, projet = false }: { agent: AgentDetail
         <button className="primary" onClick={() => run(() => api.saveSettings(agent.id, { task }))} disabled={busy || !task.trim()}>
           Enregistrer
         </button>
-        {feedback ?? (
-          <span className="muted small">
-            {projet
-              ? 'Celle des lancements automatiques et des étapes de scénario ; « Traiter… » choisit lui-même ses tickets. En clair : « Traiter les tickets : tous », « Traiter les tickets : 3 », « Traiter le ticket n°12 ».'
-              : 'Celle des lancements automatiques, et de l’onglet Lancer quand tu n’écris rien.'}
-          </span>
-        )}
+        {feedback ?? <span className="muted small">Celle des lancements automatiques, et de l’onglet Lancer quand tu n’écris rien.</span>}
       </div>
     </SettingRow>
   );
 }
 
-export function ModelRow({ agent, models, onSaved }: { agent: AgentDetail; models: string[]; onSaved: () => void }) {
+function ModelRow({ agent, models, onSaved }: { agent: AgentDetail; models: string[]; onSaved: () => void }) {
   const settings = agent.settings!;
   const [model, setModel] = useState(settings.model);
   const [effort, setEffort] = useState(settings.effort);

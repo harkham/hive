@@ -14,6 +14,7 @@ import {
 } from '../api';
 import { AccessBadge, ago, dateTime, EmptyState, ErrorBox, Fold, go, Icon, useData } from '../lib';
 import { MailSetup } from './MailSetup';
+import { ServeursSetup } from './ServeursSetup';
 import { GoogleClientForm } from './GoogleClient';
 
 const TABS = [
@@ -169,6 +170,7 @@ function SourceRow({ source, onChange }: { source: ToolSource; onChange: () => v
           <ErrorBox message={error} />
           {source.id === 'google-drive' && <GoogleSetup onChange={onChange} />}
           {source.id === 'mail' && <MailSetup onChange={onChange} />}
+          {source.id === 'serveurs' && <ServeursSetup onChange={onChange} />}
           {source.details?.oauth && <McpOAuth id={source.id} oauth={source.details.oauth} onChange={onChange} />}
           {source.tools.length > 0 && (
             <ul className="source-tool-list" aria-label={`Outils de ${source.name}`}>

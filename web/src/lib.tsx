@@ -197,8 +197,6 @@ const ICONS = {
   menu: 'M4.5 7h15 M4.5 12h15 M4.5 17h15',
   bell: 'M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2h-14z M10 21h4',
   down: 'M6 9.5 12 15.5l6-6',
-  // Du code dans une alvéole : la section Développement.
-  code: 'M12 2.8 19.8 7.3v9.4L12 21.2l-7.8-4.5V7.3z M10 9.5 7.5 12l2.5 2.5 M14 9.5l2.5 2.5-2.5 2.5',
 } as const;
 
 export function Icon({ name, size = 18 }: { name: keyof typeof ICONS; size?: number }) {

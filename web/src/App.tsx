@@ -8,8 +8,6 @@ import { ApprovalsPage } from './pages/Approvals';
 import { LoginPage } from './pages/Login';
 import { ChatPage } from './pages/Chat';
 import { CostsPage } from './pages/Costs';
-import { DevPage } from './pages/Dev';
-import { DevProjetPage } from './pages/DevProjet';
 import { HistoryPage } from './pages/History';
 import { NotesPage } from './pages/Notes';
 import { NotificationsPage } from './pages/Notifications';
@@ -64,12 +62,11 @@ function Shell() {
     { href: '#/validations', label: 'À valider', icon: 'approve', active: section === 'validations', count: (overview?.pendingApprovals ?? 0) + (overview?.pendingQuestions ?? 0) },
     { href: '#/carnet', label: 'Carnet', icon: 'notes', active: section === 'carnet' },
     { href: '#/outils', label: 'Outils', icon: 'tools', active: section === 'outils' },
-    { href: '#/dev', label: 'Développement', icon: 'code', active: section === 'dev' },
     { href: '#/notifications', label: 'Notifications', icon: 'bell', active: section === 'notifications', count: overview?.unreadNotifications ?? 0, countLabel: 'non lues' },
     { href: '#/historique', label: 'Historique', icon: 'history', active: section === 'historique' || section === 'runs' },
     { href: '#/reglages', label: 'Réglages', icon: 'settings', active: section === 'reglages', alert: overview?.apiKey === 'aucune' },
   ] as const;
-  const groups = [nav.slice(0, 4), nav.slice(4, 7), nav.slice(7)];
+  const groups = [nav.slice(0, 4), nav.slice(4, 6), nav.slice(6)];
   // Téléphone : les quatre premières en bas de l'écran, le reste derrière « Plus ».
   const primary = nav.slice(0, 4);
   const more = nav.slice(4);
@@ -98,8 +95,6 @@ function Shell() {
   else if (section === 'chat' && param === 'rapport' && sub) page = <ChatPage aboutRunId={Number(sub)} overview={overview} />;
   else if (section === 'chat') page = <ChatPage id={param ? Number(param) : undefined} overview={overview} />;
   else if (section === 'outils') page = <ToolsPage param={param} message={sub} />;
-  else if (section === 'dev' && param) page = <DevProjetPage key={param} id={param} onglet={sub} models={overview?.models ?? []} />;
-  else if (section === 'dev') page = <DevPage />;
   else if (section === 'historique') page = <HistoryPage />;
   else if (section === 'couts') page = <CostsPage />;
   else if (section === 'reglages') page = <SettingsPage onChange={reload} />;
