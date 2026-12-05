@@ -1,8 +1,9 @@
 # Hive
 
 Une plateforme d'agents Claude auto-hébergée : un serveur Fastify (Node 24, TypeScript exécuté directement, SQLite
-intégré à Node) et une interface React (Vite) dans `web/`. Le README décrit chaque fonction, et la section
-« Organisation du code » dit où est quoi : lis-le avant de toucher à une partie que tu ne connais pas.
+intégré à Node) et une interface React (Vite) dans `web/`. Le README présente les fonctions et l'installation,
+`docs/fonctionnement.md` détaille chaque fonction (règles, limites, fichiers), et la section « Organisation du code »
+du README dit où est quoi : lis-les avant de toucher à une partie que tu ne connais pas.
 
 ## Commandes
 
@@ -36,8 +37,8 @@ ports 3000 et 5173, et échoue s'ils sont déjà pris.
   par exemple).
 - L'interface : une seule feuille de style (`web/src/styles.css`), les composants partagés dans `web/src/lib.tsx`.
   Chaque page doit marcher aussi sur un téléphone.
-- Un changement de comportement va avec un test dans `test/`. Le README suit les fonctions : mets-le à jour quand tu
-  en changes une.
+- Un changement de comportement va avec un test dans `test/`. Le README et `docs/fonctionnement.md` suivent les
+  fonctions : mets-les à jour quand tu en changes une.
 
 ## Le dépôt est public
 
