@@ -35,12 +35,27 @@ La page Chat parle à **Hive**, l'agent principal.
 
 - **Il répond avec le carnet et le web**, sources citées. Pour le reste, il **confie la tâche à tes agents**, à
   plusieurs en même temps si besoin, puis fait la synthèse.
+- **Tu le vois travailler** : ce qu'il fait (« Confie une tâche à Dépenses »), puis sa réponse pendant qu'elle s'écrit.
 - **Les actions qui attendent ton accord** (un mail, par exemple) s'affichent sous sa réponse : tu acceptes ou refuses
   sans quitter la conversation.
-- **Des fichiers joints** (images, PDF, textes), **la dictée** au micro, et **la conversation vocale** en plein écran :
-  tu parles, il répond à voix haute.
+- **Des fichiers joints** (images, PDF, textes) et **la dictée** au micro.
 - **Une personnalité réglable**, à l'écrit et à l'oral.
 - **« Discuter »** sur le résultat d'un agent ouvre une conversation qui l'a sous les yeux.
+
+#### La conversation vocale
+
+<p align="center">
+  <img src="docs/vocal.jpg" alt="La conversation vocale sur un téléphone : Hive écoute la question et ses alvéoles s'allument en miel, il réfléchit en confiant la question à Dépenses, puis il répond à voix haute, en pervenche, avec sa réponse en sous-titre." width="840">
+</p>
+
+Le bouton à côté du micro ouvre un écran plein d'alvéoles :
+- **Tu parles** : les alvéoles s'allument en miel à chaque mot, et ta phrase part toute seule à la pause.
+- **Il réfléchit**, et confie la question à un agent s'il le faut.
+- **Il répond à voix haute**, en pervenche, avec sa réponse en sous-titre, puis il t'écoute de nouveau. À l'oral, il
+  répond court : une phrase si possible, la réponse d'abord.
+
+Les voix françaises Chirp 3 HD de Google lisent ses réponses, ou à défaut la voix de l'appareil. Un toucher sur
+l'alvéole le coupe. Pour finir, dis « terminé ». Le chat garde tout l'échange.
 
 ### Les agents
 
@@ -142,7 +157,7 @@ Le carnet est ta mémoire : des notes libres, lues par tous les agents ou seulem
 ### Sur ton téléphone
 
 <p align="center">
-  <img src="docs/telephone.jpg" alt="Hive sur un téléphone : le chat en thème sombre avec un mail à valider, et la page À valider en thème clair." width="560">
+  <img src="docs/telephone.jpg" alt="Hive sur un téléphone : l'accueil du chat en thème sombre, la page À valider en thème clair, et le carnet avec la palette Catppuccin." width="840">
 </p>
 
 Hive s'installe comme une app (PWA) et s'ouvre directement sur le chat.
