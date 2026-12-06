@@ -100,20 +100,11 @@ le lobby (sans session : redirection vers la connexion, API comprise), certifica
       de l'ID client (le retour de Google passe par le lobby : il faut être connecté au lobby dans ce navigateur).
 - [ ] Facultatif : une ligne « Hive » dans l'espace privé du lobby (`APPS` dans `lobby/access.js`). Pas nécessaire pour
       la protection, et Hive doit rester privé (il garde des secrets et peut lancer des programmes).
-- [ ] **Après le déploiement qui retire Développement** (le dernier état est gardé par l'étiquette git
-      `developpement-archive`). Au démarrage, la migration 25 supprime les tickets et les réglages de Développement ;
-      les serveurs SSH restent. **Avant de déployer**, regarder si des branches `hive/…` n'ont jamais été publiées
-      (tickets bloqués, exécution coupée) : le bouton « Publier » disparaît, et l'image d'après n'a plus git. Par
-      exemple (pas encore essayé) :
-      `kubectl -n site exec deploy/hive -c hive -- sh -c 'cd /data/espaces && for d in */; do echo "== $d"; git -C "$d" log --oneline --branches="hive/*" --not --remotes; done'`.
-      (Le `data/espaces/` local est vide, vérifié le 2026-12-05.) Ensuite, à la main :
-      - supprimer les anciens projets (hive-2, parcoursia), qui apparaissent en erreur dans Agents (« Harnais inconnu :
-        claude-code ») ;
-      - supprimer le volume des clones : `kubectl -n site delete pvc hive-espaces` (pas retiré par `kubectl apply`) ;
-      - retirer le secret `claude-code.token` du coffre (Outils → Coffre) et révoquer ce token sur claude.ai ;
+- [ ] **Fin du ménage de Développement** (le reste est fait sur nipoji le 2026-12-06 : anciens projets, volume des
+      clones, secret `claude-code.token`, image `hive-claude-code`). Reste à faire depuis tes comptes :
+      - révoquer sur claude.ai le token de Claude Code qu'utilisait Développement (il n'est plus dans le coffre) ;
       - garder `github.token`, qui sert au tri par étoiles du catalogue, mais le remplacer par un jeton en lecture seule
-        (celui de Développement avait Contents et Pull requests en écriture) ;
-      - l'image `hive-claude-code` peut quitter le registre local de nipoji.
+        (celui de Développement avait Contents et Pull requests en écriture).
 
 ## Plateforme
 
