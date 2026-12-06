@@ -11,6 +11,8 @@ du README dit où est quoi : lis-les avant de toucher à une partie que tu ne co
 - `npm test` : tous les tests (`node:test`, dans `test/`), avec un faux Claude : rien n'est facturé.
 - `npm run typecheck` : les types du serveur et de l'interface.
 - `npm run apercu` : voir l'interface (ci-dessous).
+- `npm run captures` : refaire les captures du README (`docs/*.jpg`) sur un Hive jetable, avec des données inventées
+  (`scripts/captures-donnees.ts`), un faux Claude et Chrome sans écran. Relis les images avant de les commiter.
 
 ## Voir le rendu
 

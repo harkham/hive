@@ -396,6 +396,7 @@ Ce que contient `data/` :
 | `npm run agent:debug -- <id> "tâche"` | la même chose, en attendant le débogueur |
 | `npm run nouveau-harnais -- <id> "Nom"` | créer un harnais sur mesure à partir du modèle |
 | `npm run apercu` | l'interface sur des données jetables, mot de passe déjà posé (voir CLAUDE.md) |
+| `npm run captures` | refaire les captures de ce README (`docs/*.jpg`) sur des données inventées, avec Chrome sans écran |
 | `npm test` | les tests, avec un faux Claude : rien n'est facturé |
 | `npm run typecheck` | vérifier les types (serveur et interface) |
 | `npm run mot-de-passe-oublie` | effacer le mot de passe de Hive et fermer les sessions |
@@ -463,7 +464,7 @@ src/
 web/                  l'interface (React, Vite) ; public/ : manifeste, service worker et icônes de l'app
 test/                 les tests (faux Claude, vrai serveur MCP local, Google et registre simulés)
 deploy/               le déploiement sur Kubernetes (k3s)
-docs/                 le détail des fonctions (fonctionnement.md) et les captures de ce README
+docs/                 le détail des fonctions (fonctionnement.md) et les captures de ce README (npm run captures)
 ```
 
 Sous le capot : Node 24 (TypeScript exécuté directement), Fastify, SQLite intégré à Node (`node:sqlite`), le SDK
