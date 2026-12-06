@@ -362,6 +362,8 @@ Les réglages se saisissent dans l'interface. Quelques variables d'environnement
 | `PORT`, `HOST` | écoute de l'API | `3000`, `127.0.0.1` |
 | `DATA_DIR` | dossier des données | `./data` |
 | `FUSEAU` | fuseau horaire de la planification | `Europe/Paris` |
+| `HIVE_PUSH_CONTACT` | contact (`mailto:` ou `https:`) transmis au service qui achemine les notifications du téléphone | une adresse neutre, qui ne dit rien de toi |
+| `HIVE_EDITION_CODE` | `1` : le code des harnais se modifie depuis l'interface (onglet Harnais). `npm run dev` le met ; en production, le code vient du dépôt | (désactivé) |
 
 Ce que contient `data/` :
 - `hive.db`, `agents/` et `fichiers/` : tes données, tes agents et le dossier partagé, emportés par la sauvegarde ;
@@ -414,20 +416,25 @@ src/
     runner.ts         lance une exécution et prépare le contexte ctx
     tools.ts          niveaux d'accès, simulation, mise en attente
     journal.ts        le journal des exécutions
+    runs.ts, cost.ts  les exécutions, et l'estimation de leur coût
     registry.ts       les harnais et les agents : chargement, création, modification, suppression
     toolsources.ts    les outils effectifs d'un agent
     notes.ts, state.ts, approvals.ts, questions.ts, settings.ts, scheduler.ts, watch.ts, budget.ts
     conversations.ts  les conversations du chat
+    attachments.ts    les fichiers joints au chat, envoyés à l'API Files
     scenario-graph.ts la forme d'un scénario (étapes, liens) et les règles du graphe, en fonctions pures
     scenarios.ts      les scénarios, et le moteur qui lance leurs étapes
     mail.ts           l'envoi de mails : comptes SMTP ou Google (API Gmail), pièces jointes, limite par jour
     run-files.ts      les fichiers d'une exécution : cloisonnés, passés d'une étape à l'autre, effacés à la fin
     shared-files.ts   le dossier partagé (data/fichiers), aux chemins confinés
     pdf.ts            un PDF à partir de Markdown
+    docx.ts           le texte d'un fichier Word, lu avec zlib
     serveurs.ts       les serveurs SSH : clés, clé du serveur retenue, exécution d'une commande
     push.ts, notifications.ts  l'envoi des notifications et quand les envoyer
     vault.ts          le coffre
+    anthropic.ts      la clé de l'API Claude : celle du coffre, ou ANTHROPIC_API_KEY
     auth.ts           la connexion : mot de passe, sessions, essais limités
+    hooks.ts          la clé de webhook d'un agent (les routes dans src/api-hooks.ts)
     backup.ts         la sauvegarde chiffrée dans Google Drive
     mcp.ts, mcp-oauth.ts  le client MCP et ses connexions OAuth
     catalog.ts        la sélection vérifiée
@@ -435,6 +442,8 @@ src/
     db.ts             la base SQLite et ses migrations
   app.ts              le serveur web (la connexion devant tout, src/api-auth.ts), écouté par server.ts
   api.ts, api-*.ts    les routes de l'API (chat, outils, scénarios, mail, fichiers, voix, serveurs…)
+  privacy.ts          la page publique des règles de confidentialité (/confidentialite)
+  config.ts           les réglages lus dans l'environnement
   server.ts, cli.ts
 web/                  l'interface (React, Vite) ; public/ : manifeste, service worker et icônes de l'app
 test/                 les tests (faux Claude, vrai serveur MCP local, Google et registre simulés)
